@@ -1,5 +1,5 @@
 #!/bin/bash
-# ios.sh build: the app as an unsigned IPA. ios.sh test: unit tests and screenshots on a simulator.
+# ios.sh build: the app as an unsigned IPA. test: unit tests. looks, editor, sound: screenshots, and whether songs really play.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate
@@ -22,23 +22,40 @@ for key, group in json.load(sys.stdin)["devices"].items():
     if version and int(version[1]) >= 26:
         found += [(tuple(map(int, version.groups())), d["udid"]) for d in group if d["name"].startswith("iPhone")]
 print(max(found)[1])')
-xcrun simctl bootstatus "$device" -b
-status=0
-xcodebuild test "${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES -quiet || status=$?
+xcrun simctl boot "$device" || true
 app=build/DerivedData/Build/Products/Debug-iphonesimulator/Insomniac.app
+simulator=("${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES -quiet)
+if [[ "$1" == test ]]; then exec xcodebuild test "${simulator[@]}"; fi
+xcodebuild build "${simulator[@]}"
+xcrun simctl bootstatus "$device" -b
 mkdir -p build/Screenshots
 xcrun simctl install "$device" "$app"
+# shot <name> <seconds to wait> <launch arguments>
 shot() {
-    local name=$1
-    shift
+    local name=$1 wait=$2
+    shift 2
     xcrun simctl terminate "$device" app.insomniac.player 2>/dev/null || true
     xcrun simctl launch "$device" app.insomniac.player "$@"
-    sleep 8
+    sleep "$wait"
     xcrun simctl io "$device" screenshot "build/Screenshots/$name.png"
 }
-shot welcome
-for look in dusk tide cherry moss paper; do shot "$look-find" -demo $look -page 0; done
-shot dusk-playing -demo dusk -page 1
-shot cherry-playing -demo cherry -page 1
-shot dusk-arrange -demo dusk -page 0 -arrange YES
-exit "$status"
+report() {
+    echo "REPORT $1"
+    cat "$(xcrun simctl get_app_container "$device" app.insomniac.player data)/Library/Application Support/insomniac/report.txt" || echo "no report"
+}
+shot welcome 15
+case "$1" in
+looks)
+    for look in dusk tide cherry moss paper; do shot "$look-find" 10 -demo $look -page 0; done
+    shot dusk-playing 10 -demo dusk -page 1 ;;
+editor)
+    for tab in add theme back pages app touch setups; do shot "tab-$tab" 12 -demo dusk -arrange YES -tab $tab; done
+    for kind in songs player; do shot "edit-$kind" 12 -demo tide -arrange YES -pick $kind; done
+    shot edit-controls 12 -demo cherry -page 1 -arrange YES -pick controls ;;
+sound)
+    for from in sc yt; do
+        shot "$from-playing" 60 -demo dusk -page 1 -find "daft punk one more time" -from $from
+        report $from
+    done
+    shot list 25 -demo tide -page 0 -find "daft punk" -from sc ;;
+esac

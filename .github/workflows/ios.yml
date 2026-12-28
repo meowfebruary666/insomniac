@@ -21,16 +21,20 @@ jobs:
           name: insomniac-iPhone-unsigned
           path: build/insomniac-unsigned.ipa
           if-no-files-found: error
-  test:
+  check:
     runs-on: xcode-27
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, looks, editor, sound]
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
-      - run: bash scripts/ios.sh test
+      - run: bash scripts/ios.sh ${{ matrix.part }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Screenshots
+          name: Screenshots-${{ matrix.part }}
           path: build/Screenshots
           if-no-files-found: ignore

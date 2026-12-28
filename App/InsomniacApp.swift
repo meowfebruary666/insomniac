@@ -14,7 +14,7 @@ struct InsomniacApp: App {
         }
     }
 
-    /// Lets the build server photograph the app: `-demo dusk -page 1 -arrange YES`.
+    /// Lets the build server photograph and try the app: `-demo dusk -page 1 -arrange YES -tab theme`, or `-find "a song" -from yt`.
     private func demo() {
         let wish = UserDefaults.standard
         guard let name = wish.string(forKey: "demo"), let preset = Preset.all.first(where: { $0.name == name }) else { return }
@@ -23,8 +23,27 @@ struct InsomniacApp: App {
             studio.fill()
             studio.apply(preset)
             studio.go(to: wish.integer(forKey: "page"))
-            studio.arranging = wish.bool(forKey: "arrange")
+            if let query = wish.string(forKey: "find") { await listen(to: query, from: Source(rawValue: wish.string(forKey: "from") ?? "")) }
+            guard wish.bool(forKey: "arrange") else { return }
+            studio.arranging = true
+            if let tab = wish.string(forKey: "tab").flatMap(Studio.Tab.init) { studio.tab = tab }
+            if let kind = wish.string(forKey: "pick") { studio.picked = studio.layout.widgets.first { $0.kind.rawValue == kind }?.id }
         }
+    }
+    /// Plays the first full song found and writes down how it went.
+    private func listen(to query: String, from source: Source?) async {
+        await music.search(query)
+        var report = "found \(Source.allCases.map { source in "\(source.rawValue) \(music.found.filter { $0.source == source }.count)" }) \(music.note)\n"
+        music.only = source
+        if let row = music.rows(in: .search).first(where: { !$0.track.preview }) {
+            music.play(row, in: .search)
+            for second in stride(from: 2, through: 40, by: 2) {
+                try? await Task.sleep(for: .seconds(2))
+                report += "\(second)s \(music.state) \(music.time) of \(music.duration) \(music.track?.title ?? "-") \(music.message ?? "")\n"
+                if music.time > 6 { break }
+            }
+        }
+        try? report.write(to: Files.home.appending(path: "report.txt"), atomically: true, encoding: .utf8)
     }
 }
 
