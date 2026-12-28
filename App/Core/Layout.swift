@@ -450,7 +450,7 @@ extension Layout {
     /// Everything a player needs, on two pages: one to find songs, one for the song that is on.
     static func starter(in canvas: CGSize) -> [Page] {
         let gap = 16.0
-        let wide = canvas.width - gap * 2
+        let wide = Double(canvas.width) - gap * 2, tall = Double(canvas.height)
         func make(_ kind: WidgetKind, _ y: Double, _ height: Double, inset: Double = 0, _ change: (inout Widget) -> Void = { _ in }) -> Widget {
             var widget = Widget(kind: kind)
             widget.look.material = kind.material
@@ -460,14 +460,14 @@ extension Layout {
         }
         let top = 56.0
         let bar = 72.0
-        let bottom = canvas.height - 28
+        let bottom = tall - 28
         let listTop = top + 52 + 12 + 56 + 12
         let find = Page(name: "find", widgets: [
             make(.search, top, 52), make(.shelf, top + 64, 56),
             make(.songs, listTop, bottom - bar - 12 - listTop), make(.player, bottom - bar, bar),
         ])
 
-        let art = min(wide, canvas.height * 0.42)
+        let art = min(wide, tall * 0.42)
         var y = top
         var widgets = [make(.cover, y, art, inset: (wide - art) / 2)]
         y += art + 20

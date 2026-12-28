@@ -42,7 +42,7 @@ struct Art: View {
     var body: some View {
         // Laid over a clear view, so a wide thumbnail keeps the square.
         Color.clear.overlay {
-            AsyncImage(url: address.flatMap(URL.init)) { $0.resizable().scaledToFill() } placeholder: {
+            AsyncImage(url: address.flatMap { URL(string: $0) }) { $0.resizable().scaledToFill() } placeholder: {
                 ZStack {
                     Rectangle().fill(.quaternary)
                     Image(systemName: "music.note").foregroundStyle(.secondary)
