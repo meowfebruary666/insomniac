@@ -11,7 +11,7 @@ concurrency:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
@@ -21,20 +21,14 @@ jobs:
           name: insomniac-iPhone-unsigned
           path: build/insomniac-unsigned.ipa
           if-no-files-found: error
-  check:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [screens, sound]
-    steps:
-      - uses: actions/checkout@v7
-      - run: brew install xcodegen
-      - run: bash scripts/ios.sh ${{ matrix.part }}
+      # One job, because macs are scarce and a job that waits 15 minutes for one is thrown away.
+      - run: bash scripts/ios.sh screens
+        id: screens
+      - run: bash scripts/ios.sh sound
+        if: always() && steps.screens.outcome != 'skipped'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Screenshots-${{ matrix.part }}
+          name: Screenshots
           path: build/Screenshots
           if-no-files-found: ignore
