@@ -39,7 +39,7 @@ struct InsomniacApp: App {
             music.play(row, in: .search)
             for second in stride(from: 2, through: 40, by: 2) {
                 try? await Task.sleep(for: .seconds(2))
-                report += "\(second)s \(music.state) \(music.time) of \(music.duration) \(music.track?.title ?? "-") \(music.message ?? "")\n"
+                report += "\(second)s \(music.state) \(music.time) of \(music.duration) \(music.track?.title ?? "-") from \(music.source?.rawValue ?? "-") \(music.message ?? "")\n"
                 if music.time > 6 { break }
             }
         }

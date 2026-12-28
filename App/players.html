@@ -44,7 +44,7 @@ async function youTube() {
           else if (data === 2) tell('yt', { state: 'paused' })
           else if (data === 0) tell('yt', { ended: true })
         },
-        onError: ({ data }) => tell('yt', { failed: data === 101 || data === 150 ? 'is blocked by its label' : `gave error ${data}` }),
+        onError: ({ data }) => tell('yt', data === 101 || data === 150 ? { refused: true } : { failed: `gave error ${data}` }),
         onAutoplayBlocked: () => tell('yt', { state: 'paused', blocked: true }),
       },
     })

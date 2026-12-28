@@ -57,5 +57,8 @@ sound)
         shot "$from-playing" 60 -demo dusk -page 1 -find "daft punk one more time" -from $from
         report $from
     done
+    shot yt-indie 60 -demo cherry -page 1 -find "kevin macleod monkeys spinning monkeys" -from yt
+    report yt-indie
+    shot yt-float 45 -demo tide -page 0 -find "kevin macleod carefree" -from yt
     shot list 25 -demo tide -page 0 -find "daft punk" -from sc ;;
 esac

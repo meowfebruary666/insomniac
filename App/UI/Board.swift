@@ -259,7 +259,7 @@ private struct VideoDock: View {
     @State private var start: CGPoint?
 
     var body: some View {
-        let on = music.track?.source == .youtube && music.state != .paused && !studio.arranging
+        let on = music.source == .youtube && music.state != .paused && !studio.arranging
         let bounds = CGRect(origin: .zero, size: canvas).insetBy(dx: -2, dy: -2)
         let spot = dock.covers.values.first { bounds.contains($0) && min($0.width, $0.height) >= 200 }
         let room = CGSize(width: max(0, canvas.width - 232), height: max(0, canvas.height - 240))

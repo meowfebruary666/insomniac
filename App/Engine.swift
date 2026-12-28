@@ -5,7 +5,7 @@ import WebKit
 /// Drives players.html, which holds YouTube's and SoundCloud's own players.
 @MainActor
 final class Engine: NSObject {
-    enum Event { case playing, paused, blocked, time(Double, Double?), ended, failed(String) }
+    enum Event { case playing, paused, blocked, time(Double, Double?), ended, refused, failed(String) }
 
     var onEvent: (Event) -> Void = { _ in }
     let web: WKWebView
@@ -62,6 +62,7 @@ final class Engine: NSObject {
     fileprivate func receive(_ body: Any) {
         guard let body = body as? [String: Any], body["n"] as? Int == number else { return }
         if let why = body["failed"] as? String { onEvent(.failed(why)) }
+        else if body["refused"] != nil { onEvent(.refused) }
         else if body["ended"] != nil { onEvent(.ended) }
         else if body["blocked"] != nil { onEvent(.blocked) }
         else if let state = body["state"] as? String { onEvent(state == "playing" ? .playing : .paused) }

@@ -112,6 +112,19 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(mixed.map(\.id), ["1", "a", "2", "3", "b"])
     }
 
+    func testStandInsAreTheSameRecording() {
+        func song(_ title: String, _ artist: String, _ duration: Double, preview: Bool = false) -> Track {
+            Track(id: "\(title)\(artist)\(duration)", source: .soundcloud, ref: "", title: title, artist: artist, duration: duration, art: "", thumb: "", url: "", preview: preview)
+        }
+        let track = song("One More Time (Radio Edit)", "Daft Punk", 321)
+        XCTAssertTrue(Search.isSame(song("Daft Punk - One More Time (Official Video)", "Daft Punk", 323), as: track))
+        XCTAssertFalse(Search.isSame(song("One More Time", "some fan", 321), as: track))
+        XCTAssertFalse(Search.isSame(song("One More Time", "Daft Punk", 400), as: track))
+        XCTAssertFalse(Search.isSame(song("One More Time", "Daft Punk", 321, preview: true), as: track))
+        XCTAssertFalse(Search.isSame(song("One More Time (Live)", "Daft Punk", 321), as: track))
+        XCTAssertFalse(Search.isSame(song("Around the World", "Daft Punk", 321), as: track))
+    }
+
     func testLyrics() throws {
         let lines = Lyrics.parse("[ar:x]\n[00:05.50]one\n[01:00.00][00:10.00]two")
         XCTAssertEqual(lines, [.init(at: 5.5, text: "one"), .init(at: 10, text: "two"), .init(at: 60, text: "two")])

@@ -17,6 +17,7 @@ Tap the plus, or hold two fingers anywhere. Drag widgets to move them, drag the 
 
 - Needs iOS 26 or newer.
 - YouTube only allows its own visible player, so its video sits on the cover, or floats when a page has no cover of at least 200 points. Its look cannot be changed.
+- Labels block many songs from YouTube's player in other apps. The app then plays the artist's own upload elsewhere, when there is one.
 - Many label songs on SoundCloud only play 30 seconds in other apps. They say "preview".
 - Search uses the private addresses of both websites, so a change on their side can break it.
 - Lyrics come from lrclib.net, only while a lyrics widget exists.

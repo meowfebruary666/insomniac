@@ -22,6 +22,7 @@ final class Music {
     private(set) var note = ""
     private(set) var searching = false
     private(set) var lyrics: Lyrics?
+    private(set) var standIn: Track?
     private(set) var message: String?
     var shelf = Library.recent
     var only: Source?
@@ -29,6 +30,9 @@ final class Music {
     var wording: [String: String] = [:]
 
     @ObservationIgnored let engine = Engine()
+    /// Uploads that worked for songs their label blocks, so the next play starts right away.
+    @ObservationIgnored private var known: [String: Track] = [:]
+    @ObservationIgnored private var others: [Track]?
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var searchRun = 0
     @ObservationIgnored private var lyricsFor: UUID?
@@ -46,6 +50,8 @@ final class Music {
     }
 
     var track: Track? { queue.current?.track }
+    /// Where the sound really comes from, which differs from the song's own source while a stand-in plays.
+    var source: Source? { (standIn ?? track)?.source }
     var playing: Bool { state == .playing }
 
     func words(_ notice: Notice, _ parts: [String: String] = [:]) -> String { notice.text(wording, parts) }
@@ -138,6 +144,10 @@ final class Music {
         (time, duration, state, lyrics) = (0, track.duration, .loading, nil)
         recent = [track] + recent.filter { $0.id != track.id }.prefix(49)
         save()
+        (standIn, others) = (known[track.id], nil)
+        sound(standIn ?? track)
+    }
+    private func sound(_ track: Track) {
         engine.load(track)
         // A player that never starts must say so instead of sitting at 0:00.
         watchdog?.cancel()
@@ -149,7 +159,9 @@ final class Music {
     private func handle(_ event: Engine.Event) {
         guard let track else { return }
         switch event {
-        case .playing: (state, failures) = (.playing, 0)
+        case .playing:
+            (state, failures) = (.playing, 0)
+            if let standIn { known[track.id] = standIn }
         case .paused: state = .paused
         case .blocked:
             state = .paused
@@ -160,7 +172,13 @@ final class Music {
             if let length, length > 0 { duration = length }
         case .ended:
             if queue.repeating == .one || queue.step(1) { start() } else { (state, time) = (.paused, 0) }
+        case .refused: Task { await tryOther(track) }
         case .failed(let why):
+            // A stand-in that breaks is one upload's problem. Try the next one.
+            if standIn != nil {
+                Task { await tryOther(track) }
+                return
+            }
             failures += 1
             // Three in a row means the source is down, not the song.
             if failures < 3, queue.upcoming.first != nil, queue.step(1) {
@@ -171,6 +189,28 @@ final class Music {
                 say(.songFailed, ["song": track.title, "why": why])
             }
         }
+    }
+
+    private func tryOther(_ track: Track) async {
+        let entry = queue.current?.id
+        known[track.id] = nil
+        watchdog?.cancel()
+        state = .loading
+        if others == nil {
+            let found = await Search.otherVersions(of: track)
+            // Another song may have been picked meanwhile.
+            guard queue.current?.id == entry else { return }
+            others = found.filter { $0.id != standIn?.id }
+        }
+        guard let next = others?.first else {
+            standIn = nil
+            return handle(.failed("is blocked by its label"))
+        }
+        others?.removeFirst()
+        standIn = next
+        (time, duration) = (0, next.duration)
+        say(.otherVersion, ["song": track.title, "source": next.source == .youtube ? "YouTube" : next.source.name])
+        sound(next)
     }
 
     func wantLyrics() async {

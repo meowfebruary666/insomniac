@@ -50,15 +50,49 @@ enum Search {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
+    // MARK: The same song elsewhere
+
+    /// Labels keep many songs out of other apps. These are the artist's own other uploads of the same recording, which may be allowed.
+    static func otherVersions(of track: Track) async -> [Track] {
+        let query = "\(track.artist) \(track.title)"
+        async let first = attempt { try await soundCloud(query) }
+        async let second = attempt { try await youTube(query, only: videos) }
+        let (sc, yt) = await (first ?? [], second ?? [])
+        return [sc, yt].flatMap { found in
+            found.filter { isSame($0, as: track) }.sorted { abs($0.duration - track.duration) < abs($1.duration - track.duration) }.prefix(2)
+        }
+    }
+
+    static func isSame(_ other: Track, as track: Track) -> Bool {
+        guard other.id != track.id, !other.preview, abs(other.duration - track.duration) <= 15 else { return false }
+        let wanted = words(track.title.replacingOccurrences(of: #"[(\[].*?[)\]]"#, with: " ", options: .regularExpression))
+        let artist = words(track.artist.components(separatedBy: CharacterSet(charactersIn: ",&")).first ?? "")
+        let title = words(other.title)
+        guard !wanted.isEmpty, wanted.isSubset(of: title), !artist.isEmpty, artist.isSubset(of: words(other.artist)) else { return false }
+        // A remix, cover or sped-up copy is a different song, unless that is what was asked for.
+        return title.intersection(changed).isSubset(of: words(track.title))
+    }
+    private static let changed: Set<String> = [
+        "remix", "cover", "live", "karaoke", "instrumental", "slowed", "sped", "speed", "nightcore", "reverb", "8d", "acoustic", "mashup",
+        "bootleg", "edit", "flip", "loop", "reaction", "tutorial", "piano", "tribute", "vip", "rework", "mix", "acapella", "bass", "boosted", "concert", "session", "scenes",
+    ]
+    private static func words(_ text: String) -> Set<String> {
+        let plain = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
+            .replacingOccurrences(of: "['’.]", with: "", options: .regularExpression)
+        return Set(plain.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+    }
+
     // MARK: YouTube Music
 
-    private static func youTube(_ query: String) async throws -> [Track] {
+    private static let songs = "EgWKAQIIAWoKEAkQBRAKEAMQBA==", videos = "EgWKAQIQAWoKEAkQChAFEAMQBA=="
+
+    private static func youTube(_ query: String, only kind: String = songs) async throws -> [Track] {
         let (data, status) = try await get(
             URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false")!,
             json: [
                 "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en", "gl": "US"]],
                 "query": query,
-                "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA==", // songs only
+                "params": kind,
             ],
             headers: ["Origin": "https://music.youtube.com"])
         guard status == 200 else { throw SearchFailure(why: "YouTube Music answered \(status)") }
