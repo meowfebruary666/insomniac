@@ -24,7 +24,7 @@ enum Notice: String, CaseIterable, Identifiable {
         case .added: "{song} added to up next"
         case .songFailed: "{song} {why}"
         case .skipping: "{song} {why}, playing the next song"
-        case .otherVersion: "YouTube won't play {song} here, playing the artist's upload on {source}"
+        case .otherVersion: "{from} won't play {song} here, playing the artist's upload on {source}"
         case .pressAgain: "press play once more to start the sound"
         case .noLyrics: "no lyrics for this song"
         case .lyricsLoading: "looking for lyrics"

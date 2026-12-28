@@ -42,16 +42,32 @@ final class Engine: NSObject {
         web.loadHTMLString(page, baseURL: URL(string: home))
     }
 
-    /// Only while the build server tries songs: reads what YouTube's own player says when it refuses.
+    /// Only while the build server tries songs: notes what YouTube's and SoundCloud's servers answer.
     private func explain(_ controller: WKUserContentController) {
         let look = """
-        if (location.pathname.startsWith('/embed')) setInterval(() => {
-          const said = document.querySelector('.ytp-error-content-wrap, .ytp-error')?.innerText
-          if (said && said !== window.saidBefore) webkit.messageHandlers.said.postMessage(window.saidBefore = said)
-        }, 500)
+        if (/youtube|soundcloud/.test(location.hostname)) {
+          const say = (text) => webkit.messageHandlers.said.postMessage(location.hostname + ' ' + text)
+          const look = (url, status, text) => {
+            if (status >= 400 || status === 0) say(`${status} for ${String(url).split('?')[0]}`)
+            if (/youtubei\\/v1\\/player/.test(url)) try { say(JSON.stringify(JSON.parse(text).playabilityStatus).slice(0, 500)) } catch { say('player answer unreadable') }
+          }
+          const plain = window.fetch
+          window.fetch = async (...all) => {
+            const answer = await plain(...all)
+            if (/youtubei\\/v1\\/player/.test(answer.url)) answer.clone().text().then((text) => look(answer.url, answer.status, text))
+            else look(answer.url, answer.status || 200)
+            return answer
+          }
+          const open = XMLHttpRequest.prototype.open
+          XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+            this.addEventListener('loadend', () => look(url, this.status, ['', 'text'].includes(this.responseType) ? this.responseText : ''))
+            return open.call(this, method, url, ...rest)
+          }
+          document.addEventListener('error', (e) => e.target?.error && say(`media error ${e.target.error.code} ${e.target.error.message}`), true)
+        }
         """
-        controller.addUserScript(WKUserScript(source: look, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
-        controller.add(Said { [weak self] in self?.log.append("YouTube says: " + $0) }, name: "said")
+        controller.addUserScript(WKUserScript(source: look, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        controller.add(Said { [weak self] in self?.log.append("said: " + $0) }, name: "said")
     }
     private final class Said: NSObject, WKScriptMessageHandler {
         let heard: (String) -> Void

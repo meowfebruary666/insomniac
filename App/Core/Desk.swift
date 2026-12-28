@@ -21,6 +21,8 @@ struct Desk: Codable, Equatable {
     var mapFill: RGBA?
     var mapWidgets: RGBA?
     var mapView: RGBA?
+    /// A ready-made desktop put its own buttons in place of the plus and the dots.
+    var tidied = false
     /// The drawer that slides over everything.
     var drawerDim = 0.45
     /// Widgets land on a grid this fine while they are dragged.

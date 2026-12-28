@@ -24,6 +24,7 @@ struct InsomniacApp: App {
             studio.fill()
             studio.apply(preset)
             if let desktop = Desktop.all.first(where: { $0.id == wish.string(forKey: "desktop") }) { studio.use(desktop) }
+            try? await Task.sleep(for: .seconds(0.5))
             studio.go(to: wish.integer(forKey: "page"))
             if let name = wish.string(forKey: "do"), let action = ButtonAction(rawValue: name) { studio.run([Step(action: action)], music) }
             if let query = wish.string(forKey: "find") { await listen(to: query, from: Source(rawValue: wish.string(forKey: "from") ?? "")) }

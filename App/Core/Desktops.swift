@@ -26,7 +26,7 @@ struct Desktop: Identifiable {
         layout.pages = made.isEmpty ? [Page()] : made
         layout.desk.flow = .sideways
         layout.motion = Motion()
-        layout.chrome.plus = true
+        if layout.desk.tidied { (layout.chrome.plus, layout.chrome.dots, layout.desk.tidied) = (true, true, false) }
         (layout.theme.border, layout.theme.border2, layout.theme.borderWidth, layout.theme.borderSpin) = (nil, nil, 1.5, 0)
 
         func bind(_ touch: Bind.Touch, _ step: Step) {
@@ -45,6 +45,10 @@ struct Desktop: Identifiable {
             widget.options.modules = modules
             widget.set(CGRect(x: 0, y: 0, width: canvas.width, height: height), in: canvas)
             layout.pages[0].widgets.append(widget)
+        }
+        func tidy() {
+            guard layout.chrome.plus, layout.chrome.dots else { return }
+            (layout.chrome.plus, layout.chrome.dots, layout.desk.tidied) = (false, false, true)
         }
         func key(_ action: ButtonAction) -> Module { Module(kind: .button, steps: [Step(action: action)]) }
 
@@ -81,13 +85,13 @@ struct Desktop: Identifiable {
             layout.motion = Motion(curve: .snappy, speed: 1.4, pages: .fade)
             bind(.twoTap, Step(action: .nextWidget))
         case "bar":
-            layout.chrome.plus = false
+            tidy()
             tile(.stack, top: 16)
-            panel(.top, height: 44, corners: 22, [key(.overview), Module(kind: .gap), Module(kind: .clock), Module(kind: .gap), Module(kind: .battery), key(.customise)])
+            panel(.top, height: 44, corners: 22, [key(.overview), Module(kind: .pages), Module(kind: .gap), Module(kind: .clock), Module(kind: .gap), Module(kind: .battery), key(.customise)])
             panel(.bottom, height: 64, corners: 26, [key(.search), key(.liked), Module(kind: .gap), key(.back), key(.play), key(.next), Module(kind: .gap), key(.like), key(.queue)])
             bind(.topLeft, Step(action: .overview))
         case "taskbar":
-            layout.chrome.plus = false
+            tidy()
             tile(.stack, top: 16)
             layout.motion = Motion(curve: .bouncy, wobble: 1)
             panel(.bottom, height: 56, corners: 18, [key(.overview), Module(kind: .pages), Module(kind: .song), Module(kind: .gap), key(.play), Module(kind: .clock), key(.customise)])

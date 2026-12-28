@@ -323,7 +323,8 @@ final class Studio {
     func addPage() {
         let page = Page(name: "page \(layout.pages.count + 1)")
         layout.pages.append(page)
-        go(to: layout.pages.count - 1)
+        // The new page has to be on the screen before it can be scrolled to.
+        Task { go(to: layout.pages.count - 1) }
     }
     func removePage(_ id: UUID) {
         guard layout.pages.count > 1 else { return }

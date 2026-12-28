@@ -185,8 +185,9 @@ final class Music {
         // A player that never starts must say so instead of sitting at 0:00.
         watchdog?.cancel()
         watchdog = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
-            if !Task.isCancelled, let self, state == .loading { handle(.failed, why: .whyStuck) }
+            try? await Task.sleep(for: .seconds(15))
+            // SoundCloud sometimes says it plays while nothing moves.
+            if !Task.isCancelled, let self, state == .loading || state == .playing && time == 0 { handle(.failed, why: .whyStuck) }
         }
     }
     private func handle(_ event: Engine.Event, why: Notice = .whyBroken) {
@@ -205,14 +206,15 @@ final class Music {
             if let length, length > 0 { duration = length }
         case .ended:
             if queue.repeating == .one || habits.goOn && queue.step(1) { start() } else { (state, time) = (.paused, 0) }
-        case .refused: Task { await tryOther(track) }
+        case .refused: Task { await tryOther(track, why: .whyRefused) }
         case .failed:
-            // A stand-in that breaks is one upload's problem. Try the next one.
-            if standIn != nil {
-                Task { await tryOther(track) }
+            // One upload's problem is not the song's. Try the others before giving up.
+            if standIn != nil || others == nil && habits.otherUploads {
+                Task { await tryOther(track, why: why) }
                 return
             }
             failures += 1
+            engine.pause()
             // Three in a row means the source is down, not the song.
             if habits.skipBroken, failures < 3, queue.upcoming.first != nil, queue.step(1) {
                 start()
@@ -224,7 +226,7 @@ final class Music {
         }
     }
 
-    private func tryOther(_ track: Track) async {
+    private func tryOther(_ track: Track, why: Notice) async {
         let entry = queue.current?.id
         known[track.id] = nil
         watchdog?.cancel()
@@ -237,12 +239,12 @@ final class Music {
         }
         guard let next = others?.first else {
             standIn = nil
-            return handle(.failed, why: .whyRefused)
+            return handle(.failed, why: why)
         }
         others?.removeFirst()
         standIn = next
         (time, duration) = (0, next.duration)
-        say(.otherVersion, ["song": track.title, "source": next.source == .youtube ? "YouTube" : next.source.name])
+        say(.otherVersion, ["song": track.title, "from": track.source.name, "source": next.source == .youtube ? "YouTube" : next.source.name])
         sound(next)
     }
 

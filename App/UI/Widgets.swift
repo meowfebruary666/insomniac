@@ -376,7 +376,7 @@ private struct ModuleView: View {
 
     var body: some View {
         switch module.kind {
-        case .gap: Spacer(minLength: 0)
+        case .gap: Spacer(minLength: 0).layoutPriority(-2)
         case .button: StepKey(own: module.button, steps: module.steps, size: thick * 0.82)
         case .pages: press { pages }
         case .progress:
@@ -397,9 +397,10 @@ private struct ModuleView: View {
         }
     }
     private func words(_ text: String) -> some View {
-        Words(own: module.look, text: text, size: 15, weight: 0.23).monospacedDigit().minimumScaleFactor(0.6)
-            // Long titles give way to the buttons.
-            .layoutPriority([.song, .artist, .lyric].contains(module.kind) ? -1 : 0)
+        let long = [.song, .artist, .lyric].contains(module.kind)
+        return Words(own: module.look, text: text, size: 15, weight: 0.23).monospacedDigit().minimumScaleFactor(long ? 1 : 0.6)
+            // Long titles give way to the buttons, and empty space gives way to both.
+            .layoutPriority(long ? -1 : 0)
     }
     private func text(_ date: Date) -> String {
         switch module.kind {
