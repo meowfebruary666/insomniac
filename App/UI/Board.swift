@@ -602,9 +602,10 @@ private struct VideoDock: View {
         let bounds = CGRect(origin: .zero, size: canvas).insetBy(dx: -2, dy: -2)
         let spot = dock.covers.values.first { bounds.contains($0) && min($0.width, $0.height) >= 200 }
         // YouTube asks for at least 200 points each way.
-        let side = min(max(200, studio.layout.desk.video), max(200, canvas.width - 32))
+        let side: CGFloat = min(max(200, CGFloat(studio.layout.desk.video)), max(200, canvas.width - 32))
         let room = CGSize(width: max(0, canvas.width - side - 32), height: max(0, canvas.height - side - 40))
-        let rect = spot ?? CGRect(x: 16 + studio.float.x * room.width, y: 8 + studio.float.y * room.height, width: side, height: side)
+        let corner = CGPoint(x: 16 + studio.float.x * room.width, y: 8 + studio.float.y * room.height)
+        let rect = spot ?? CGRect(origin: corner, size: CGSize(width: side, height: side))
         Surface(engine: music.engine)
             .frame(width: rect.width, height: rect.height)
             .clipShape(.rect(cornerRadius: min(style.radius, 40)))
