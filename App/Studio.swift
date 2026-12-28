@@ -179,10 +179,8 @@ final class Studio {
         if let near, near != pageID { pageID = near }
     }
     private func nearest(_ camera: Camera) -> UUID? {
-        origins.min { a, b in
-            func far(_ origin: CGPoint) -> Double { hypot(origin.x + canvas.width / 2 - camera.x, origin.y + canvas.height / 2 - camera.y) }
-            return far(a.value) < far(b.value)
-        }?.key
+        let middle = CGPoint(x: camera.x - canvas.width / 2, y: camera.y - canvas.height / 2)
+        return origins.min { hypot($0.value.x - middle.x, $0.value.y - middle.y) < hypot($1.value.x - middle.x, $1.value.y - middle.y) }?.key
     }
     private func toggleOverview() {
         guard endless else { return withAnimation(animation) { overview.toggle() } }

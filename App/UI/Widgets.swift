@@ -387,7 +387,7 @@ private struct ModuleView: View {
             }
             .frame(width: upright ? wide : long, height: upright ? long : wide)
         case .clock, .date, .battery:
-            TimelineView(.periodic(from: .now, by: 1)) { press { words(text($0.date)) } }
+            TimelineView(.periodic(from: .now, by: 1)) { now in press { words(text(now.date)) } }
         default: press { words(text(.now)) }
         }
     }
