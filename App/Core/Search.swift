@@ -21,9 +21,9 @@ enum Search {
     struct Result { var tracks: [Track]; var failed: [Source] }
 
     /// One source failing must not hide the other's results.
-    static func both(_ query: String) async -> Result {
-        async let first = attempt { try await youTube(query) }
-        async let second = attempt { try await soundCloud(query) }
+    static func both(_ query: String, youtube: Bool = true, soundcloud: Bool = true) async -> Result {
+        async let first = attempt { youtube ? try await youTube(query) : [] }
+        async let second = attempt { soundcloud ? try await soundCloud(query) : [] }
         let (yt, sc) = await (first, second)
         return Result(tracks: interleave(yt ?? [], sc ?? []), failed: (yt == nil ? [.youtube] : []) + (sc == nil ? [.soundcloud] : []))
     }

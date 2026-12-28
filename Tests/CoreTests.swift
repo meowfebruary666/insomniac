@@ -112,6 +112,147 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(mixed.map(\.id), ["1", "a", "2", "3", "b"])
     }
 
+    private let screen = CGSize(width: 393, height: 759)
+    private func starter() -> Layout {
+        var layout = Layout()
+        layout.pages = Layout.starter(in: screen)
+        return layout
+    }
+
+    func testTilesFillThePageWithoutOverlapping() {
+        for page in starter().pages {
+            for kind in Tile.Kind.allCases where kind != .free {
+                for count in 1...page.widgets.count {
+                    let items = Array(page.widgets.prefix(count)), tile = Tile(kind: kind, columns: 2)
+                    let area = Tiler.area(tile, canvas: screen, panels: [])
+                    let rects = Tiler.rects(items, tile, in: area)
+                    XCTAssertEqual(rects.count, count, "\(kind)")
+                    for (at, item) in items.enumerated() {
+                        let rect = rects[item.id]!
+                        XCTAssertGreaterThan(min(rect.width, rect.height), 0)
+                        XCTAssertGreaterThanOrEqual(rect.minY, area.minY - 0.01, "\(kind)")
+                        XCTAssertLessThanOrEqual(rect.maxY, area.maxY + 0.01, "\(kind) \(count)")
+                        if kind != .strip { XCTAssertLessThanOrEqual(rect.maxX, area.maxX + 0.01, "\(kind)") }
+                        for other in items[(at + 1)...] where kind != .single || item.tileHeight != nil || other.tileHeight != nil {
+                            XCTAssertFalse(rect.insetBy(dx: 0.1, dy: 0.1).intersects(rects[other.id]!), "\(kind) \(item.kind) \(other.kind)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testPanelsTakeTheirSide() {
+        var panel = Widget(kind: .panel, edge: .bottom)
+        panel.set(CGRect(x: 0, y: 0, width: 393, height: 56), in: screen)
+        XCTAssertEqual(panel.rect(in: screen), CGRect(x: 8, y: 695, width: 377, height: 56))
+        XCTAssertEqual(Tiler.area(Tile(), canvas: screen, panels: [panel]).maxY, 683)
+    }
+
+    func testCameraKeepsThePointUnderTheFingers() {
+        var camera = Camera(x: 100, y: 900, zoom: 1)
+        let fingers = CGPoint(x: 40, y: 600), held = camera.onCanvas(fingers, screen)
+        camera.zoom(to: 0.3, around: fingers, screen)
+        let after = camera.onScreen(held, screen)
+        XCTAssertEqual(after.x, 40, accuracy: 0.001)
+        XCTAssertEqual(after.y, 600, accuracy: 0.001)
+        let all = Camera.showing(CGRect(x: -393, y: 0, width: 1572, height: 759), screen)
+        XCTAssertEqual(all.zoom, 0.25, accuracy: 0.001)
+        XCTAssertEqual(all.x, 393)
+    }
+
+    func testDesktopsComeAndGo() {
+        for desktop in Desktop.all {
+            var layout = starter()
+            layout.binds.append(Bind(touch: .shake))
+            let mine = layout
+            for other in Desktop.all { other.apply(to: &layout, canvas: screen) }
+            desktop.apply(to: &layout, canvas: screen)
+            XCTAssertTrue(layout.binds.contains { $0.touch == .shake })
+            Desktop.all[0].apply(to: &layout, canvas: screen)
+            XCTAssertEqual(layout.widgets, mine.widgets, desktop.id)
+            XCTAssertEqual(layout.binds, mine.binds)
+        }
+        var empty = Layout()
+        Desktop.all[2].apply(to: &empty, canvas: screen)
+        XCTAssertFalse(empty.isEmpty)
+    }
+
+    private func full() -> Layout {
+        var layout = starter()
+        for id in ["tiles", "taskbar"] { Desktop.all.first { $0.id == id }!.apply(to: &layout, canvas: screen) }
+        layout.pages[1].back = Backdrop(kind: .gradient)
+        layout.pages[0].widgets[0].options.buttons["back"] = ButtonLook(symbol: "a \"b\" # c", color: RGBA(0xff0000), size: 1.5)
+        layout.pages[0].widgets[0].options.texts["title"] = TextLook(color: RGBA(0x00ff00, 0.5), italic: true)
+        layout.pages[0].widgets[1].options.words["liked"] = "faves = mine"
+        layout.pages[0].widgets[2].binds = [Bind(touch: .swipeLeft, steps: [Step(action: .next), Step(action: .message, name: "hi\nthere")])]
+        layout.rules = [Rule(when: .clock, hour: 7)]
+        return layout
+    }
+
+    func testConfigReachesEverySetting() throws {
+        let layout = full(), entries = Config.entries(layout)
+        XCTAssertEqual(Set(entries.map(\.path)).count, entries.count)
+        XCTAssertGreaterThan(entries.count, 400)
+        // Whatever is saved has to have a line. Lists and ids are structure, not settings.
+        func leaves(_ node: Any, _ path: String) -> [String] {
+            if let all = node as? [String: Any] {
+                if Set(all.keys) == ["r", "g", "b", "a"] { return [path] }
+                return all.filter { $0.key != "id" }.flatMap { leaves($0.value, path.isEmpty ? $0.key : path + "." + $0.key) }
+            }
+            if let list = node as? [Any] { return list.enumerated().flatMap { leaves($0.element, path + ".\($0.offset + 1)") } }
+            return [path]
+        }
+        let saved = leaves(try JSONSerialization.jsonObject(with: JSONEncoder().encode(layout)), "")
+        XCTAssertEqual(Set(saved).subtracting(entries.map(\.path)), [])
+        // Every one can be written back as it is shown.
+        var seen = Set<String>()
+        for entry in entries where seen.insert(entry.key).inserted { _ = try Config.set(entry.path, Config.write(entry.value), in: layout) }
+    }
+
+    func testConfigTextRebuildsTheSetup() {
+        let layout = full()
+        for all in [true, false] {
+            let text = Config.text(layout, all: all)
+            XCTAssertEqual(Config.apply(text, to: layout).changed, 0)
+            let copy = Config.apply(text, to: Layout())
+            XCTAssertEqual(copy.problems, [], text)
+            XCTAssertEqual(Config.text(copy.layout, all: true), Config.text(layout, all: true))
+        }
+    }
+
+    func testConfigTakesSnippetsAndExplainsMistakes() {
+        let result = Config.apply("""
+        # from a friend
+        [theme]
+        radius = 4   # sharp
+        border = #ff000080
+        material = jelly
+        nonsense = 3
+        button = same
+        [motion]
+        curve = bouncy
+        speed = 99999999999
+        what
+        """, to: starter())
+        XCTAssertEqual(result.layout.theme.radius, 4)
+        XCTAssertEqual(result.layout.theme.border.map(Config.hex), "#ff000080")
+        XCTAssertEqual(result.layout.motion.curve, .bouncy)
+        XCTAssertEqual(result.layout.motion.speed, 10_000)
+        XCTAssertEqual(result.changed, 4)
+        XCTAssertEqual(result.problems.map(\.line), [5, 6, 7, 11])
+        XCTAssertTrue(result.problems[0].text.contains("regular"))
+    }
+
+    func testFirstVersionButtonsKeepTheirAction() throws {
+        let old = #"{"pages":[{"id":"\#(UUID().uuidString)","widgets":[{"kind":"button","options":{"action":"page","page":1,"buttons":{"back":{"size":2}}}}]}]}"#
+        let layout = try XCTUnwrap(Saved.layout(from: Data(old.utf8)))
+        XCTAssertEqual(layout.widgets[0].options.steps.map(\.action), [.page])
+        XCTAssertEqual(layout.widgets[0].options.steps[0].page, 1)
+        XCTAssertEqual(layout.widgets[0].options.buttons["back"], ButtonLook(size: 2))
+        XCTAssertEqual(layout.binds.map(\.touch), [.hold])
+    }
+
     func testStandInsAreTheSameRecording() {
         func song(_ title: String, _ artist: String, _ duration: Double, preview: Bool = false) -> Track {
             Track(id: "\(title)\(artist)\(duration)", source: .soundcloud, ref: "", title: title, artist: artist, duration: duration, art: "", thumb: "", url: "", preview: preview)

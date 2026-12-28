@@ -41,7 +41,7 @@ private struct Scrub: UIViewRepresentable {
     func makeUIView(context: Context) -> Pad { Pad() }
     func updateUIView(_ view: Pad, context: Context) { view.moved = moved }
 
-    final class Pad: UIView, UIGestureRecognizerDelegate {
+    final class Pad: UIView, UIGestureRecognizerDelegate, KeepsDrags {
         var moved: (Double, Bool) -> Void = { _, _ in }
         init() {
             super.init(frame: .zero)

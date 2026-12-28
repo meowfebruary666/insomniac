@@ -5,10 +5,12 @@ import WebKit
 /// Drives players.html, which holds YouTube's and SoundCloud's own players.
 @MainActor
 final class Engine: NSObject {
-    enum Event { case playing, paused, blocked, time(Double, Double?), ended, refused, failed(String) }
+    enum Event { case playing, paused, blocked, time(Double, Double?), ended, refused, failed }
 
     var onEvent: (Event) -> Void = { _ in }
     let web: WKWebView
+    /// Why songs did not play, for the build server's report.
+    private(set) var log: [String] = []
     private var number = 0
     private var loaded = false
     private var waiting: [() -> Void] = []
@@ -22,6 +24,7 @@ final class Engine: NSObject {
         web = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200), configuration: config)
         super.init()
         config.userContentController.add(Weak(self), name: "player")
+        if UserDefaults.standard.string(forKey: "find") != nil { explain(config.userContentController) }
         web.navigationDelegate = self
         web.uiDelegate = self
         web.scrollView.isScrollEnabled = false
@@ -37,6 +40,25 @@ final class Engine: NSObject {
         // YouTube asks an app to identify itself with its bundle ID as the address of the page.
         let home = "https://\((Bundle.main.bundleIdentifier ?? "app.insomniac.player").lowercased())"
         web.loadHTMLString(page, baseURL: URL(string: home))
+    }
+
+    /// Only while the build server tries songs: reads what YouTube's own player says when it refuses.
+    private func explain(_ controller: WKUserContentController) {
+        let look = """
+        if (location.pathname.startsWith('/embed')) setInterval(() => {
+          const said = document.querySelector('.ytp-error-content-wrap, .ytp-error')?.innerText
+          if (said && said !== window.saidBefore) webkit.messageHandlers.said.postMessage(window.saidBefore = said)
+        }, 500)
+        """
+        controller.addUserScript(WKUserScript(source: look, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        controller.add(Said { [weak self] in self?.log.append("YouTube says: " + $0) }, name: "said")
+    }
+    private final class Said: NSObject, WKScriptMessageHandler {
+        let heard: (String) -> Void
+        init(_ heard: @escaping (String) -> Void) { self.heard = heard }
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            heard(String(describing: message.body).replacingOccurrences(of: "\n", with: " "))
+        }
     }
 
     func load(_ track: Track) {
@@ -61,8 +83,14 @@ final class Engine: NSObject {
 
     fileprivate func receive(_ body: Any) {
         guard let body = body as? [String: Any], body["n"] as? Int == number else { return }
-        if let why = body["failed"] as? String { onEvent(.failed(why)) }
-        else if body["refused"] != nil { onEvent(.refused) }
+        if let why = body["failed"] {
+            log.append("failed: \(why)")
+            onEvent(.failed)
+        }
+        else if let code = body["refused"] {
+            log.append("refused: \(code)")
+            onEvent(.refused)
+        }
         else if body["ended"] != nil { onEvent(.ended) }
         else if body["blocked"] != nil { onEvent(.blocked) }
         else if let state = body["state"] as? String { onEvent(state == "playing" ? .playing : .paused) }
@@ -100,6 +128,6 @@ extension Engine: WKNavigationDelegate, WKUIDelegate {
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         open()
-        onEvent(.failed("stopped, the player had to restart"))
+        onEvent(.failed)
     }
 }

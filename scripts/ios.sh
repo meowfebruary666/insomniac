@@ -1,5 +1,5 @@
 #!/bin/bash
-# ios.sh build: the app as an unsigned IPA. test: unit tests. looks, editor, sound: screenshots, and whether songs really play.
+# ios.sh build: the app as an unsigned IPA. screens: screenshots. sound: whether songs really play, and the unit tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate
@@ -25,7 +25,6 @@ print(max(found)[1])')
 xcrun simctl boot "$device" || true
 app=build/DerivedData/Build/Products/Debug-iphonesimulator/Insomniac.app
 simulator=("${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES -quiet)
-if [[ "$1" == test ]]; then exec xcodebuild test "${simulator[@]}"; fi
 xcodebuild build "${simulator[@]}"
 xcrun simctl bootstatus "$device" -b
 mkdir -p build/Screenshots
@@ -45,20 +44,26 @@ report() {
 }
 shot welcome 15
 case "$1" in
-looks)
-    for look in dusk tide cherry moss paper; do shot "$look-find" 10 -demo $look -page 0; done
-    shot dusk-playing 10 -demo dusk -page 1 ;;
-editor)
-    for tab in add theme back pages app touch setups; do shot "tab-$tab" 12 -demo dusk -arrange YES -tab $tab; done
-    for kind in songs player; do shot "edit-$kind" 12 -demo tide -arrange YES -pick $kind; done
-    shot edit-controls 12 -demo cherry -page 1 -arrange YES -pick controls ;;
+screens)
+    for desktop in endless tiles strip one bar taskbar; do
+        shot "desk-$desktop-find" 9 -demo dusk -page 0 -desktop $desktop
+        shot "desk-$desktop-playing" 9 -demo tide -page 1 -desktop $desktop
+    done
+    shot desk-endless-overview 9 -demo cherry -desktop endless -do overview
+    shot desk-tiles-drawer 9 -demo dusk -desktop tiles -do drawer
+    shot desk-bar-overview 9 -demo moss -desktop bar -do overview
+    shot desk-tiles-arrange 9 -demo dusk -desktop tiles -arrange YES -pick songs
+    for tab in add desk theme back pages touch rules app all setups; do shot "tab-$tab" 9 -demo dusk -arrange YES -tab $tab; done
+    for kind in songs player; do shot "edit-$kind" 9 -demo tide -arrange YES -pick $kind; done
+    shot edit-panel 9 -demo tide -desktop bar -arrange YES -pick panel ;;
 sound)
     for from in sc yt; do
-        shot "$from-playing" 60 -demo dusk -page 1 -find "daft punk one more time" -from $from
+        shot "$from-playing" 45 -demo dusk -page 1 -find "daft punk one more time" -from $from
         report $from
     done
-    shot yt-indie 60 -demo cherry -page 1 -find "kevin macleod monkeys spinning monkeys" -from yt
+    shot yt-indie 45 -demo cherry -page 1 -find "kevin macleod monkeys spinning monkeys" -from yt
     report yt-indie
-    shot yt-float 45 -demo tide -page 0 -find "kevin macleod carefree" -from yt
-    shot list 25 -demo tide -page 0 -find "daft punk" -from sc ;;
+    shot bar-list 45 -demo tide -page 0 -desktop taskbar -find "daft punk" -from sc
+    report bar-list
+    xcodebuild test "${simulator[@]}" ;;
 esac

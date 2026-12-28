@@ -20,9 +20,12 @@ struct InsomniacApp: App {
         guard let name = wish.string(forKey: "demo"), let preset = Preset.all.first(where: { $0.name == name }) else { return }
         Task {
             try? await Task.sleep(for: .seconds(1))
+            studio.clear()
             studio.fill()
             studio.apply(preset)
+            if let desktop = Desktop.all.first(where: { $0.id == wish.string(forKey: "desktop") }) { studio.use(desktop) }
             studio.go(to: wish.integer(forKey: "page"))
+            if let name = wish.string(forKey: "do"), let action = ButtonAction(rawValue: name) { studio.run([Step(action: action)], music) }
             if let query = wish.string(forKey: "find") { await listen(to: query, from: Source(rawValue: wish.string(forKey: "from") ?? "")) }
             guard wish.bool(forKey: "arrange") else { return }
             studio.arranging = true
@@ -43,6 +46,7 @@ struct InsomniacApp: App {
                 if music.time > 6 { break }
             }
         }
+        report += music.engine.log.joined(separator: "\n") + "\n"
         try? report.write(to: Files.home.appending(path: "report.txt"), atomically: true, encoding: .utf8)
     }
 }
@@ -56,7 +60,7 @@ struct Root: View {
         let layout = studio.layout
         let style = Style(layout.theme, cover: studio.coverColor)
         ZStack {
-            Background(back: studio.back)
+            Background(back: (studio.layout.pages[studio.deskIndex].back ?? layout.back).painted(with: studio.coverColor))
             Board()
                 .ignoresSafeArea(.keyboard)
                 .ignoresSafeArea(.container, edges: layout.chrome.wholeScreen ? .all : [])
@@ -64,12 +68,22 @@ struct Root: View {
             Toast(chrome: layout.chrome)
         }
         .environment(\.style, style)
+        .environment(\.motion, layout.motion)
+        .modifier(RuleRunner())
         .tint(style.accent.color)
         .statusBarHidden(!layout.chrome.statusBar)
         // Glass picks its light or dark look from this.
         .preferredColorScheme(layout.theme.text.luminance > 0.4 ? .dark : .light)
         .sheet(isPresented: $studio.arranging) { Panel() }
-        .onChange(of: layout) { studio.changed() }
+        .onChange(of: layout, initial: true) {
+            studio.changed()
+            studio.hide(playing: music.playing)
+        }
+        .onChange(of: music.playing) { _, playing in studio.hide(playing: playing) }
+        .onChange(of: layout.habits, initial: true) { _, new in
+            music.habits = new
+            UIApplication.shared.isIdleTimerDisabled = new.awake
+        }
         .onChange(of: layout.chrome.words, initial: true) { _, new in music.wording = new }
         .task(id: music.track?.art) { studio.coverColor = await CoverColor.read(music.track?.art) }
     }
@@ -83,9 +97,9 @@ struct Toast: View {
         ZStack {
             if let message = music.message {
                 Text(message)
-                    .font(style.body(15)).foregroundStyle(chrome.messageText?.color ?? style.text).multilineTextAlignment(.center)
+                    .font(style.body(chrome.messageSize)).foregroundStyle(chrome.messageText?.color ?? style.text).multilineTextAlignment(.center)
                     .padding(.horizontal, 18).padding(.vertical, 12)
-                    .modifier(Backing(material: chrome.messageFinish, tint: chrome.messageFill?.color ?? style.glass, shape: AnyShape(.rect(cornerRadius: 22))))
+                    .modifier(Backing(material: chrome.messageFinish, tint: chrome.messageFill?.color ?? style.glass, shape: AnyShape(.rect(cornerRadius: max(0, chrome.messageCorners)))))
                     .padding(.horizontal, 24)
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
             }

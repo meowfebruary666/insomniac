@@ -10,11 +10,11 @@ final class Studio {
     }
 
     enum Tab: String, CaseIterable, Identifiable {
-        case add, theme, back, pages, app, touch, setups
+        case add, desk, theme, back, pages, touch, rules, app, all, setups
         var id: Self { self }
-        var name: String { ["back": "background", "setups": "saved"][rawValue] ?? rawValue }
+        var name: String { ["desk": "desktop", "back": "background", "touch": "gestures", "all": "every setting", "setups": "saved"][rawValue] ?? rawValue }
         var icon: String {
-            ["add": "plus", "theme": "paintpalette", "back": "photo.on.rectangle", "pages": "rectangle.on.rectangle", "app": "iphone", "touch": "hand.tap", "setups": "bookmark"][rawValue]!
+            ["add": "plus", "desk": "macwindow.on.rectangle", "rules": "wand.and.rays", "all": "terminal", "theme": "paintpalette", "back": "photo.on.rectangle", "pages": "rectangle.on.rectangle", "app": "iphone", "touch": "hand.tap", "setups": "bookmark"][rawValue]!
         }
     }
 
@@ -36,8 +36,19 @@ final class Studio {
     private(set) var past: [Layout] = []
     /// Average colour of the cover that is on.
     var coverColor: RGBA?
+    /// Where you are on the endless canvas.
+    var camera = Camera()
+    /// The drawer that is open.
+    var drawer: UUID?
+    /// The widget each page last moved to, for strips and pages that show one at a time.
+    var front: [UUID: UUID] = [:]
+    /// Widgets a button or gesture switched to the other of shown and hidden.
+    var called: Set<UUID> = []
+    var overview = false
 
     @ObservationIgnored var canvas = CGSize(width: 390, height: 760)
+    /// The board's top left corner on the screen.
+    @ObservationIgnored var corner = CGPoint.zero
     @ObservationIgnored private var settled = Layout()
     @ObservationIgnored private var settling: Task<Void, Never>?
 
@@ -82,24 +93,229 @@ final class Studio {
         guard let last = past.popLast() else { return }
         (layout, settled) = (last, last)
         if let picked, find(picked) == nil { self.picked = nil }
-        if !layout.pages.contains(where: { $0.id == pageID }) { pageID = layout.pages.first?.id }
+        land()
         store()
     }
     private func store() { try? JSONEncoder().encode(layout).write(to: Self.file, options: .atomic) }
 
     // MARK: Pages
 
-    var pageIndex: Int { layout.pages.firstIndex { $0.id == pageID } ?? 0 }
+    /// The page being looked at or edited. An open drawer counts.
+    var pageIndex: Int { drawer.flatMap { id in layout.pages.firstIndex { $0.id == id } } ?? deskIndex }
+    /// The page under any drawer.
+    var deskIndex: Int { layout.pages.firstIndex { $0.id == pageID && !$0.drawer } ?? layout.pages.firstIndex { !$0.drawer } ?? 0 }
+    var deskPages: [Page] {
+        let pages = layout.pages.filter { !$0.drawer }
+        return pages.isEmpty ? Array(layout.pages.prefix(1)) : pages
+    }
+    var endless: Bool { layout.desk.flow == .canvas }
+    var animation: Animation? { layout.motion.animation }
+
     func go(to index: Int) {
         guard layout.pages.indices.contains(index) else { return }
-        withAnimation(.smooth) { pageID = layout.pages[index].id }
+        withAnimation(animation) {
+            let page = layout.pages[index]
+            overview = false
+            drawer = page.drawer ? page.id : nil
+            guard !page.drawer else { return }
+            pageID = page.id
+            if endless { camera = home(of: page.id) }
+        }
     }
+    private func step(_ by: Int) {
+        let pages = deskPages
+        guard let at = pages.firstIndex(where: { $0.id == layout.pages[deskIndex].id }), let to = layout.pages.firstIndex(where: { $0.id == pages[(at + by + pages.count) % pages.count].id }) else { return }
+        go(to: to)
+    }
+    /// After pages came or went: stay on one that exists.
+    func land() {
+        if !layout.pages.contains(where: { $0.id == pageID && !$0.drawer }) { pageID = deskPages.first?.id }
+        if !layout.pages.contains(where: { $0.id == drawer && $0.drawer }) { drawer = nil }
+        if let picked, find(picked) == nil { self.picked = nil }
+    }
+
+    // MARK: The endless canvas
+
+    /// The top left corner of every page on the canvas.
+    var origins: [UUID: CGPoint] {
+        var next = 0.0
+        return deskPages.reduce(into: [:]) { out, page in
+            let across = page.across ?? next
+            out[page.id] = CGPoint(x: across * canvas.width, y: page.down * canvas.height)
+            next = across + 1
+        }
+    }
+    private func home(of page: UUID?) -> Camera {
+        let origin = page.flatMap { origins[$0] } ?? .zero
+        return Camera(x: origin.x + canvas.width / 2, y: origin.y + canvas.height / 2)
+    }
+    /// Every widget on the canvas and where it is.
+    var spread: [(id: UUID, rect: CGRect)] {
+        let origins = origins
+        return deskPages.flatMap { page in
+            let rects = places(on: page), origin = origins[page.id] ?? .zero
+            return page.widgets.compactMap { widget in rects[widget.id].map { (widget.id, $0.offsetBy(dx: origin.x, dy: origin.y)) } }
+        }
+    }
+    func recentre() { camera = home(of: layout.pages[deskIndex].id) }
+    func pan(_ x: Double, _ y: Double) {
+        camera.x -= x / camera.zoom
+        camera.y -= y / camera.zoom
+    }
+    func pinch(_ by: Double, around point: CGPoint) {
+        let desk = layout.desk
+        let least = min(1, max(0.05, desk.farthest)), most = max(1, min(6, desk.closest))
+        camera.zoom(to: min(most, max(least, camera.zoom * by)), around: point, canvas)
+    }
+    func letGo(_ speed: CGPoint) {
+        var to = camera
+        let glide = min(4, max(0, layout.desk.glide)) * 0.22
+        to.x -= speed.x / camera.zoom * glide
+        to.y -= speed.y / camera.zoom * glide
+        if abs(to.zoom - 1) < 0.08 { to.zoom = 1 }
+        let near = nearest(to)
+        if layout.desk.settles, to.zoom > 0.75 { to = home(of: near) }
+        withAnimation(.smooth(duration: 0.5)) { camera = to }
+        if let near, near != pageID { pageID = near }
+    }
+    private func nearest(_ camera: Camera) -> UUID? {
+        origins.min { a, b in
+            func far(_ origin: CGPoint) -> Double { hypot(origin.x + canvas.width / 2 - camera.x, origin.y + canvas.height / 2 - camera.y) }
+            return far(a.value) < far(b.value)
+        }?.key
+    }
+    private func toggleOverview() {
+        guard endless else { return withAnimation(animation) { overview.toggle() } }
+        let all = spread.map(\.rect)
+        guard let first = all.first else { return }
+        let whole = all.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: -32, dy: -48)
+        let far = Camera.showing(whole, canvas)
+        withAnimation(animation) { camera = camera == far ? home(of: layout.pages[deskIndex].id) : far }
+    }
+    /// Whether nothing is under this point, so a finger there may move the canvas.
+    func isFree(_ point: CGPoint) -> Bool {
+        let at = camera.onCanvas(point, canvas)
+        if spread.contains(where: { $0.rect.insetBy(dx: -20, dy: -20).contains(at) }) { return false }
+        if everywhere.contains(where: { $0.rect(in: canvas).contains(point) }) { return false }
+        let chrome = layout.chrome
+        return !chrome.plus || hypot(chrome.plusX * canvas.width - point.x, chrome.plusY * canvas.height - point.y) > 40
+    }
+
+    // MARK: Tiling
+
+    /// Widgets that stay on the screen whichever page is in view.
+    var everywhere: [Widget] { layout.widgets.filter(\.onEveryPage) }
+    /// Where a page's widgets go. One that is missing is waiting for its turn.
+    func places(on page: Page) -> [UUID: CGRect] {
+        let items = page.widgets.filter { !$0.onEveryPage }
+        let loose = page.tile.kind == .free ? items : items.filter(\.floats)
+        var out: [UUID: CGRect] = [:]
+        for item in loose { out[item.id] = endless && !page.drawer ? item.freeRect(in: canvas) : item.rect(in: canvas) }
+        guard page.tile.kind != .free else { return out }
+        let tiled = items.filter { !$0.floats && (arranging || !hiddenNow.contains($0.id)) }
+        let area = Tiler.area(page.tile, canvas: canvas, panels: endless || page.drawer ? [] : everywhere)
+        out.merge(Tiler.rects(tiled, page.tile, in: area)) { $1 }
+        if page.tile.kind == .single {
+            let big = tiled.filter { $0.tileHeight == nil }.map(\.id)
+            let front = big.first { $0 == front[page.id] } ?? big.first
+            for id in big where id != front { out[id] = nil }
+        }
+        return out
+    }
+    /// Widgets out of sight because of the music or because something hid them.
+    private(set) var hiddenNow: Set<UUID> = []
+    func hide(playing: Bool) {
+        let hidden = Set(layout.widgets.filter { widget in
+            let shown = switch widget.shown {
+            case .always: true
+            case .playing: playing
+            case .paused: !playing
+            case .called: false
+            }
+            return shown == called.contains(widget.id)
+        }.map(\.id))
+        if hidden != hiddenNow { withAnimation(animation) { hiddenNow = hidden } }
+    }
+    func swap(_ id: UUID, with other: UUID) {
+        guard let a = find(id), let b = find(other), a.page == b.page else { return }
+        withAnimation(animation) { layout.pages[a.page].widgets.swapAt(a.at, b.at) }
+    }
+    private func stepWidget(_ by: Int) {
+        let page = layout.pages[pageIndex]
+        if endless, drawer == nil {
+            let all = spread
+            guard !all.isEmpty else { return }
+            let now = all.indices.min { hypot(all[$0].rect.midX - camera.x, all[$0].rect.midY - camera.y) < hypot(all[$1].rect.midX - camera.x, all[$1].rect.midY - camera.y) } ?? 0
+            let to = all[(now + by + all.count) % all.count]
+            withAnimation(animation) { camera = .showing(to.rect.insetBy(dx: -16, dy: -16), canvas) }
+            pageID = nearest(camera)
+            return
+        }
+        let big = page.widgets.filter { !$0.onEveryPage && !$0.floats && $0.tileHeight == nil }.map(\.id)
+        guard [.single, .strip].contains(page.tile.kind), big.count > 1 else { return step(by) }
+        let now = big.firstIndex { $0 == front[page.id] } ?? 0
+        withAnimation(animation) { front[page.id] = big[(now + by + big.count) % big.count] }
+    }
+
+    // MARK: Doing things
+
+    /// What buttons, gestures and rules ask for, in order.
+    func run(_ steps: [Step], _ music: Music) { for step in steps { run(step, music) } }
+    private func run(_ step: Step, _ music: Music) {
+        switch step.action {
+        case .play: music.toggle()
+        case .next: music.next()
+        case .back: music.back()
+        case .forward: music.seek(min(max(0, music.duration - 1), music.time + step.amount))
+        case .rewind: music.seek(max(0, music.time - step.amount))
+        case .shuffle: music.toggleShuffle()
+        case .repeat: music.cycleRepeat()
+        case .like: if let track = music.track { music.toggleLike(track) }
+        case .surprise: music.surprise()
+        case .sleep: music.sleep(after: step.amount)
+        case .search, .liked, .recent, .queue:
+            music.shelf = Library(rawValue: step.action.rawValue)!
+            show(.songs)
+        case .emptyQueue: music.emptyQueue()
+        case .page: go(to: step.page)
+        case .nextPage: self.step(1)
+        case .previousPage: self.step(-1)
+        case .home: go(to: layout.pages.firstIndex { !$0.drawer } ?? 0)
+        case .overview: toggleOverview()
+        case .drawer:
+            if drawer != nil { return withAnimation(animation) { drawer = nil } }
+            let chosen = layout.pages.indices.contains(step.page) && layout.pages[step.page].drawer ? step.page : layout.pages.firstIndex(where: \.drawer)
+            if let chosen { go(to: chosen) } else { music.say(.noDrawer) }
+        case .nextWidget: stepWidget(1)
+        case .previousWidget: stepWidget(-1)
+        case .zoomIn, .zoomOut:
+            let middle = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+            if endless { withAnimation(animation) { pinch(step.action == .zoomIn ? 1.35 : 1 / 1.35, around: middle) } }
+        case .tiling:
+            let all = Tile.Kind.allCases, now = all.firstIndex(of: layout.pages[pageIndex].tile.kind) ?? 0
+            withAnimation(animation) { layout.pages[pageIndex].tile.kind = all[(now + 1) % all.count] }
+        case .theme:
+            let now = Preset.all.firstIndex { $0.name == layout.theme.name } ?? -1
+            let chosen = step.name.isEmpty ? Preset.all[(now + 1) % Preset.all.count] : Preset.all.first { $0.name == step.name }
+            if let chosen { withAnimation(animation) { apply(chosen) } } else { music.say(.noTheme, ["name": step.name]) }
+        case .setup: if let setup = setups.first(where: { $0.name == step.name }) { use(setup) } else { music.say(.noSetup, ["name": step.name]) }
+        case .widget:
+            guard let target = step.target else { return }
+            called.formSymmetricDifference([target])
+            hide(playing: music.playing)
+        case .undo: undo()
+        case .message: music.say(step.name)
+        case .customise: arranging = true
+        }
+    }
+
     /// Swipes to the page that has such a widget, unless one is already in view.
     func show(_ kind: WidgetKind) {
-        guard !layout.widgets.contains(where: { $0.pinned && $0.kind == kind }) else { return }
+        guard !layout.widgets.contains(where: { $0.onEveryPage && $0.kind == kind }) else { return }
         func has(_ page: Page) -> Bool { page.widgets.contains { $0.kind == kind } }
-        guard !has(layout.pages[pageIndex]), let index = layout.pages.firstIndex(where: has) else { return }
-        go(to: index)
+        if !has(layout.pages[pageIndex]), let index = layout.pages.firstIndex(where: has) { go(to: index) }
+        let page = layout.pages[pageIndex]
+        if let widget = page.widgets.first(where: { $0.kind == kind }) { withAnimation(animation) { front[page.id] = widget.id } }
     }
     /// The background in view: the page's own, or the shared one.
     var back: Backdrop {
@@ -109,12 +325,12 @@ final class Studio {
     func addPage() {
         let page = Page(name: "page \(layout.pages.count + 1)")
         layout.pages.append(page)
-        withAnimation(.smooth) { pageID = page.id }
+        go(to: layout.pages.count - 1)
     }
     func removePage(_ id: UUID) {
         guard layout.pages.count > 1 else { return }
         layout.pages.removeAll { $0.id == id }
-        if pageID == id { pageID = layout.pages.first?.id }
+        land()
     }
 
     // MARK: Widgets
@@ -142,13 +358,21 @@ final class Studio {
         while page.widgets.contains(where: { hypot($0.x * canvas.width - spot.x, $0.y * canvas.height - spot.y) < 8 }), spot.y < canvas.height - height {
             spot = CGPoint(x: spot.x + 16, y: spot.y + 24)
         }
+        if endless, drawer == nil, let origin = origins[page.id] {
+            spot.x += camera.x - canvas.width / 2 - origin.x
+            spot.y += camera.y - canvas.height / 2 - origin.y
+        }
+        if kind == .panel {
+            widget.edge = .bottom
+            widget.options.modules = [Module(kind: .button, steps: [Step(action: .overview)]), Module(kind: .pages), Module(kind: .gap), Module(kind: .button), Module(kind: .clock)]
+        }
         widget.set(CGRect(origin: spot, size: CGSize(width: width, height: height)), in: canvas)
         layout.pages[pageIndex].widgets.append(widget)
         picked = widget.id
         detent = Self.small
     }
     /// Gives every widget this one's colours, font and glass, and keeps their own size and turn.
-    func spread(_ look: Look) {
+    func share(_ look: Look) {
         for page in layout.pages.indices {
             for at in layout.pages[page].widgets.indices {
                 var new = look
@@ -162,7 +386,7 @@ final class Studio {
         guard let spot = find(id) else { return }
         var copy = layout.pages[spot.page].widgets[spot.at]
         copy.id = UUID()
-        copy.y = min(0.95, copy.y + 0.04)
+        copy.y += 0.04
         layout.pages[spot.page].widgets.append(copy)
         picked = copy.id
     }
@@ -178,17 +402,31 @@ final class Studio {
     }
     func fill() {
         layout.pages = Layout.starter(in: canvas)
-        pageID = layout.pages.first?.id
-        picked = nil
+        arrive()
     }
     func apply(_ preset: Preset) {
+        let old = layout.theme
         layout.theme = preset.theme
+        // Borders and shadows belong to the desktop, not to the colours.
+        (layout.theme.border, layout.theme.border2) = (old.border.map { _ in preset.theme.accent }, old.border2.map { _ in preset.back.color3 })
+        (layout.theme.borderWidth, layout.theme.borderSpin, layout.theme.shadow, layout.theme.shadowSize) = (old.borderWidth, old.borderSpin, old.shadow, old.shadowSize)
         back = preset.back
     }
     func clear() {
         layout = Layout()
-        pageID = layout.pages.first?.id
-        picked = nil
+        arrive()
+    }
+    func use(_ desktop: Desktop) {
+        withAnimation(animation) {
+            desktop.apply(to: &layout, canvas: canvas)
+            arrive()
+        }
+    }
+    private func arrive() {
+        (picked, drawer, overview) = (nil, nil, false)
+        (front, called) = ([:], [])
+        pageID = deskPages.first?.id
+        recentre()
     }
 
     // MARK: Saved setups
@@ -200,8 +438,7 @@ final class Studio {
     }
     func use(_ setup: Setup) {
         layout = setup.layout
-        pageID = layout.pages.first?.id
-        picked = nil
+        arrive()
     }
     func removeSetup(_ id: UUID) {
         setups.removeAll { $0.id == id }

@@ -44,6 +44,13 @@ struct Theme: Codable, Equatable {
     var titleFont = "rounded"
     var bodyFont = "system"
     var radius = 26.0
+    var border: RGBA?
+    /// With a second colour the border becomes a gradient, which can travel around the widget.
+    var border2: RGBA?
+    var borderWidth = 1.5
+    var borderSpin = 0.0
+    var shadow: RGBA?
+    var shadowSize = 16.0
 }
 
 struct Backdrop: Codable, Equatable {
@@ -62,6 +69,19 @@ struct Backdrop: Codable, Equatable {
     var file: String?
     var dim = 0.0
     var blur = 0.0
+    /// Mixes its three colours from the cover of the song that is on.
+    var fromCover = false
+}
+
+extension Backdrop {
+    /// The same background in the colours of a cover.
+    func painted(with cover: RGBA?) -> Backdrop {
+        guard fromCover, let cover else { return self }
+        func shade(_ part: Double) -> RGBA { RGBA(cover.r * part, cover.g * part, cover.b * part) }
+        var copy = self
+        (copy.color, copy.color2, copy.color3) = (shade(0.14), shade(0.45), shade(0.85))
+        return copy
+    }
 }
 
 /// A phone has no cursor, so the desktop app's cat cursor becomes something that pops up under the finger.
@@ -79,10 +99,10 @@ struct TouchEffect: Codable, Equatable {
 
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case search, songs, player, cover, title, lyrics, controls, button, seek, volume, shelf
-    case text, picture, clock, cat, code
+    case text, picture, clock, cat, panel, code
     var id: Self { self }
 
-    var isMusic: Bool { ![.text, .picture, .clock, .cat, .code].contains(self) }
+    var isMusic: Bool { ![.text, .picture, .clock, .cat, .panel, .code].contains(self) }
     var name: String {
         switch self {
         case .search: "search bar"
@@ -95,6 +115,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .shelf: "library bar"
         case .picture: "picture or video"
         case .code: "your own code"
+        case .panel: "panel or dock"
         default: rawValue
         }
     }
@@ -115,6 +136,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .picture: "photo"
         case .clock: "clock"
         case .cat: "cat"
+        case .panel: "menubar.rectangle"
         case .code: "chevron.left.forwardslash.chevron.right"
         }
     }
@@ -136,9 +158,12 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .picture: CGSize(width: 200, height: 200)
         case .clock: CGSize(width: 240, height: 120)
         case .cat: CGSize(width: 144, height: 144)
+        case .panel: CGSize(width: 344, height: 52)
         case .code: CGSize(width: 280, height: 200)
         }
     }
+    /// Bars keep their height in a tiling, everything else stretches.
+    var tileHeight: Double? { [.search, .shelf, .player, .title, .seek, .volume, .controls, .button, .panel].contains(self) ? Double(size.height) : nil }
     var smallest: CGSize {
         switch self {
         case .search, .seek, .volume, .shelf: CGSize(width: 120, height: 40)
@@ -149,7 +174,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     /// Bars and lists sit on glass; pictures, words and single buttons float on the background.
-    var material: Finish? { [.search, .songs, .player, .shelf].contains(self) ? nil : Finish.none }
+    var material: Finish? { [.search, .songs, .player, .shelf, .panel].contains(self) ? nil : Finish.none }
 
     struct Piece: Identifiable {
         let id, name, symbol: String
@@ -198,7 +223,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .songs: Library.allCases.map { ($0.rawValue, $0.name) }
         case .shelf: Library.allCases.map { ($0.rawValue, $0.short) }
         case .title: [("empty", "nothing playing"), ("emptyArtist", "pick a song")]
-        case .player: [("empty", "nothing playing")]
+        case .player, .panel: [("empty", "nothing playing")]
         case .lyrics: [("empty", "lyrics show up here")]
         default: []
         }
@@ -211,38 +236,6 @@ enum Library: String, Codable, CaseIterable, Identifiable {
     var name: String { ["search": "search results", "liked": "liked songs", "recent": "recently played", "queue": "up next"][rawValue]! }
     var short: String { ["search": "search", "liked": "liked", "recent": "recent", "queue": "up next"][rawValue]! }
     var icon: String { ["search": "magnifyingglass", "liked": "heart.fill", "recent": "clock.arrow.circlepath", "queue": "list.bullet"][rawValue]! }
-}
-
-enum ButtonAction: String, Codable, CaseIterable, Identifiable {
-    case play, next, back, shuffle, `repeat`, like, search, liked, recent, queue, page, customise
-    var id: Self { self }
-    var name: String {
-        switch self {
-        case .play: "play or pause"
-        case .next: "next song"
-        case .back: "previous song"
-        case .like: "like this song"
-        case .search: "show search results"
-        case .liked: "show liked songs"
-        case .recent: "show recently played"
-        case .queue: "show up next"
-        case .page: "go to a page"
-        default: rawValue
-        }
-    }
-    var icon: String {
-        switch self {
-        case .play: "play.fill"
-        case .next: "forward.fill"
-        case .back: "backward.fill"
-        case .shuffle: "shuffle"
-        case .repeat: "repeat"
-        case .like: "heart"
-        case .page: "arrow.right"
-        case .customise: "paintbrush.fill"
-        default: Library(rawValue: rawValue)!.icon
-        }
-    }
 }
 
 /// One piece of text: a song's title, its artist, the clock's date and so on. Nil follows the widget.
@@ -287,6 +280,8 @@ struct Chrome: Codable, Equatable {
     var messageFill: RGBA?
     var messageFinish = Finish.regular
     var messageAtBottom = false
+    var messageSize = 15.0
+    var messageCorners = 22.0
     /// The editor you change all this with.
     var editorText: RGBA?
     var editorAccent: RGBA?
@@ -329,9 +324,11 @@ struct Look: Codable, Equatable {
     var turn = 0.0
     var padding = 1.0
     var border: RGBA?
-    var borderWidth = 1.5
+    var border2: RGBA?
+    var borderWidth: Double?
+    var borderSpin: Double?
     var shadow: RGBA?
-    var shadowSize = 16.0
+    var shadowSize: Double?
 }
 
 struct Options: Codable, Equatable {
@@ -345,14 +342,16 @@ struct Options: Codable, Equatable {
     var fill = true
     var oneLine = false
     var list: Library?
-    var action = ButtonAction.play
-    var page = 0
+    var steps = [Step()]
+    var modules: [Module] = []
+    var moduleGap = 10.0
     var buttons: [String: ButtonLook] = [:]
     var words: [String: String] = [:]
     var texts: [String: TextLook] = [:]
     var bar = BarLook()
     var rowSize = 1.0
     var rowGap = 4.0
+    var rowCorners = 14.0
     var artRadius: Double?
     var showArt = true
     var showFilter = true
@@ -373,19 +372,60 @@ struct Widget: Codable, Equatable, Identifiable {
     var x = 0.0, y = 0.0, w = 0.0, h = 0.0
     /// Shown on every page instead of only its own.
     var pinned = false
+    /// Stuck to a side of the screen on every page. Tiles make room for it.
+    var edge = Edge.none
+    var edgeGap = 8.0
+    enum Shown: String, Codable, CaseIterable, Identifiable {
+        case always, playing, paused, called
+        var id: Self { self }
+        var name: String { ["playing": "while music plays", "paused": "while nothing plays", "called": "when a button or gesture asks"][rawValue] ?? rawValue }
+    }
+    var shown = Shown.always
+    /// Stays where it was put while the rest of the page tiles.
+    var floats = false
+    var share = 1.0
+    /// Its height in a tiling. Zero stretches it.
+    var height: Double?
+    var binds: [Bind] = []
+    /// Came with a ready-made desktop, and leaves with it.
+    var extra = false
     var look = Look()
     var options = Options()
+
+    var onEveryPage: Bool { pinned || edge != .none }
+    var tileHeight: Double? {
+        guard let height else { return kind.tileHeight }
+        return height > 0 ? height : nil
+    }
 
     func word(_ key: String) -> String {
         if let own = options.words[key], !own.isEmpty { return own }
         return kind.words.first { $0.id == key }?.normal ?? ""
     }
 
+    /// Its place on the endless canvas, which has no sides to stay inside of.
+    func freeRect(in canvas: CGSize) -> CGRect {
+        CGRect(x: (x * canvas.width).rounded(), y: (y * canvas.height).rounded(),
+               width: min(canvas.width * 4, max(kind.smallest.width, (w * canvas.width).rounded())),
+               height: min(canvas.height * 4, max(kind.smallest.height, (h * canvas.height).rounded())))
+    }
     func rect(in canvas: CGSize) -> CGRect {
+        if edge != .none { return edgeRect(in: canvas) }
         let width = min(canvas.width, max(kind.smallest.width, (w * canvas.width).rounded()))
         let height = min(canvas.height, max(kind.smallest.height, (h * canvas.height).rounded()))
         return CGRect(x: min(max(0, (x * canvas.width).rounded()), canvas.width - width),
                       y: min(max(0, (y * canvas.height).rounded()), canvas.height - height), width: width, height: height)
+    }
+    private func edgeRect(in canvas: CGSize) -> CGRect {
+        let gap = min(60, max(0, edgeGap))
+        let wide = Double(canvas.width) - gap * 2, tall = Double(canvas.height) - gap * 2
+        let across = min(wide, max(24, (w * canvas.width).rounded())), down = min(tall, max(24, (h * canvas.height).rounded()))
+        switch edge {
+        case .none, .top: return CGRect(x: gap, y: gap, width: wide, height: down)
+        case .bottom: return CGRect(x: gap, y: Double(canvas.height) - gap - down, width: wide, height: down)
+        case .left: return CGRect(x: gap, y: gap, width: across, height: tall)
+        case .right: return CGRect(x: Double(canvas.width) - gap - across, y: gap, width: across, height: tall)
+        }
     }
     mutating func set(_ rect: CGRect, in canvas: CGSize) {
         guard canvas.width > 0, canvas.height > 0 else { return }
@@ -398,6 +438,14 @@ struct Page: Codable, Equatable, Identifiable {
     var name = "page"
     /// Its own background, instead of the shared one.
     var back: Backdrop?
+    var tile = Tile()
+    /// Kept out of the other pages. It slides over them when something asks for it.
+    var drawer = false
+    /// Where it lies on the endless canvas, counted in screens. Next to the page before it unless moved.
+    var across: Double?
+    var down = 0.0
+    /// Came with a ready-made desktop, and leaves with it.
+    var extra = false
     var widgets: [Widget] = []
 }
 
@@ -407,6 +455,11 @@ struct Layout: Codable, Equatable {
     var touch = TouchEffect()
     var pages = [Page()]
     var chrome = Chrome()
+    var desk = Desk()
+    var motion = Motion()
+    var habits = Habits()
+    var binds = [Bind(touch: .hold, steps: [Step(action: .customise)])]
+    var rules: [Rule] = []
 
     var isEmpty: Bool { pages.allSatisfy(\.widgets.isEmpty) }
     var widgets: [Widget] { pages.flatMap(\.widgets) }
@@ -483,46 +536,5 @@ extension Layout {
             widgets.append(make(.lyrics, y, bottom - y) { $0.options.oneLine = true; $0.options.align = .center })
         }
         return [find, Page(name: "playing", widgets: widgets)]
-    }
-}
-
-// MARK: - Saving
-
-enum Saved {
-    /// Fills in whatever an older version did not know about, so an update never throws a layout away.
-    static func layout(from data: Data) -> Layout? {
-        guard var found = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        if let pages = found["pages"] as? [[String: Any]] {
-            found["pages"] = pages.map { page in
-                var page = merge(plain(Page()), page)
-                if let back = page["back"] as? [String: Any] { page["back"] = merge(plain(Backdrop()), back) }
-                page["widgets"] = (page["widgets"] as? [[String: Any]] ?? []).compactMap { old -> [String: Any]? in
-                    guard let kind = (old["kind"] as? String).flatMap(WidgetKind.init) else { return nil }
-                    var widget = merge(plain(Widget(kind: kind)), old)
-                    if var options = widget["options"] as? [String: Any] {
-                        if let all = options["buttons"] as? [String: [String: Any]] { options["buttons"] = all.mapValues { merge(plain(ButtonLook()), $0) } }
-                        if let all = options["texts"] as? [String: [String: Any]] { options["texts"] = all.mapValues { merge(plain(TextLook()), $0) } }
-                        widget["options"] = options
-                    }
-                    return widget
-                }
-                return page
-            }
-        }
-        let whole = merge(plain(Layout()), found)
-        guard let data = try? JSONSerialization.data(withJSONObject: whole),
-              var layout = try? JSONDecoder().decode(Layout.self, from: data) else { return nil }
-        if layout.pages.isEmpty { layout.pages = [Page()] }
-        return layout
-    }
-    private static func plain(_ value: some Encodable) -> [String: Any] {
-        guard let data = try? JSONEncoder().encode(value) else { return [:] }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-    }
-    private static func merge(_ base: [String: Any], _ over: [String: Any]) -> [String: Any] {
-        base.merging(over) { old, new in
-            if let old = old as? [String: Any], let new = new as? [String: Any] { return merge(old, new) }
-            return new
-        }
     }
 }

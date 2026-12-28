@@ -5,6 +5,7 @@ enum Notice: String, CaseIterable, Identifiable {
     case welcome, starter, needList, searching, searchFirst, nothingFound, sourceDown, offline
     case noLiked, noRecent, noQueue, added, songFailed, skipping, otherVersion, pressAgain
     case noLyrics, lyricsLoading, lyricsDown, storageFull, badFile, badFont
+    case whyRefused, whyStuck, whyBroken, sleepSet, sleepOff, noTheme, noSetup, noDrawer, ruleLoop
     var id: Self { self }
 
     var normal: String {
@@ -23,7 +24,7 @@ enum Notice: String, CaseIterable, Identifiable {
         case .added: "{song} added to up next"
         case .songFailed: "{song} {why}"
         case .skipping: "{song} {why}, playing the next song"
-        case .otherVersion: "{song} is blocked by its label, playing the artist's upload on {source}"
+        case .otherVersion: "YouTube won't play {song} here, playing the artist's upload on {source}"
         case .pressAgain: "press play once more to start the sound"
         case .noLyrics: "no lyrics for this song"
         case .lyricsLoading: "looking for lyrics"
@@ -31,6 +32,15 @@ enum Notice: String, CaseIterable, Identifiable {
         case .storageFull: "storage is full, this was not saved"
         case .badFile: "that file could not be opened"
         case .badFont: "that font could not be read"
+        case .whyRefused: "is not allowed to play here"
+        case .whyStuck: "did not start"
+        case .whyBroken: "could not be loaded"
+        case .sleepSet: "the music stops in {minutes} minutes"
+        case .sleepOff: "sleep timer off"
+        case .noTheme: "there is no theme called {name}"
+        case .noSetup: "there is no saved setup called {name}"
+        case .noDrawer: "make a page a drawer first, under pages"
+        case .ruleLoop: "a rule kept starting itself, so it was switched off"
         }
     }
     func text(_ own: [String: String], _ parts: [String: String] = [:]) -> String {

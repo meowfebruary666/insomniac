@@ -49,7 +49,49 @@ struct Style {
     @MainActor func body(_ size: Double, _ weight: Double = 0) -> Font { Fonts.make(bodyFont, size * scale, weight + bold) }
 }
 
-extension EnvironmentValues { @Entry var style = Style() }
+extension EnvironmentValues {
+    @Entry var style = Style()
+    @Entry var motion = Motion()
+}
+
+extension Motion {
+    /// Nil means things jump into place.
+    var animation: Animation? {
+        guard !UIAccessibility.isReduceMotionEnabled else { return nil }
+        let length = 0.45 / min(10, max(0.1, speed))
+        return switch curve {
+        case .smooth: .smooth(duration: length)
+        case .snappy: .snappy(duration: length * 0.7)
+        case .bouncy: .bouncy(duration: length * 1.1, extraBounce: 0.15)
+        case .even: .linear(duration: length * 0.7)
+        case .still: nil
+        }
+    }
+}
+
+/// A border of one colour, or a gradient that can travel around its widget.
+struct Rim: View {
+    let shape: AnyShape
+    let color: RGBA
+    let color2: RGBA?
+    let width: Double
+    /// Seconds for one round. Zero stands still.
+    let spin: Double
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        if let color2 {
+            let moves = spin > 0.2 && !still
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: !moves)) { context in
+                let turn = moves ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: spin) / spin * 360 : 45
+                shape.stroke(AngularGradient(colors: [color.color, color2.color, color.color], center: .center, angle: .degrees(turn)), lineWidth: width)
+            }
+            .allowsHitTesting(false)
+        } else {
+            shape.stroke(color.color, lineWidth: width).allowsHitTesting(false)
+        }
+    }
+}
 
 @MainActor
 enum Fonts {
@@ -97,9 +139,10 @@ struct Backing: ViewModifier {
 }
 
 struct Press: ButtonStyle {
+    @Environment(\.motion) private var motion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .scaleEffect(configuration.isPressed ? motion.press : 1)
             .animation(.spring(duration: 0.25, bounce: 0.4), value: configuration.isPressed)
     }
 }
@@ -119,8 +162,7 @@ struct Glyph: View {
 
 /// One piece of a widget's text, in the look the user gave it.
 struct Words: View {
-    let widget: Widget
-    let part: String
+    let own: TextLook
     let text: String
     var size = 15.0
     var weight = 0.0
@@ -129,8 +171,14 @@ struct Words: View {
     var lines: Int? = 1
     @Environment(\.style) private var style
 
+    init(own: TextLook, text: String, size: Double = 15, weight: Double = 0, titled: Bool = false, color: Color? = nil, lines: Int? = 1) {
+        (self.own, self.text, self.size, self.weight, self.titled, self.color, self.lines) = (own, text, size, weight, titled, color, lines)
+    }
+    init(widget: Widget, part: String, text: String, size: Double = 15, weight: Double = 0, titled: Bool = false, color: Color? = nil, lines: Int? = 1) {
+        self.init(own: widget.options.texts[part] ?? TextLook(), text: text, size: size, weight: weight, titled: titled, color: color, lines: lines)
+    }
+
     var body: some View {
-        let own = widget.options.texts[part] ?? TextLook()
         if !own.hidden {
             let shown = switch own.letters {
             case .normal: text

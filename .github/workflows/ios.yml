@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [test, editor, sound]
+        part: [screens, sound]
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen

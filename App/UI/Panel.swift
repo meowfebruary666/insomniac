@@ -72,6 +72,9 @@ struct Panel: View {
             case .pages: PagesTab()
             case .app: AppTab(chrome: $studio.layout.chrome)
             case .touch: TouchTab(touch: $studio.layout.touch)
+            case .desk: DeskTab(layout: $studio.layout)
+            case .rules: RulesTab(rules: $studio.layout.rules)
+            case .all: AllTab()
             case .setups: SetupsTab()
             }
         }
@@ -152,6 +155,16 @@ private struct ThemeTab: View {
             ColorField("tint", $theme.glass)
             SliderField(label: "corners", value: $theme.radius, range: 0...60)
         }
+        Section {
+            OwnColorField("border", $theme.border, normal: RGBA(theme.accent.r, theme.accent.g, theme.accent.b, 0))
+            if theme.border != nil {
+                OwnColorField("second border colour", $theme.border2, normal: theme.accent)
+                SliderField(label: "border width", value: $theme.borderWidth, range: 0.5...12, step: 0.5)
+                if theme.border2 != nil { SliderField(label: "seconds for one trip around", value: $theme.borderSpin, range: 0...30) }
+            }
+            OwnColorField("shadow or glow", $theme.shadow, normal: RGBA(0x000000, 0))
+            if theme.shadow != nil { SliderField(label: "shadow size", value: $theme.shadowSize, range: 1...60) }
+        } header: { Text("around widgets") } footer: { Text("Two border colours make a gradient that can travel around each widget. At 0 seconds it stands still.") }
         Section("buttons") {
             ChoiceField(label: "made of", value: $theme.buttonMaterial, name: \.name)
             ChoiceField(label: "shape", value: $theme.buttonShape, name: \.rawValue)
@@ -181,6 +194,7 @@ private struct BackTab: View {
                 ColorField("second colour", $studio.back.color2)
                 ColorField("third colour", $studio.back.color3)
             }
+            if [.color, .gradient, .aurora].contains(studio.back.kind) { Toggle("take the colours from the cover", isOn: $studio.back.fromCover) }
             if studio.back.kind == .gradient { SliderField(label: "direction", value: $studio.back.angle, range: 0...360, unit: "°") }
         }
         Section {
@@ -227,6 +241,7 @@ private struct PagesTab: View {
                     }
                     .buttonStyle(.borderless).accessibilityLabel("Show \(page.name)")
                     TextField("name", text: $page.name)
+                    if page.drawer { Image(systemName: "tray").foregroundStyle(.secondary).accessibilityLabel("Drawer") }
                     if studio.layout.pages.count > 1 {
                         Button("Remove \(page.name)", systemImage: "trash") { studio.removePage(page.id) }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.red)
                     }
@@ -234,7 +249,21 @@ private struct PagesTab: View {
             }
             .onMove { studio.layout.pages.move(fromOffsets: $0, toOffset: $1) }
             Button("Add a page", systemImage: "plus") { studio.addPage() }
-        } footer: { Text("Swipe sideways to move between pages. Hold a page's row to reorder it.") }
+        } footer: { Text("Hold a page's row to reorder it.") }
+        let at = studio.pageIndex
+        Section {
+            Toggle("keep it in a drawer", isOn: Binding(get: { studio.layout.pages[at].drawer }, set: { on in
+                let id = studio.layout.pages[at].id
+                studio.layout.pages[at].drawer = on
+                if on { studio.drawer = id } else { studio.drawer = nil; studio.pageID = id }
+            }))
+            .disabled(!studio.layout.pages[at].drawer && studio.deskPages.count < 2)
+            if studio.endless, !studio.layout.pages[at].drawer {
+                let origin = studio.origins[studio.layout.pages[at].id] ?? .zero
+                Stepper("across: \(Config.short(origin.x / max(1, studio.canvas.width)))", value: Binding(get: { studio.layout.pages[at].across ?? origin.x / max(1, studio.canvas.width) }, set: { studio.layout.pages[at].across = $0 }), step: 0.5)
+                Stepper("down: \(Config.short(studio.layout.pages[at].down))", value: $studio.layout.pages[at].down, step: 0.5)
+            }
+        } header: { Text(studio.layout.pages[at].name) } footer: { Text("A drawer stays hidden until a button or gesture opens it over the page you are on.") }
     }
 }
 
@@ -242,11 +271,13 @@ private struct AppTab: View {
     @Binding var chrome: Chrome
     @Environment(Studio.self) private var studio
     var body: some View {
+        @Bindable var studio = studio
         let theme = studio.layout.theme
         Section {
             Toggle("show the plus button", isOn: $chrome.plus)
             if chrome.plus { ButtonRows(look: $chrome.plusLook, symbol: "plus", hides: false) }
         } header: { Text("plus button") } footer: { Text("Drag it anywhere. Holding two fingers on the screen always opens this editor, even when the button is hidden.") }
+        HabitRows(habits: $studio.layout.habits)
         Section("page dots") {
             Toggle("show them", isOn: $chrome.dots)
             if chrome.dots {
@@ -261,6 +292,10 @@ private struct AppTab: View {
             OwnColorField("tint", $chrome.messageFill, normal: theme.glass)
             ChoiceField(label: "made of", value: $chrome.messageFinish, name: \.name)
             Toggle("show at the bottom", isOn: $chrome.messageAtBottom)
+            SliderField(label: "text size", value: $chrome.messageSize, range: 8...40)
+            SliderField(label: "corners", value: $chrome.messageCorners, range: 0...40)
+            Toggle("show messages", isOn: $studio.layout.habits.messages)
+            SliderField(label: "seconds on screen", value: $studio.layout.habits.messageSeconds, range: 1...15)
         }
         Section {
             OwnColorField("text", $chrome.editorText, normal: theme.text)
@@ -317,7 +352,9 @@ private struct IconPicker: View {
 
 private struct TouchTab: View {
     @Binding var touch: TouchEffect
+    @Environment(Studio.self) private var studio
     var body: some View {
+        @Bindable var studio = studio
         Section {
             ChoiceField(label: "pops up where you touch", value: $touch.kind, name: \.name)
             if touch.kind == .own { TextField("text or emoji", text: $touch.text) }
@@ -326,6 +363,8 @@ private struct TouchTab: View {
                 SliderField(label: "size", value: $touch.size, range: 12...120)
             }
         } footer: { Text("The phone version of the cat cursor.") }
+        BindRows(binds: $studio.layout.binds, choices: Bind.Touch.anywhere, title: "gestures that work anywhere",
+                 note: "Double tap and hold work on empty places. Give a widget its own gestures in its settings. Holding two fingers always opens this editor.")
     }
 }
 
@@ -409,9 +448,13 @@ private struct WidgetEditor: View {
             OwnColorField("tint", $widget.look.glass, normal: theme.glass)
             SliderField(label: "corners", value: $widget.look.radius.or(theme.radius), range: 0...200)
             OwnColorField("border", $widget.look.border, normal: RGBA(theme.text.r, theme.text.g, theme.text.b, 0))
-            if widget.look.border != nil { SliderField(label: "border width", value: $widget.look.borderWidth, range: 0.5...12, step: 0.5) }
+            if widget.look.border != nil {
+                OwnColorField("second border colour", $widget.look.border2, normal: theme.accent)
+                if widget.look.border2 != nil { SliderField(label: "seconds for one trip around", value: $widget.look.borderSpin.or(theme.borderSpin), range: 0...30) }
+            }
+            SliderField(label: "border width", value: $widget.look.borderWidth.or(theme.borderWidth), range: 0.5...12, step: 0.5)
             OwnColorField("shadow or glow", $widget.look.shadow, normal: RGBA(0x000000, 0))
-            if widget.look.shadow != nil { SliderField(label: "shadow size", value: $widget.look.shadowSize, range: 1...60) }
+            if widget.look.shadow != nil { SliderField(label: "shadow size", value: $widget.look.shadowSize.or(theme.shadowSize), range: 1...60) }
         }
         Section("shape") {
             FontField("font", $widget.look.font)
@@ -420,13 +463,14 @@ private struct WidgetEditor: View {
             SliderField(label: "space inside", value: $widget.look.padding, range: 0...3, step: 0.05, shown: 100, unit: "%")
             SliderField(label: "opacity", value: $widget.look.opacity, range: 0.1...1, step: 0.01, shown: 100, unit: "%")
             SliderField(label: "turn", value: $widget.look.turn, range: -180...180, unit: "°")
-            Toggle("show on every page", isOn: $widget.pinned)
         }
+        PlaceRows(widget: $widget)
+        BindRows(binds: $widget.binds, choices: Bind.Touch.onWidget, title: "gestures on this widget", note: "")
         Section {
             Button("Bring forward", systemImage: "square.2.layers.3d.top.filled") { studio.restack(widget.id, by: 1) }
             Button("Send back", systemImage: "square.2.layers.3d.bottom.filled") { studio.restack(widget.id, by: -1) }
             Button("Duplicate", systemImage: "plus.square.on.square") { studio.duplicate(widget.id) }
-            Button("Give every widget this look", systemImage: "paintbrush") { studio.spread(widget.look) }
+            Button("Give every widget this look", systemImage: "paintbrush") { studio.share(widget.look) }
             Button("Remove", systemImage: "trash", role: .destructive) { studio.remove(widget.id) }
         }
     }
@@ -446,6 +490,7 @@ private struct WidgetEditor: View {
                 SliderField(label: "row size", value: $widget.options.rowSize, range: 0.5...2, step: 0.05, shown: 100, unit: "%")
                 SliderField(label: "space between rows", value: $widget.options.rowGap, range: 0...30)
                 SliderField(label: "cover corners", value: $widget.options.artRadius.or(10), range: 0...50)
+                SliderField(label: "row corners", value: $widget.options.rowCorners, range: 0...50)
                 OwnColorField("row that is playing", $widget.options.highlight, normal: RGBA(0xffffff, 0.1))
             }
         case .player:
@@ -458,13 +503,12 @@ private struct WidgetEditor: View {
             Text("YouTube's video covers this while a YouTube song plays, so spinning only shows with SoundCloud. Raise the corners for a round record.")
         }
         case .button:
+            StepRows(steps: $widget.options.steps, title: "what it does")
+        case .panel:
+            ModuleRows(modules: $widget.options.modules)
             Section {
-                ChoiceField(label: "does", value: $widget.options.action, name: \.name)
-                if widget.options.action == .page {
-                    Picker("page", selection: $widget.options.page) {
-                        ForEach(Array(studio.layout.pages.enumerated()), id: \.offset) { Text($0.element.name).tag($0.offset) }
-                    }
-                }
+                SliderField(label: "space between pieces", value: $widget.options.moduleGap, range: 0...40)
+                Toggle("24-hour clock", isOn: $widget.options.day24)
             }
         case .picture:
             Section { FileField(file: $widget.options.file); Toggle("fill the frame", isOn: $widget.options.fill) }
@@ -503,7 +547,7 @@ private struct OwnListField: View {
     }
 }
 
-private struct TextRows: View {
+struct TextRows: View {
     @Binding var look: TextLook
     let theme: Theme
     var body: some View {
@@ -524,7 +568,7 @@ private struct TextRows: View {
     }
 }
 
-private struct ButtonRows: View {
+struct ButtonRows: View {
     @Binding var look: ButtonLook
     let symbol: String
     let hides: Bool
@@ -543,7 +587,7 @@ private struct ButtonRows: View {
     }
 }
 
-private extension Binding {
+extension Binding {
     /// One entry of a dictionary, made the first time it is changed.
     func item<Item>(_ key: String, or normal: Item) -> Binding<Item> where Value == [String: Item] {
         Binding<Item>(get: { wrappedValue[key] ?? normal }, set: { wrappedValue[key] = $0 })

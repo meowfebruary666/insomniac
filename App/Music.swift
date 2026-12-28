@@ -28,6 +28,9 @@ final class Music {
     var only: Source?
     /// The user's own wording for app messages.
     var wording: [String: String] = [:]
+    var habits = Habits()
+    /// When the sleep timer stops the music.
+    private(set) var sleepsAt: Date?
 
     @ObservationIgnored let engine = Engine()
     /// Uploads that worked for songs their label blocks, so the next play starts right away.
@@ -38,6 +41,7 @@ final class Music {
     @ObservationIgnored private var lyricsFor: UUID?
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var hush: Task<Void, Never>?
+    @ObservationIgnored private var sleeper: Task<Void, Never>?
 
     private struct Shelf: Codable { var liked: [Track]; var recent: [Track] }
     private static let file = Files.home.appending(path: "library.json")
@@ -55,11 +59,14 @@ final class Music {
     var playing: Bool { state == .playing }
 
     func words(_ notice: Notice, _ parts: [String: String] = [:]) -> String { notice.text(wording, parts) }
-    func say(_ notice: Notice, _ parts: [String: String] = [:]) {
-        message = words(notice, parts)
+    func say(_ notice: Notice, _ parts: [String: String] = [:]) { say(words(notice, parts)) }
+    func say(_ text: String) {
+        guard habits.messages, !text.isEmpty else { return }
+        message = text
+        let seconds = min(60, max(1, habits.messageSeconds))
         hush?.cancel()
         hush = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { self?.message = nil }
         }
     }
@@ -93,14 +100,14 @@ final class Music {
         shelf = .search
         searching = true
         note = ""
-        let result = await Search.both(query)
+        let result = await Search.both(query, youtube: habits.youtube, soundcloud: habits.soundcloud)
         guard mine == searchRun else { return }
         searching = false
         found = result.tracks
         for source in Source.allCases {
             if let first = found.first(where: { $0.source == source }) { engine.warm(first) }
         }
-        if result.failed.count == Source.allCases.count { note = words(.offline) }
+        if !result.failed.isEmpty, result.failed.count == [habits.youtube, habits.soundcloud].filter({ $0 }).count { note = words(.offline) }
         else if let failed = result.failed.first { note = words(.sourceDown, ["source": failed.name]) }
         else if found.isEmpty { note = words(.nothingFound, ["search": query]) }
     }
@@ -110,7 +117,8 @@ final class Music {
     func play(_ row: Row, in library: Library) {
         failures = 0
         if let entry = row.entry { queue.jump(to: entry) } else {
-            let rows = rows(in: library)
+            guard habits.tap != .add else { return add(row.track) }
+            let rows = habits.tap == .only ? [row] : rows(in: library)
             queue.play(rows.map(\.track), at: rows.firstIndex { $0.id == row.id } ?? 0)
         }
         start()
@@ -129,7 +137,7 @@ final class Music {
     }
     func next() { if queue.step(1) { start() } }
     func back() {
-        if time > 3 || queue.index <= 0 { seek(0) } else if queue.step(-1) { start() }
+        if time > habits.restartAfter || queue.index <= 0 { seek(0) } else if queue.step(-1) { start() }
     }
     func seek(_ seconds: Double) {
         guard track != nil else { return }
@@ -139,10 +147,35 @@ final class Music {
     func toggleShuffle() { queue.toggleShuffle() }
     func cycleRepeat() { queue.cycleRepeat() }
 
+    func surprise() {
+        let songs = liked.isEmpty ? recent : liked
+        guard !songs.isEmpty else { return say(.noLiked) }
+        failures = 0
+        queue.play(songs, at: .random(in: songs.indices))
+        start()
+    }
+    func emptyQueue() { queue.upcoming.map(\.id).forEach { queue.remove($0) } }
+    /// Asking again switches it off.
+    func sleep(after minutes: Double) {
+        sleeper?.cancel()
+        guard sleepsAt == nil, minutes > 0 else {
+            sleepsAt = nil
+            return say(.sleepOff)
+        }
+        sleepsAt = .now + minutes * 60
+        say(.sleepSet, ["minutes": String(Int(minutes))])
+        sleeper = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(minutes * 60))
+            guard !Task.isCancelled, let self else { return }
+            sleepsAt = nil
+            engine.pause()
+        }
+    }
+
     private func start() {
         guard let track else { return }
         (time, duration, state, lyrics) = (0, track.duration, .loading, nil)
-        recent = [track] + recent.filter { $0.id != track.id }.prefix(49)
+        recent = [track] + recent.filter { $0.id != track.id }.prefix(max(0, habits.remember - 1))
         save()
         (standIn, others) = (known[track.id], nil)
         sound(standIn ?? track)
@@ -153,10 +186,10 @@ final class Music {
         watchdog?.cancel()
         watchdog = Task { [weak self] in
             try? await Task.sleep(for: .seconds(20))
-            if !Task.isCancelled, let self, state == .loading { handle(.failed("did not start")) }
+            if !Task.isCancelled, let self, state == .loading { handle(.failed, why: .whyStuck) }
         }
     }
-    private func handle(_ event: Engine.Event) {
+    private func handle(_ event: Engine.Event, why: Notice = .whyBroken) {
         guard let track else { return }
         switch event {
         case .playing:
@@ -171,9 +204,9 @@ final class Music {
             time = now
             if let length, length > 0 { duration = length }
         case .ended:
-            if queue.repeating == .one || queue.step(1) { start() } else { (state, time) = (.paused, 0) }
+            if queue.repeating == .one || habits.goOn && queue.step(1) { start() } else { (state, time) = (.paused, 0) }
         case .refused: Task { await tryOther(track) }
-        case .failed(let why):
+        case .failed:
             // A stand-in that breaks is one upload's problem. Try the next one.
             if standIn != nil {
                 Task { await tryOther(track) }
@@ -181,12 +214,12 @@ final class Music {
             }
             failures += 1
             // Three in a row means the source is down, not the song.
-            if failures < 3, queue.upcoming.first != nil, queue.step(1) {
+            if habits.skipBroken, failures < 3, queue.upcoming.first != nil, queue.step(1) {
                 start()
-                say(.skipping, ["song": track.title, "why": why])
+                say(.skipping, ["song": track.title, "why": words(why)])
             } else {
                 state = .paused
-                say(.songFailed, ["song": track.title, "why": why])
+                say(.songFailed, ["song": track.title, "why": words(why)])
             }
         }
     }
@@ -197,14 +230,14 @@ final class Music {
         watchdog?.cancel()
         state = .loading
         if others == nil {
-            let found = await Search.otherVersions(of: track)
+            let found = habits.otherUploads ? await Search.otherVersions(of: track) : []
             // Another song may have been picked meanwhile.
             guard queue.current?.id == entry else { return }
             others = found.filter { $0.id != standIn?.id }
         }
         guard let next = others?.first else {
             standIn = nil
-            return handle(.failed("is blocked by its label"))
+            return handle(.failed, why: .whyRefused)
         }
         others?.removeFirst()
         standIn = next
@@ -218,21 +251,5 @@ final class Music {
         lyricsFor = entry.id
         let result = await Lyrics.fetch(entry.track)
         if queue.current?.id == entry.id { lyrics = result }
-    }
-
-    func perform(_ action: ButtonAction, studio: Studio, page: Int) {
-        switch action {
-        case .play: toggle()
-        case .next: next()
-        case .back: back()
-        case .shuffle: toggleShuffle()
-        case .repeat: cycleRepeat()
-        case .like: if let track { toggleLike(track) }
-        case .page: studio.go(to: page)
-        case .customise: studio.arranging = true
-        case .search, .liked, .recent, .queue:
-            shelf = Library(rawValue: action.rawValue)!
-            studio.show(.songs)
-        }
     }
 }

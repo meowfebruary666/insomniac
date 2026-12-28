@@ -20,6 +20,7 @@ struct WidgetBody: View {
         case .picture: PictureWidget(widget: widget)
         case .clock: ClockWidget(widget: widget)
         case .cat: CatWidget(widget: widget)
+        case .panel: PanelWidget(widget: widget)
         case .code: CodeWidget(code: widget.options.code).id(widget.options.code)
         }
     }
@@ -180,7 +181,7 @@ private struct SongRow: View {
             Key(widget, "like", normal: liked ? "heart.fill" : "heart", active: liked, size: 34) { music.toggleLike(track) }
         }
         .padding(.trailing, 6)
-        .background { if on { RoundedRectangle(cornerRadius: 14).fill(options.highlight?.color ?? style.text.opacity(0.1)) } }
+        .background { if on { RoundedRectangle(cornerRadius: max(0, options.rowCorners)).fill(options.highlight?.color ?? style.text.opacity(0.1)) } }
         .contextMenu {
             Button("Add to up next", systemImage: "text.append") { music.add(track) }
             Button(liked ? "Remove from liked" : "Like", systemImage: liked ? "heart.slash" : "heart") { music.toggleLike(track) }
@@ -307,18 +308,23 @@ private struct ControlsWidget: View {
     }
 }
 
-private struct ButtonWidget: View {
-    let widget: Widget
+/// A button that does whatever the user listed. Its face shows how the first thing stands.
+private struct StepKey: View {
+    let own: ButtonLook
+    let steps: [Step]
+    let size: Double
     @Environment(Music.self) private var music
     @Environment(Studio.self) private var studio
 
     var body: some View {
-        let action = widget.options.action
+        let action = steps.first?.action ?? .play
         let liked = music.track.map(music.isLiked) ?? false
         let on = switch action {
         case .shuffle: music.queue.shuffled
         case .repeat: music.queue.repeating != .off
         case .like: liked
+        case .sleep: music.sleepsAt != nil
+        case .drawer: studio.drawer != nil
         default: false
         }
         let symbol = switch action {
@@ -327,12 +333,98 @@ private struct ButtonWidget: View {
         case .repeat: music.queue.repeating == .one ? "repeat.1" : "repeat"
         default: action.icon
         }
+        Key(own: own, symbol: own.symbol ?? symbol, label: action.name, active: on, primary: action == .play, size: size) { studio.run(steps, music) }
+    }
+}
+
+private struct ButtonWidget: View {
+    let widget: Widget
+    var body: some View {
         GeometryReader { geometry in
-            let own = widget.options.buttons["button"] ?? ButtonLook()
-            Key(own: own, symbol: own.symbol ?? symbol, label: action.name, active: on, primary: action == .play, size: min(geometry.size.width, geometry.size.height) - 4) {
-                music.perform(action, studio: studio, page: widget.options.page)
+            StepKey(own: widget.options.buttons["button"] ?? ButtonLook(), steps: widget.options.steps, size: min(geometry.size.width, geometry.size.height) - 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// A bar made of any pieces in any order. It lies down or stands up, whichever way it is longer.
+private struct PanelWidget: View {
+    let widget: Widget
+    @Environment(Music.self) private var music
+    var body: some View {
+        GeometryReader { geometry in
+            let upright = geometry.size.height > geometry.size.width
+            let thick = max(8, min(geometry.size.width, geometry.size.height) - 12)
+            (upright ? AnyLayout(VStackLayout(spacing: widget.options.moduleGap)) : AnyLayout(HStackLayout(spacing: widget.options.moduleGap))) {
+                ForEach(widget.options.modules) { ModuleView(widget: widget, module: $0, thick: min(thick, 60), upright: upright) }
             }
+            .padding(upright ? .vertical : .horizontal, 12 * widget.look.padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .task(id: music.queue.current?.id) { if widget.options.modules.contains(where: { $0.kind == .lyric }) { await music.wantLyrics() } }
+    }
+}
+
+private struct ModuleView: View {
+    let widget: Widget
+    let module: Module
+    let thick: Double
+    let upright: Bool
+    @Environment(Music.self) private var music
+    @Environment(Studio.self) private var studio
+    @Environment(\.style) private var style
+
+    var body: some View {
+        switch module.kind {
+        case .gap: Spacer(minLength: 0)
+        case .button: StepKey(own: module.button, steps: module.steps, size: thick * 0.82)
+        case .pages: press { pages }
+        case .progress:
+            let part = music.duration > 0 ? min(1, max(0, music.time / music.duration)) : 0, long = min(400, max(10, module.width)), wide = 4 * module.look.size
+            ZStack(alignment: upright ? .bottom : .leading) {
+                Capsule().fill(style.text.opacity(0.2))
+                Capsule().fill(module.look.color?.color ?? style.accent.color).frame(width: upright ? nil : long * part, height: upright ? long * part : nil)
+            }
+            .frame(width: upright ? wide : long, height: upright ? long : wide)
+        case .clock, .date, .battery:
+            TimelineView(.periodic(from: .now, by: 1)) { press { words(text($0.date)) } }
+        default: press { words(text(.now)) }
+        }
+    }
+    @ViewBuilder private func press<Inside: View>(@ViewBuilder _ content: () -> Inside) -> some View {
+        if module.steps.isEmpty { content() } else {
+            Button { studio.run(module.steps, music) } label: { content().frame(minHeight: 32).contentShape(.rect) }.buttonStyle(Press())
+        }
+    }
+    private func words(_ text: String) -> some View {
+        Words(own: module.look, text: text, size: 15, weight: 0.23).monospacedDigit().minimumScaleFactor(0.6)
+            // Long titles give way to the buttons.
+            .layoutPriority([.song, .artist, .lyric].contains(module.kind) ? -1 : 0)
+    }
+    private func text(_ date: Date) -> String {
+        switch module.kind {
+        case .song: music.track?.title ?? widget.word("empty")
+        case .artist: music.track?.artist ?? ""
+        case .lyric: music.lyrics.flatMap { lyrics in lyrics.line(at: music.time).map { lyrics.synced[$0].text } } ?? ""
+        case .played: clock(music.time)
+        case .left: "-" + clock(music.duration - music.time)
+        case .clock: date.formatted(widget.options.day24 ? Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "en_GB")) : Date.FormatStyle().hour().minute().locale(Locale(identifier: "en_US")))
+        case .date: date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        case .battery: UIDevice.current.batteryLevel < 0 ? "–%" : "\(Int(UIDevice.current.batteryLevel * 100))%"
+        default: module.text
+        }
+    }
+    private var pages: some View {
+        let shown = Array(studio.layout.pages.enumerated()).filter { !$0.element.drawer }
+        return (upright ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))) {
+            ForEach(shown, id: \.element.id) { index, page in
+                let on = index == studio.deskIndex
+                Button { studio.go(to: index) } label: {
+                    Words(own: module.look, text: String((shown.firstIndex { $0.offset == index } ?? 0) + 1), size: 14, weight: 0.3, color: on ? style.accent.ink.color : style.text)
+                        .frame(width: 28, height: 28).background { if on { Circle().fill(style.accent.color) } }.contentShape(.circle)
+                }
+                .buttonStyle(Press()).accessibilityLabel(page.name).accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
     }
 }
