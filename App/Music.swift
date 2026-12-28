@@ -25,6 +25,8 @@ final class Music {
     private(set) var message: String?
     var shelf = Library.recent
     var only: Source?
+    /// The user's own wording for app messages.
+    var wording: [String: String] = [:]
 
     @ObservationIgnored let engine = Engine()
     @ObservationIgnored private var failures = 0
@@ -46,8 +48,9 @@ final class Music {
     var track: Track? { queue.current?.track }
     var playing: Bool { state == .playing }
 
-    func say(_ text: String) {
-        message = text
+    func words(_ notice: Notice, _ parts: [String: String] = [:]) -> String { notice.text(wording, parts) }
+    func say(_ notice: Notice, _ parts: [String: String] = [:]) {
+        message = words(notice, parts)
         hush?.cancel()
         hush = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
@@ -56,7 +59,7 @@ final class Music {
     }
     private func save() {
         do { try JSONEncoder().encode(Shelf(liked: liked, recent: recent)).write(to: Self.file, options: .atomic) }
-        catch { say("storage is full, this was not saved") }
+        catch { say(.storageFull) }
     }
 
     // MARK: Library
@@ -91,9 +94,9 @@ final class Music {
         for source in Source.allCases {
             if let first = found.first(where: { $0.source == source }) { engine.warm(first) }
         }
-        if result.failed.count == Source.allCases.count { note = "search did not work, check your internet connection" }
-        else if let failed = result.failed.first { note = "\(failed.name) did not answer, search again to retry" }
-        else if found.isEmpty { note = "nothing found for \"\(query)\"" }
+        if result.failed.count == Source.allCases.count { note = words(.offline) }
+        else if let failed = result.failed.first { note = words(.sourceDown, ["source": failed.name]) }
+        else if found.isEmpty { note = words(.nothingFound, ["search": query]) }
     }
 
     // MARK: Playing
@@ -107,7 +110,7 @@ final class Music {
         start()
     }
     func add(_ track: Track) {
-        if queue.add(track) { start() } else { say("\(track.title) added to up next") }
+        if queue.add(track) { start() } else { say(.added, ["song": track.title]) }
     }
     func remove(_ entry: UUID) { queue.remove(entry) }
 
@@ -150,7 +153,7 @@ final class Music {
         case .paused: state = .paused
         case .blocked:
             state = .paused
-            say("press play once more to start the sound")
+            say(.pressAgain)
         case .time(let now, let length):
             guard state != .loading else { return }
             time = now
@@ -162,10 +165,10 @@ final class Music {
             // Three in a row means the source is down, not the song.
             if failures < 3, queue.upcoming.first != nil, queue.step(1) {
                 start()
-                say("\(track.title) \(why), playing the next song")
+                say(.skipping, ["song": track.title, "why": why])
             } else {
                 state = .paused
-                say("\(track.title) \(why)")
+                say(.songFailed, ["song": track.title, "why": why])
             }
         }
     }

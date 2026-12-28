@@ -207,7 +207,7 @@ private struct FileField: View {
             guard let new else { return }
             loading = true
             Task {
-                if let media = try? await new.loadTransferable(type: PickedMedia.self) { file = media.name } else { music.say("that file could not be opened") }
+                if let media = try? await new.loadTransferable(type: PickedMedia.self) { file = media.name } else { music.say(.badFile) }
                 loading = false
                 item = nil
             }
@@ -269,10 +269,48 @@ private struct AppTab: View {
             OwnColorField("dot grid", $chrome.gridColor, normal: theme.text)
             FontField("font", $chrome.editorFont)
         } header: { Text("this editor") }
+        Section { IconPicker() } header: { Text("app icon") } footer: { Text("iPhones only let an app switch between icons it came with.") }
+        Section {
+            NavigationLink("reword the app's messages") {
+                Form {
+                    Section {
+                        ForEach(Notice.allCases) { notice in
+                            TextField(notice.normal, text: $chrome.words.item(notice.rawValue, or: ""), axis: .vertical).accessibilityLabel(notice.normal)
+                        }
+                    } footer: { Text("Leave a line empty to keep the normal words. Parts in braces, like {song}, are filled in for you.") }
+                }
+                .scrollContentBackground(.hidden).navigationTitle("messages")
+            }
+        }
         Section("screen") {
             Toggle("use the whole screen, edge to edge", isOn: $chrome.wholeScreen)
             Toggle("show the time and battery", isOn: $chrome.statusBar)
             Toggle("feel widgets click into place", isOn: $chrome.haptics)
+        }
+    }
+}
+
+private struct IconPicker: View {
+    /// The first one is the app's main icon, which has no name of its own.
+    static let icons = ["dusk", "midnight", "tide", "cherry", "moss", "cat"]
+    @State private var current = UIApplication.shared.alternateIconName ?? "dusk"
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
+            ForEach(Self.icons, id: \.self) { name in
+                Button {
+                    Task {
+                        try? await UIApplication.shared.setAlternateIconName(name == "dusk" ? nil : name)
+                        current = UIApplication.shared.alternateIconName ?? "dusk"
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image("icon-\(name)").resizable().frame(width: 60, height: 60).clipShape(.rect(cornerRadius: 14))
+                            .overlay { RoundedRectangle(cornerRadius: 14).stroke(.tint, lineWidth: current == name ? 3 : 0) }
+                        Text(name)
+                    }
+                }
+                .buttonStyle(Press()).accessibilityAddTraits(current == name ? .isSelected : [])
+            }
         }
     }
 }

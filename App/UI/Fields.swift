@@ -108,7 +108,7 @@ private struct FontList: View {
             guard case .success(let url) = result else { return }
             let open = url.startAccessingSecurityScopedResource()
             defer { if open { url.stopAccessingSecurityScopedResource() } }
-            guard let name = try? Files.keep(url), Files.family(ofFont: name) != nil else { return music.say("that font could not be read") }
+            guard let name = try? Files.keep(url), Files.family(ofFont: name) != nil else { return music.say(.badFont) }
             value = "file:\(name)"
         }
     }

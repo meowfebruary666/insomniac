@@ -122,6 +122,7 @@ private struct PageDots: View {
 /// First run: a black screen and a plus.
 private struct Welcome: View {
     @Environment(Studio.self) private var studio
+    @Environment(Music.self) private var music
     @Environment(\.style) private var style
     var body: some View {
         VStack(spacing: 24) {
@@ -131,8 +132,8 @@ private struct Welcome: View {
             .buttonStyle(Press())
             .glassEffect(.regular.tint(style.glass).interactive(), in: .circle)
             .accessibilityLabel("Add something")
-            Text("this is yours, add anything").font(style.title(22)).foregroundStyle(style.text).multilineTextAlignment(.center)
-            Button("or start with a full player") { withAnimation(.smooth) { studio.fill() } }
+            Text(music.words(.welcome)).font(style.title(22)).foregroundStyle(style.text).multilineTextAlignment(.center)
+            Button(music.words(.starter)) { withAnimation(.smooth) { studio.fill() } }
                 .font(style.body(16)).foregroundStyle(style.dim).underline().frame(minHeight: 44)
         }
         .padding(24)

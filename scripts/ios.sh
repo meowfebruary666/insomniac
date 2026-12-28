@@ -3,15 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate
-args=(-project Astraeus.xcodeproj -scheme Astraeus -derivedDataPath "$PWD/build/DerivedData")
+args=(-project Insomniac.xcodeproj -scheme Insomniac -derivedDataPath "$PWD/build/DerivedData")
 if [[ "$1" == build ]]; then
     xcodebuild build "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
-    app=build/DerivedData/Build/Products/Release-iphoneos/Astraeus.app
+    app=build/DerivedData/Build/Products/Release-iphoneos/Insomniac.app
     test -s "$app/players.html"
     mkdir -p build/ipa/Payload
-    ditto "$app" build/ipa/Payload/Astraeus.app
-    ditto -c -k --keepParent build/ipa/Payload build/astraeus-unsigned.ipa
-    unzip -tq build/astraeus-unsigned.ipa
+    ditto "$app" build/ipa/Payload/Insomniac.app
+    ditto -c -k --keepParent build/ipa/Payload build/insomniac-unsigned.ipa
+    unzip -tq build/insomniac-unsigned.ipa
     exit
 fi
 device=$(xcrun simctl list devices available --json | python3 -c '
@@ -25,14 +25,14 @@ print(max(found)[1])')
 xcrun simctl bootstatus "$device" -b
 status=0
 xcodebuild test "${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES -quiet || status=$?
-app=build/DerivedData/Build/Products/Debug-iphonesimulator/Astraeus.app
+app=build/DerivedData/Build/Products/Debug-iphonesimulator/Insomniac.app
 mkdir -p build/Screenshots
 xcrun simctl install "$device" "$app"
 shot() {
     local name=$1
     shift
-    xcrun simctl terminate "$device" lol.astraeus.player 2>/dev/null || true
-    xcrun simctl launch "$device" lol.astraeus.player "$@"
+    xcrun simctl terminate "$device" app.insomniac.player 2>/dev/null || true
+    xcrun simctl launch "$device" app.insomniac.player "$@"
     sleep 8
     xcrun simctl io "$device" screenshot "build/Screenshots/$name.png"
 }

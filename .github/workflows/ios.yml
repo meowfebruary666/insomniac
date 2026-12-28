@@ -1,4 +1,4 @@
-name: Build astraeus
+name: Build insomniac
 on:
   push:
     paths-ignore: ['**.md']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: astraeus-${{ github.ref }}
+  group: insomniac-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -18,8 +18,8 @@ jobs:
       - run: bash scripts/ios.sh build
       - uses: actions/upload-artifact@v7
         with:
-          name: astraeus-iPhone-unsigned
-          path: build/astraeus-unsigned.ipa
+          name: insomniac-iPhone-unsigned
+          path: build/insomniac-unsigned.ipa
           if-no-files-found: error
   test:
     runs-on: xcode-27

@@ -90,7 +90,7 @@ private struct SearchWidget: View {
     }
     private func go() {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        if !studio.layout.widgets.contains(where: { $0.kind == .songs }) { music.say("add a song list to see what is found") }
+        if !studio.layout.widgets.contains(where: { $0.kind == .songs }) { music.say(.needList) }
         studio.show(.songs)
         Task { await music.search(query) }
     }
@@ -140,12 +140,12 @@ private struct SongsWidget: View {
     }
     private func note(_ list: Library, empty: Bool) -> String? {
         if list == .search {
-            if music.searching { return "searching" }
+            if music.searching { return music.words(.searching) }
             if !music.note.isEmpty { return music.note }
-            return empty ? "search for a song to start" : nil
+            return empty ? music.words(.searchFirst) : nil
         }
         guard empty else { return nil }
-        return list == .liked ? "songs you like show up here" : list == .recent ? "songs you play show up here" : "nothing up next"
+        return music.words(list == .liked ? .noLiked : list == .recent ? .noRecent : .noQueue)
     }
 }
 
@@ -421,7 +421,7 @@ private struct LyricsWidget: View {
                 ScrollView { Words(widget: widget, part: "rest", text: lyrics.plain, size: 17, lines: nil).multilineTextAlignment(widget.options.lines).frame(maxWidth: .infinity, alignment: widget.options.alignment).padding(.vertical, 12) }
                     .scrollIndicators(.hidden)
             } else {
-                Words(widget: widget, part: "rest", text: music.track == nil ? widget.word("empty") : lyrics?.missing ?? "looking for lyrics", size: 16, color: style.dim, lines: nil)
+                Words(widget: widget, part: "rest", text: music.track == nil ? widget.word("empty") : music.words(lyrics?.missing ?? .lyricsLoading), size: 16, color: style.dim, lines: nil)
                     .multilineTextAlignment(widget.options.lines)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: widget.options.alignment)
             }

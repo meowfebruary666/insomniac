@@ -294,6 +294,8 @@ struct Chrome: Codable, Equatable {
     var editorFont = "rounded"
     var gridColor: RGBA?
     var statusBar = true
+    /// Reworded app messages, by Notice.
+    var words: [String: String] = [:]
     var haptics = true
     var wholeScreen = false
 }

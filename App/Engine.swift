@@ -35,7 +35,7 @@ final class Engine: NSObject {
         loaded = false
         let page = Bundle.main.url(forResource: "players", withExtension: "html").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
         // YouTube asks an app to identify itself with its bundle ID as the address of the page.
-        let home = "https://\((Bundle.main.bundleIdentifier ?? "lol.astraeus.player").lowercased())"
+        let home = "https://\((Bundle.main.bundleIdentifier ?? "app.insomniac.player").lowercased())"
         web.loadHTMLString(page, baseURL: URL(string: home))
     }
 

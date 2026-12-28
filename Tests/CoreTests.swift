@@ -1,5 +1,5 @@
 import XCTest
-@testable import Astraeus
+@testable import Insomniac
 
 final class CoreTests: XCTestCase {
     private func track(_ id: String, preview: Bool = false, duration: Double = 100) -> Track {
@@ -121,6 +121,12 @@ final class CoreTests: XCTestCase {
         let json = try JSON(data: Data(#"[{"duration":200,"syncedLyrics":"[00:01.00]far","plainLyrics":"far"},{"duration":101,"syncedLyrics":"[00:01.00]near","plainLyrics":"near"}]"#.utf8))
         XCTAssertEqual(Lyrics.pick(json, for: track("x")).synced.first?.text, "near")
         XCTAssertEqual(Lyrics.pick(json, for: track("x", preview: true)).plain, "near")
+    }
+
+    func testMessagesCanBeReworded() {
+        XCTAssertEqual(Notice.added.text([:], ["song": "x"]), "x added to up next")
+        XCTAssertEqual(Notice.added.text(["added": ""], ["song": "x"]), "x added to up next")
+        XCTAssertEqual(Notice.skipping.text(["skipping": "nope: {song} ({why}) {huh} {"], ["song": "{why}", "why": "y"]), "nope: {why} (y) {huh} {")
     }
 
     func testInk() {

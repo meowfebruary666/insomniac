@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct AstraeusApp: App {
+struct InsomniacApp: App {
     @State private var studio = Studio()
     @State private var music = Music()
 
@@ -51,6 +51,7 @@ struct Root: View {
         .preferredColorScheme(layout.theme.text.luminance > 0.4 ? .dark : .light)
         .sheet(isPresented: $studio.arranging) { Panel() }
         .onChange(of: layout) { studio.changed() }
+        .onChange(of: layout.chrome.words, initial: true) { _, new in music.wording = new }
         .task(id: music.track?.art) { studio.coverColor = await CoverColor.read(music.track?.art) }
     }
 }

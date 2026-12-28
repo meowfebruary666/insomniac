@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// The user's own pictures, videos and fonts. They stay on this iPhone.
 enum Files {
     static let home: URL = {
-        let url = URL.applicationSupportDirectory.appending(path: "astraeus")
+        let url = URL.applicationSupportDirectory.appending(path: "insomniac")
         try? FileManager.default.createDirectory(at: url.appending(path: "files"), withIntermediateDirectories: true)
         return url
     }()

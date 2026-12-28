@@ -1,4 +1,4 @@
-# astraeus for iPhone
+# insomniac for iPhone
 
 A music player you build yourself, in Apple's Liquid Glass. It starts as a black screen with a plus. Songs come from YouTube Music and SoundCloud.
 
@@ -11,7 +11,7 @@ Tap the plus, or hold two fingers anywhere. Drag widgets to move them, drag the 
 - **Every button:** symbol (or emoji), colours, glass, shape, border, size, hidden or not.
 - **Every piece of text:** wording, colour, font, size, boldness, italics, letter spacing, glow.
 - **Background:** colour, gradient, moving aurora, the song's cover, your photo or video. Each page can have its own.
-- **The app itself:** plus button, page dots, messages, the editor, touch effects, status bar.
+- **The app itself:** plus button, page dots, messages and their wording, the editor, touch effects, status bar, six app icons.
 
 ## Limits
 
@@ -23,4 +23,4 @@ Tap the plus, or hold two fingers anywhere. Drag widgets to move them, drag the 
 
 ## Building
 
-`bash scripts/ios.sh build` on a Mac with Xcode 26 or newer and `xcodegen` makes `build/astraeus-unsigned.ipa`. GitHub Actions does the same on every push.
+`bash scripts/ios.sh build` on a Mac with Xcode 26 or newer and `xcodegen` makes `build/insomniac-unsigned.ipa`. GitHub Actions does the same on every push.
