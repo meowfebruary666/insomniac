@@ -552,9 +552,12 @@ struct WidgetFrame: View {
             case .strip: studio.edit(widget.id) { $0.w = min(1, max(0.3, (from.width + by.width) / canvas.width)) }
             case .main, .spiral:
                 let beside = studio.layout.pages[page].tile.beside
-                let part = beside ? by.width / canvas.width : by.height / canvas.height
+                let part: Double = beside ? Double(by.width / canvas.width) : Double(by.height / canvas.height)
                 studio.layout.pages[page].tile.ratio = min(0.9, max(0.1, startShare + part))
-            default: studio.edit(widget.id) { $0.share = min(10, max(0.1, startShare * (1 + by.height / max(40, from.height)))) }
+            default:
+                let grown = Double(by.height) / max(40, Double(from.height))
+                let share = min(10.0, max(0.1, startShare * (1.0 + grown)))
+                studio.edit(widget.id) { $0.share = share }
             }
         }
     }
