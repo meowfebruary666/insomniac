@@ -323,7 +323,7 @@ fn Cover(widget: Widget) -> Element {
     let next: Vec<String> = if pile > 0 { studio.music.rows(Library::queue).into_iter().take(pile).map(|r| r.track.art).collect() } else { vec![] };
     rsx! {
         div { class: "cover-place", style: beat,
-            for (n , art) in next.into_iter().enumerate().rev() { div { key: "pile-{n}", class: "pile", style: "--nth: {n + 1};", Art { address: art } } }
+            for (n , art) in next.into_iter().enumerate().rev() { div { key: "pile-{n}", class: "pile", style: "--nth: {(n + 1) as f64 * (3.0 / pile as f64).min(1.0)};", Art { address: art } } }
             div { class, style,
                 Art { address: art, style: effect }
                 if spin && options.grooves > 0.0 { div { class: "grooves", style: "opacity: {options.grooves};" } }

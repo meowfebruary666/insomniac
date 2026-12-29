@@ -310,3 +310,11 @@ pages.3.widgets.9.w = 0.3173333333333333
 pages.3.widgets.9.h = 0.3093333333333333
 pages.3.widgets.9.options.toy = maze
 pages.3.widgets.9.options.toyColor2 = #80c0ff
+
+== pile
+kinds.cover.options.pileUp = 3
+kinds.cover.options.artRadius = 14
+all.bar.style = dots
+all.bar.knobText = "🐈"
+all.bar.knobSize = 26
+effects.falls = leaves
