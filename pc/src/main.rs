@@ -89,21 +89,24 @@ fn to_console() {
     }
 }
 
-fn blur_behind(kind: model::Behind) {
+fn blur_behind(kind: model::Behind, dark: bool) {
     #[cfg(windows)]
     {
         use dioxus::desktop::tao::platform::windows::WindowExtWindows;
         use model::Behind;
+        use dioxus::desktop::tao::window::Theme;
         window().window.set_undecorated_shadow(kind != Behind::none);
+        // Otherwise Windows blurs in its own light or dark, which may be the wrong one for the text.
+        window().window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
         let it = &*window().window;
         _ = window_vibrancy::clear_acrylic(it);
         _ = window_vibrancy::clear_mica(it);
         _ = match kind {
             Behind::none => Ok(()),
             Behind::blur => window_vibrancy::apply_acrylic(it, Some((0, 0, 0, 1))),
-            Behind::mica => window_vibrancy::apply_mica(it, None),
+            Behind::mica => window_vibrancy::apply_mica(it, Some(dark)),
         };
     }
     #[cfg(not(windows))]
-    let _ = kind;
+    let _ = (kind, dark);
 }

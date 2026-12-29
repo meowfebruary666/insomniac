@@ -292,16 +292,17 @@ fn follow(studio: Studio) {
         }
     });
     let window_look = use_memo(move || {
-        let look = studio.layout.read().window.clone();
-        (look.frame, look.onTop, look.behind, look.title)
+        let layout = studio.layout.read();
+        let look = layout.window.clone();
+        (look.frame, look.onTop, look.behind, look.title, layout.theme.text.luminance() > 0.4)
     });
     use_effect(move || {
-        let (frame, on_top, behind, title) = window_look();
+        let (frame, on_top, behind, title, dark) = window_look();
         let it = window();
         it.window.set_decorations(frame == Frame::system);
         it.window.set_always_on_top(on_top);
         it.window.set_title(&title);
-        crate::blur_behind(behind);
+        crate::blur_behind(behind, dark);
     });
     // Keys that also work while another app is in front.
     let everywhere = use_memo(move || studio.layout.read().keys.iter().filter(|k| k.everywhere && !k.keys.is_empty()).map(|k| tidy_keys(&k.keys)).collect::<Vec<_>>());

@@ -118,7 +118,7 @@ if part == "looks":
     do("theme", "dusk"), do("page", "1")
     for tab in ["add", "desktop", "theme", "background", "pages", "window", "mouse", "keys", "rules", "player", "app", "saved", "everything"]:
         do("tab", tab)
-        time.sleep(0.6)
+        time.sleep(1.4)
         shot(f"tab-{tab}")
     do("pick", "mini player")
     time.sleep(0.6)
@@ -130,6 +130,9 @@ if part == "looks":
     do("set", "window.behind = blur")
     time.sleep(1)
     shot("see-through")
+    do("theme", "paper"), do("set", "window.solid = 0.4")
+    time.sleep(1.5)
+    shot("see-through-paper")
 
 if part == "hands":
     click(700, 480, "right")
@@ -214,9 +217,10 @@ if part == "sound":
     time.sleep(1.5)
     shot("playing")
     do("page", "1"), do("set", "habits.soundcloud = on")
-    now = json.loads(do("status"))["title"]
+    now = json.loads(do("status"))["url"]
     do("next")
-    check(listen("next")["title"] != now, "next goes on")
+    after = listen("next")
+    check(after["url"] != now and after["time"] > 5, "next goes on")
     do("set", "habits.otherUploads = off")
     print(do("play", "daft punk something about us"))
     listen("youtube-alone", 25)
