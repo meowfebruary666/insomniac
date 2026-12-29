@@ -13,7 +13,16 @@ fn full() -> Layout {
     layout.rules.push(Rule { steps: vec![Step { name: "a = b # c".into(), ..Step::new(Action::theme) }], ..Rule::default() });
     layout.pages[1].back = Some(Backdrop { angle: 12.345, ..Backdrop::default() });
     layout.binds.push(Bind { steps: vec![Step::new(Action::widget)], ..Bind::default() });
+    layout.animations.push(Animation { poses: vec![Pose::default(), Pose { at: 50.0, turn: 4.5, css: "color: red".into(), ..Pose::default() }], ..Animation::default() });
+    layout.motion.widgets.push(Play { when: Cue::song, seconds: Some(2.0), ..Play::default() });
+    layout.chrome.plusSteps.push(Step::new(Action::rice));
+    layout.chrome.menuItems.push(MenuItem { steps: vec![Step::new(Action::paint)], ..MenuItem::default() });
+    layout.chrome.renames.push(Rename { name: "customise".into(), to: "\"mine\"".into() });
+    layout.chrome.tabs.insert("rules".into(), TabLook { hidden: true, place: Some(2.0), ..TabLook::default() });
+    layout.chrome.editor.fill = Some(Color::hex(0x334455, 0.5));
     let widget = &mut layout.pages[0].widgets[0];
+    widget.look.animate.push(Play::default());
+    widget.options.lines.push(Play { when: Cue::line, ..Play::default() });
     widget.binds.push(Bind { touch: Touch::hold, steps: vec![Step::default()], extra: false });
     widget.options.buttons.insert("play".into(), ButtonLook { symbol: Some("🐈".into()), ..ButtonLook::default() });
     widget.options.texts.insert("on".into(), TextLook { glow: Some(Color::hex(0xff0000, 1.0)), ..TextLook::default() });
@@ -43,6 +52,16 @@ fn the_text_rebuilds_the_setup() {
         }
     }
     assert!(Layout::first().text(false).lines().count() < 100);
+}
+#[test]
+fn old_names_and_symbols_still_work() {
+    let mut layout = Layout::default();
+    assert_eq!(setting::apply("[chrome]\neditorFill = #112233\nmessageCorners = 4\n[desk]\nmapFill = #445566", &mut layout), []);
+    assert_eq!((layout.chrome.editor.fill.unwrap().solid(), layout.chrome.message.corners, layout.chrome.map.fill.unwrap().solid()), ("#112233".into(), Some(4.0), "#445566".into()));
+    let symbols = Action::ALL.iter().map(|a| a.icon()).chain(WidgetKind::ALL.iter().map(|k| k.icon())).chain(crate::anim::SETS.iter().map(|s| s.1)).chain(crate::ui::panel::TABS.iter().map(|t| t.2));
+    for symbol in symbols {
+        assert!(crate::ui::parts::icon(symbol).is_some(), "{symbol}");
+    }
 }
 #[test]
 fn snippets_from_a_phone_work_and_mistakes_are_explained() {
@@ -158,4 +177,17 @@ fn messages_can_be_reworded() {
     let own = [("skipping".to_string(), "nope: {song} ({why}) {what}".to_string())].into();
     assert_eq!(Notice::skipping.text(&own, &[("song", "{why}"), ("why", "x")]), "nope: {why} (x) {what}");
     assert_eq!(Notice::added.text(&own, &[("song", "A")]), "A added to up next");
+}
+#[test]
+fn widgets_make_room_for_bars_and_stay_where_they_are_dropped() {
+    let room = room(SCREEN, &[(Edge::top, Rect::new(10.0, 10.0, SCREEN.w - 20.0, 40.0)), (Edge::left, Rect::new(0.0, 0.0, 60.0, SCREEN.h))]);
+    assert_eq!((room.x, room.y), (60.0, 50.0));
+    let mut widget = Widget::new(WidgetKind::text);
+    for spot in [Rect::new(60.0, 50.0, 240.0, 120.0), Rect::new(301.0, 222.0, 333.0, 144.0)] {
+        widget.set_in(spot, room);
+        let now = widget.rect_in(room, false);
+        assert!((now.x - spot.x).abs() < 1.0 && (now.y - spot.y).abs() < 1.0 && (now.w - spot.w).abs() < 1.0, "{now:?}");
+    }
+    widget.set_in(Rect::new(0.0, 0.0, 240.0, 120.0), room);
+    assert!(widget.rect_in(room, false).x >= 60.0);
 }

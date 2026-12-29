@@ -166,6 +166,145 @@ requestAnimationFrame(function walk(now) {
   requestAnimationFrame(walk)
 })
 
+// Dioxus keeps every style an element ever had, so a setting that is taken away would stay until the next start.
+const styles = new Map(), setAttribute = Element.prototype.setAttribute
+Element.prototype.setAttribute = function (name, value) {
+  setAttribute.call(this, name, value)
+  if (name !== 'style') return
+  if (!styles.size) queueMicrotask(() => { styles.forEach((style, el) => setAttribute.call(el, 'style', style)); styles.clear() })
+  styles.set(this, value)
+}
+
+// Things that move at a certain moment: the mark comes off and goes on again, so the same animation can start over.
+function mark(el, cue) {
+  if (!el.style.getPropertyValue(`--on-${cue}`)) return
+  const others = (el.dataset.cue ?? '').split(' ').filter((c) => c && c !== cue)
+  el.dataset.cue = others.join(' ')
+  void el.offsetWidth
+  el.dataset.cue = [...others, cue].join(' ')
+}
+function cue(name) { requestAnimationFrame(() => document.querySelectorAll(`.moves[style*="--on-${name}"]`).forEach((el) => mark(el, name))) }
+addEventListener('pointerdown', (e) => { for (let el = e.target; el?.closest; el = el.parentElement) if (el.classList?.contains('moves')) mark(el, 'tap') }, true)
+
+// The lyrics glide to the line being sung. For a moment after someone scrolls them, they are left alone.
+const glides = new Map()
+let looked = 0
+addEventListener('wheel', (e) => { if (e.target.closest?.('[data-lyrics]')) looked = performance.now() }, { passive: true })
+function glide(order, tries = 0) {
+  const el = document.getElementById(order.center), list = el?.closest('[data-lyrics]')
+  // The order can be faster than the lines it is about.
+  if (!list || !list.clientHeight) { if (tries < 40) setTimeout(() => glide(order, tries + 1), 50); return }
+  const key = list.dataset.lyrics, turn = {}
+  glides.set(key, turn)
+  if (order.stop) return
+  const from = list.scrollTop, start = performance.now(), length = Math.max(1, (order.seconds ?? 0.5) * 1000)
+  const step = (now) => {
+    if (glides.get(key) !== turn || !list.isConnected) return
+    const part = Math.min(1, Math.max(0, (now - start) / length)), eased = order.even ? part : 1 - (1 - part) ** 3
+    const to = el.offsetTop + el.offsetHeight / 2 - list.clientHeight * (order.at ?? 0.5)
+    if (performance.now() - looked > 3000) list.scrollTop = from + (to - from) * eased
+    if (part < 1) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+
+// The editor can be taken anywhere by its title.
+addEventListener('pointerdown', (e) => {
+  const head = e.target.closest?.('#editor header'), editor = head?.parentElement
+  if (!head || e.button !== 0 || e.target.closest('button')) return
+  const box = editor.getBoundingClientRect(), dx = e.clientX - box.x, dy = e.clientY - box.y, top = board.getBoundingClientRect().y
+  let moved = false, x = box.x, y = box.y
+  head.setPointerCapture(e.pointerId)
+  const move = (e) => {
+    if (!moved && Math.hypot(e.clientX - dx - box.x, e.clientY - dy - box.y) < 5) return
+    moved = true
+    x = Math.min(Math.max(0, e.clientX - dx), innerWidth - box.width)
+    y = Math.min(Math.max(top, e.clientY - dy), innerHeight - box.height)
+    Object.assign(editor.style, { left: `${x}px`, top: `${y}px`, right: 'auto' })
+  }
+  const done = () => {
+    head.removeEventListener('pointermove', move)
+    if (moved) post({ editor: [x / Math.max(1, innerWidth - box.width), (y - top) / Math.max(1, innerHeight - top - box.height)] })
+  }
+  head.addEventListener('pointermove', move)
+  head.addEventListener('pointerup', done, { once: true })
+  head.addEventListener('pointercancel', done, { once: true })
+})
+
+// Sound bars: what the computer plays, or, when that cannot be heard, a dance of their own.
+let heard = { bars: [], when: -1e9 }
+const danced = new WeakMap()
+requestAnimationFrame(function draw(now) {
+  requestAnimationFrame(draw)
+  const all = document.querySelectorAll('canvas.sound')
+  if (!all.length) return
+  const plays = app().style.getPropertyValue('--beat').trim() === 'running', live = now - heard.when < 300
+  for (const el of all) {
+    const w = el.clientWidth, h = el.clientHeight, d = el.dataset, count = Number(d.count)
+    if (!w || !h || el.closest('.page:not(.here)')) continue
+    const scale = devicePixelRatio
+    if (el.width !== Math.round(w * scale) || el.height !== Math.round(h * scale)) { el.width = Math.round(w * scale); el.height = Math.round(h * scale) }
+    let was = danced.get(el)
+    if (was?.length !== count) danced.set(el, was = new Array(count).fill(0))
+    let still = true
+    for (let n = 0; n < count; n++) {
+      let to = 0
+      if (plays && live) {
+        const from = Math.floor(n * heard.bars.length / count), end = Math.max(from + 1, Math.floor((n + 1) * heard.bars.length / count))
+        to = Math.max(...heard.bars.slice(from, end)) / 100
+      } else if (plays) {
+        const t = now / 1000, beat = Math.pow(Math.max(0, Math.sin(t * 6.2)), 6) * (1 - n / count)
+        to = 0.16 + 0.3 * Math.abs(Math.sin(t * 2.1 + n * 1.7) * Math.sin(t * 3.7 + n * 0.6)) + 0.42 * beat + 0.12 * Math.abs(Math.sin(t * 9 + n * 2.9))
+      }
+      to = Math.min(1, to * Number(d.high))
+      const next = to > was[n] ? was[n] + (to - was[n]) * 0.6 : Math.max(to, was[n] * (0.8 + Number(d.calm) * 0.19) - 0.002)
+      if (Math.abs(next - was[n]) > 0.002) still = false
+      was[n] = Math.max(0, next)
+    }
+    const colors = getComputedStyle(el), key = `${colors.color}${colors.caretColor}${el.width}${el.height}${d.look}${d.gap}${d.round}`
+    if (still && el.drawn === key) continue
+    el.drawn = key
+    paint(el.getContext('2d'), was, w, h, scale, d, colors.color, colors.caretColor)
+  }
+})
+function paint(c, all, w, h, scale, d, one, two) {
+  c.setTransform(scale, 0, 0, scale, 0, 0)
+  c.clearRect(0, 0, w, h)
+  const fill = c.createLinearGradient(0, h, 0, 0)
+  fill.addColorStop(0, one)
+  fill.addColorStop(1, two)
+  c.fillStyle = c.strokeStyle = fill
+  const step = w / all.length, thick = Math.max(1, step * (1 - Number(d.gap))), round = thick / 2 * Number(d.round), look = d.look
+  c.beginPath()
+  if (look === 'wave') {
+    const at = (n) => [n * w / (all.length - 1 || 1), h - 2 - all[n] * (h - 4)]
+    c.moveTo(...at(0))
+    for (let n = 1; n < all.length; n++) { const [x, y] = at(n), [px, py] = at(n - 1); c.bezierCurveTo((px + x) / 2, py, (px + x) / 2, y, x, y) }
+    c.lineWidth = 2.5
+    c.stroke()
+    c.lineTo(w, h); c.lineTo(0, h); c.globalAlpha = 0.25; c.fill(); c.globalAlpha = 1
+    return
+  }
+  if (look === 'ring') {
+    const inside = Math.min(w, h) * 0.24, most = Math.min(w, h) * 0.25
+    c.lineCap = Number(d.round) > 0.4 ? 'round' : 'butt'
+    c.lineWidth = Math.max(1.5, inside * 2 * Math.PI / all.length * (1 - Number(d.gap)))
+    all.forEach((v, n) => { const a = n / all.length * Math.PI * 2 - Math.PI / 2, far = inside + 1 + v * most; c.moveTo(w / 2 + Math.cos(a) * inside, h / 2 + Math.sin(a) * inside); c.lineTo(w / 2 + Math.cos(a) * far, h / 2 + Math.sin(a) * far) })
+    c.stroke()
+    return
+  }
+  all.forEach((v, n) => {
+    const x = n * step + (step - thick) / 2, high = Math.max(2, v * h)
+    if (look === 'bars') c.roundRect(x, h - high, thick, high, [Math.min(round, high), Math.min(round, high), 0, 0])
+    else if (look === 'mirror') c.roundRect(x, (h - high) / 2, thick, high, Math.min(round, high / 2))
+    else {
+      const size = look === 'dots' ? Math.min(thick, h / 5) : Math.max(3, h / 14), space = size * 1.4
+      for (let y = 0, k = 0; y < high && k < 60; y += space, k++) c.roundRect(look === 'dots' ? x + (thick - size) / 2 : x, h - y - size, look === 'dots' ? size : thick, size, look === 'dots' ? size / 2 : Math.min(round, size / 2, 2))
+    }
+  })
+  c.fill()
+}
+
 function copy(text) {
   const area = Object.assign(document.createElement('textarea'), { value: text })
   document.body.append(area)
@@ -180,8 +319,7 @@ for (;;) {
   if (order.copy) copy(order.copy)
   if (order.focus) requestAnimationFrame(() => document.querySelector(order.focus)?.focus())
   if (order.show) document.getElementById(order.show)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
-  if (order.center) {
-    const el = document.getElementById(order.center), list = el?.parentElement
-    list?.scrollTo({ top: el.offsetTop - list.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' })
-  }
+  if (order.center) glide(order)
+  if (order.cue) cue(order.cue)
+  if (order.bars) heard = { bars: order.bars, when: performance.now() }
 }

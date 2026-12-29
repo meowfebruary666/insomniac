@@ -47,6 +47,12 @@ impl Widget {
             (self.x, self.y, self.w, self.h) = (rect.x / canvas.w, rect.y / canvas.h, rect.w / canvas.w, rect.h / canvas.h);
         }
     }
+    pub fn set_in(&mut self, rect: Rect, room: Rect) {
+        self.set(rect.moved(-room.x, -room.y), Size { w: room.w, h: room.h });
+    }
+    pub fn rect_in(&self, room: Rect, endless: bool) -> Rect {
+        self.rect(Size { w: room.w, h: room.h }, endless).moved(room.x, room.y)
+    }
     /// Its place when the user puts it somewhere. The endless canvas has no sides to stay inside of.
     pub fn rect(&self, canvas: Size, endless: bool) -> Rect {
         if self.edge != Edge::none {
@@ -96,6 +102,13 @@ pub fn panel_rects(panels: &[&Widget], canvas: Size) -> Vec<Rect> {
         }
     }
     out
+}
+
+/// Where widgets put by hand live: the window without its panels. Their places are parts of it, so a new bar covers nothing.
+pub fn room(canvas: Size, panels: &[(Edge, Rect)]) -> Rect {
+    let mut room = area(&Tile { gap: 0.0, margin: 0.0, top: 0.0, bottom: 0.0, ..Tile::default() }, canvas, panels);
+    (room.w, room.h) = (room.w.max(200.0), room.h.max(160.0));
+    room
 }
 
 /// What is left for tiles once the panels have taken their side.
@@ -356,7 +369,8 @@ impl Desktop {
             layout.pages.push(Page::default());
         }
         layout.desk.flow = Flow::sideways;
-        layout.motion = Motion::default();
+        let usual = Motion::default();
+        layout.motion = Motion { curve: usual.curve, speed: usual.speed, pages: usual.pages, wobble: usual.wobble, ..layout.motion.clone() };
         if layout.desk.tidied {
             (layout.chrome.plus, layout.chrome.dots, layout.desk.tidied) = (true, true, false);
         }
@@ -402,7 +416,7 @@ impl Desktop {
             }
             "tiles" => {
                 tiles(layout, TileKind::spiral, 10.0);
-                layout.motion = Motion { curve: Curve::bouncy, speed: 1.2, pages: Turn::shrink, ..Motion::default() };
+                layout.motion = Motion { curve: Curve::bouncy, speed: 1.2, pages: Turn::shrink, ..layout.motion.clone() };
                 (layout.theme.border, layout.theme.border2, layout.theme.borderWidth, layout.theme.borderSpin) = (Some(layout.theme.accent), Some(layout.back.color3), 2.0, 8.0);
                 let (mut clock, mut cat) = (Widget::new(WidgetKind::clock), Widget::new(WidgetKind::cat));
                 (clock.extra, clock.options.align, cat.extra) = (true, Align::center, true);
@@ -415,13 +429,13 @@ impl Desktop {
             "strip" => {
                 layout.desk.flow = Flow::upDown;
                 tiles(layout, TileKind::strip, 14.0);
-                layout.motion = Motion { curve: Curve::snappy, ..Motion::default() };
+                layout.motion = Motion { curve: Curve::snappy, ..layout.motion.clone() };
                 key(layout, "alt+right", step(Action::nextWidget));
                 key(layout, "alt+left", step(Action::previousWidget));
             }
             "one" => {
                 tiles(layout, TileKind::main, 6.0);
-                layout.motion = Motion { curve: Curve::snappy, speed: 1.6, pages: Turn::fade, ..Motion::default() };
+                layout.motion = Motion { curve: Curve::snappy, speed: 1.6, pages: Turn::fade, ..layout.motion.clone() };
                 layout.theme.border = Some(layout.theme.text.with(0.25));
                 key(layout, "alt+j", step(Action::nextWidget));
                 key(layout, "alt+k", step(Action::previousWidget));
@@ -441,7 +455,7 @@ impl Desktop {
             "taskbar" => {
                 tidy(layout);
                 tiles(layout, TileKind::columns, 12.0);
-                layout.motion = Motion { curve: Curve::bouncy, wobble: 1.0, ..Motion::default() };
+                layout.motion = Motion { curve: Curve::bouncy, wobble: 1.0, ..layout.motion.clone() };
                 use ModuleKind::*;
                 let all = vec![press(Action::overview), piece(pages), piece(cover), piece(song), press(Action::back), press(Action::play), press(Action::next), piece(progress), piece(gap), piece(volume), piece(clock), press(Action::customise)];
                 panel(layout, Edge::bottom, 52.0, 14.0, all);
@@ -458,6 +472,7 @@ impl Desktop {
 
 /// The colours belong to the preset, the borders and shadows to the desktop.
 pub fn wear(layout: &mut Layout, preset: &Preset) {
+    crate::rice::unpaint(layout);
     let old = std::mem::replace(&mut layout.theme, preset.theme.clone());
     layout.theme.border = old.border.map(|c: Color| if c.a < 0.99 { preset.theme.text.with(c.a) } else { preset.theme.accent });
     layout.theme.border2 = old.border2.map(|_| preset.back.color3);

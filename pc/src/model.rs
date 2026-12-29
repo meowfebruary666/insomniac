@@ -10,16 +10,35 @@ const INK: Color = Color::hex(0xfaf8f6, 1.0);
 const PEACH: Color = Color::hex(0xf2b59a, 1.0);
 
 choices! {
+    /// When an animation runs.
+    pub enum Cue {
+        shows = "when it shows up", always = "all the time", playing = "while music plays", hover = "under the mouse", tap = "when clicked",
+        song = "when a new song starts", plays = "when music starts", pauses = "when music stops", line = "with every line of the lyrics", leaves = "when its page goes away",
+    }
+    /// How an animation gets from one moment to the next.
+    pub enum Ease {
+        smooth = "quick, then gentle", soft = "gentle at both ends", snappy = "snappy", bouncy = "a little too far", springy = "like a spring", hurry = "slow, then fast", even = "steady", jumps = "in jumps",
+    }
+    pub enum Origin { middle = "its middle", top = "its top", bottom = "its bottom", left = "its left", right = "its right", topLeft = "its top left corner", bottomRight = "its bottom right corner" }
+    pub enum LineMove { lines = "line by line", flow = "all the time, slowly", still = "not at all" }
+    pub enum TabStyle { both = "symbols and words", symbols = "only symbols", words = "only words" }
+    pub enum Where { both = "everywhere", widget = "on widgets", empty = "on empty places" }
     /// What a widget or a button is made of.
     pub enum Finish { regular = "liquid glass", clear = "clear glass", solid = "solid colour", none = "nothing" }
     pub enum ButtonShape { circle = "circle", rounded = "rounded", square = "square" }
-    pub enum BackKind { color = "one colour", gradient = "gradient", aurora = "moving aurora", cover = "the song's cover", file = "my picture or video" }
+    pub enum BackKind { color = "one colour", gradient = "gradient", aurora = "moving aurora", cover = "the song's cover", file = "my picture or video", scene = "a drawn place" }
+    pub enum Scene { blocks = "panel blocks in winter", stairwell = "a stairwell", carpet = "a carpet on the wall", space = "space, as promised", poster = "a poster" }
+    /// What a widget has on its top edge.
+    pub enum FrameTop { none = "nothing", name = "its name, in the border", bar = "a title bar" }
+    /// How the pieces of a panel sit together.
+    pub enum Islands { none = "one whole bar", pieces = "every piece on its own", groups = "split where it stretches" }
+    pub enum SoundStyle { bars = "bars", mirror = "bars, up and down", blocks = "blocks", dots = "dots", wave = "a wave", ring = "a ring" }
     pub enum TouchKind { none = "nothing", paw = "cat paw", note = "music note", heart = "heart", star = "star", ripple = "ripple", own = "my own text or emoji" }
     pub enum CursorKind { normal = "the usual one", cat = "cat", paw = "cat paw", note = "music note", heart = "heart", dot = "dot", own = "my own text or emoji", file = "my own picture" }
     pub enum WidgetKind {
         text = "text", search = "search bar", songs = "song list", player = "mini player", cover = "cover", title = "song title", lyrics = "lyrics",
         controls = "play buttons", button = "one button", seek = "progress", volume = "volume", shelf = "library bar", picture = "picture or video",
-        clock = "clock", cat = "cat", panel = "panel or dock", code = "your own code",
+        clock = "clock", cat = "cat", panel = "panel or dock", code = "your own code", bars = "sound bars", fetch = "fetch",
     }
     pub enum Library { search = "search results", liked = "liked songs", recent = "recently played", queue = "up next" }
     pub enum Letters { normal = "as they are", lowercase = "lowercase", uppercase = "UPPERCASE" }
@@ -34,14 +53,14 @@ choices! {
         spiral = "spiral", strip = "endless strip", single = "one at a time",
     }
     pub enum Curve { smooth = "smooth", snappy = "snappy", bouncy = "bouncy", even = "steady", still = "none" }
-    pub enum Turn { slide = "slide", fade = "fade", shrink = "shrink", cube = "cube", tilt = "tilt" }
+    pub enum Turn { slide = "slide", fade = "fade", shrink = "shrink", cube = "cube", tilt = "tilt", none = "at once" }
     pub enum Action {
         play = "play or pause", next = "next song", back = "previous song", forward = "skip ahead", rewind = "skip back", louder = "louder", quieter = "quieter",
         mute = "mute", shuffle = "shuffle", repeat = "repeat", like = "like this song", surprise = "play a random liked song", sleep = "stop the music after a while",
         find = "type in the search bar", search = "show search results", liked = "show liked songs", recent = "show recently played", queue = "show up next", emptyQueue = "empty up next",
         page = "go to a page", nextPage = "next page", previousPage = "previous page", home = "go home", overview = "overview", drawer = "open or close a drawer",
         nextWidget = "next widget", previousWidget = "previous widget", zoomIn = "zoom in", zoomOut = "zoom out",
-        tiling = "next tiling", theme = "change the theme", desktop = "change the desktop", setup = "switch to a saved setup", widget = "show or hide a widget", undo = "undo",
+        tiling = "next tiling", rice = "put on a rice", scheme = "change the colours", paint = "colours from the song's cover", moves = "change the animations", theme = "change the theme", desktop = "change the desktop", setup = "switch to a saved setup", widget = "show or hide a widget", undo = "undo",
         message = "show a message", customise = "customise", fullscreen = "full screen", onTop = "keep the window on top", minimise = "minimise", close = "close the app",
     }
     /// Things the mouse does.
@@ -56,7 +75,7 @@ choices! {
     }
     pub enum ModuleKind {
         button = "button", song = "song title", artist = "artist", cover = "cover", lyric = "line being sung", played = "time played", left = "time left", progress = "progress line",
-        volume = "volume", pages = "page switcher", clock = "clock", date = "date", text = "text", window = "window buttons", gap = "empty space that stretches",
+        volume = "volume", pages = "page switcher", clock = "clock", date = "date", text = "text", window = "window buttons", bars = "sound bars", gap = "empty space that stretches",
     }
     pub enum Tap { from = "play it and the rest of the list", only = "play only this song", add = "add it to up next" }
     pub enum Frame { own = "insomniac's own bar", system = "the bar Windows draws", none = "no bar at all" }
@@ -90,6 +109,43 @@ settings! {
         borderSpin: f64 = 0.0, "border spin (seconds)" in 0.0..30.0;
         shadow: Option<Color> = None, "shadow";
         shadowSize: f64 = 16.0, "shadow size" in 0.0..80.0;
+        borderHover: Option<Color> = None, "border under the mouse";
+        behindText: Finish = Finish::none, "behind loose words";
+        others: f64 = 1.0, "the other widgets, how solid" in 0.1..1.0;
+        frameTop: FrameTop = FrameTop::none, "on top of widgets";
+        frameFill: Option<Color> = None, "title bar colour";
+        frameText: Option<Color> = None, "title bar text";
+    }
+    /// Sixteen colours, the way terminals have them. Changing one changes it everywhere it is used.
+    pub struct Palette {
+        name: String = "insomniac".into(), "name";
+        back: Color = Color::hex(0x0b0a0c, 1.0), "background";
+        raised: Color = Color::hex(0x1d1b1f, 1.0), "raised";
+        chosen: Color = Color::hex(0x38312f, 1.0), "chosen";
+        faded: Color = Color::hex(0x6d655f, 1.0), "faded";
+        soft: Color = Color::hex(0xb3a9a1, 1.0), "soft text";
+        text: Color = INK, "text";
+        light: Color = Color::hex(0xf5efe9, 1.0), "light";
+        bright: Color = Color::hex(0xfffdfb, 1.0), "brightest";
+        red: Color = Color::hex(0xe8796f, 1.0), "red";
+        orange: Color = PEACH, "orange";
+        yellow: Color = Color::hex(0xf2c879, 1.0), "yellow";
+        green: Color = Color::hex(0x9ccf8e, 1.0), "green";
+        teal: Color = Color::hex(0x8ccfc4, 1.0), "teal";
+        blue: Color = Color::hex(0x8fb4f0, 1.0), "blue";
+        purple: Color = Color::hex(0xc3a2f0, 1.0), "purple";
+        brown: Color = Color::hex(0x9a7560, 1.0), "brown";
+    }
+    /// Weather and old screens, over everything.
+    pub struct Effects {
+        snow: f64 = 0.0, "snow" in 0.0..1.0;
+        rain: f64 = 0.0, "rain" in 0.0..1.0;
+        weatherColor: Color = WHITE, "snow and rain";
+        grain: f64 = 0.0, "film grain" in 0.0..1.0;
+        scanlines: f64 = 0.0, "screen lines" in 0.0..1.0;
+        vignette: f64 = 0.0, "darker corners" in 0.0..1.0;
+        flicker: f64 = 0.0, "flickering lamp" in 0.0..1.0;
+        css: String = String::new(), "CSS that comes and goes with a rice";
     }
     pub struct Backdrop {
         kind: BackKind = BackKind::color, "show";
@@ -102,6 +158,10 @@ settings! {
         file: Option<String> = None, "file";
         dim: f64 = 0.0, "darker" in 0.0..1.0;
         blur: f64 = 0.0, "blur" in 0.0..80.0;
+        scene: Scene = Scene::blocks, "place";
+        /// Every number is another place of the same sort.
+        seed: f64 = 1.0, "which one" in 0.0..200.0;
+        lights: f64 = 0.25, "how many are still awake" in 0.0..1.0;
     }
     /// Pops up where you click.
     pub struct TouchEffect {
@@ -142,6 +202,82 @@ settings! {
         border: Option<Color> = None, "window border";
         borderWidth: f64 = 1.0, "window border width" in 0.0..10.0;
         onTop: bool = false, "always on top";
+        buttonSize: f64 = 1.0, "window buttons bigger" in 0.5..2.5;
+        buttonGap: f64 = 4.0, "space between them" in 0.0..30.0;
+        css: String = String::new(), "your own CSS for the bar";
+    }
+    /// One moment of an animation. Nothing changed means the way the thing looks anyway.
+    pub struct Pose {
+        at: f64 = 0.0, "at this part of it (%)" in 0.0..100.0;
+        x: f64 = 0.0, "left or right" in -600.0..600.0;
+        y: f64 = 0.0, "up or down" in -600.0..600.0;
+        size: f64 = 1.0, "size" in 0.0..4.0;
+        wide: f64 = 1.0, "wider" in 0.0..3.0;
+        tall: f64 = 1.0, "taller" in 0.0..3.0;
+        turn: f64 = 0.0, "turn" in -720.0..720.0;
+        tiltX: f64 = 0.0, "tilt back" in -360.0..360.0;
+        tiltY: f64 = 0.0, "tilt sideways" in -360.0..360.0;
+        skew: f64 = 0.0, "slant" in -60.0..60.0;
+        show: f64 = 1.0, "how solid" in 0.0..1.0;
+        blur: f64 = 0.0, "blur" in 0.0..40.0;
+        hue: f64 = 0.0, "shift the colours" in -360.0..360.0;
+        bright: f64 = 1.0, "brightness" in 0.0..3.0;
+        css: String = String::new(), "your own CSS";
+    }
+    pub struct Animation {
+        name: String = "my animation".into(), "name";
+        seconds: f64 = 0.8, "seconds" in 0.05..20.0;
+        ease: Ease = Ease::soft, "goes";
+        origin: Origin = Origin::middle, "turns and grows around";
+        poses: Vec<Pose> = vec![];
+    }
+    /// An animation at work: which one, when, and how it differs from how it was made.
+    pub struct Play {
+        when: Cue = Cue::shows, "when";
+        play: String = "rise".into(), "animation";
+        seconds: Option<f64> = None, "seconds" in 0.05..20.0;
+        delay: f64 = 0.0, "wait before it (seconds)" in 0.0..10.0;
+        /// Zero goes on forever.
+        times: Option<f64> = None, "times (0 is forever)" in 0.0..20.0;
+        ease: Option<Ease> = None, "goes";
+        back: bool = false, "every second time backwards";
+        stay: bool = false, "stays how it ended";
+    }
+    /// How a part of the app itself looks. Anything left empty is as it always was.
+    pub struct Surface {
+        finish: Option<Finish> = None, "made of";
+        fill: Option<Color> = None, "colour";
+        text: Option<Color> = None, "text";
+        accent: Option<Color> = None, "accent";
+        font: Option<String> = None, "font";
+        size: Option<f64> = None, "text size" in 8.0..48.0;
+        corners: Option<f64> = None, "corners" in 0.0..80.0;
+        padding: Option<f64> = None, "space inside" in 0.0..60.0;
+        gap: Option<f64> = None, "space between its parts" in 0.0..60.0;
+        blur: Option<f64> = None, "blur behind it" in 0.0..80.0;
+        border: Option<Color> = None, "border";
+        borderWidth: f64 = 1.5, "border width" in 0.0..12.0;
+        shadow: Option<Color> = None, "shadow";
+        shadowSize: f64 = 24.0, "shadow size" in 0.0..80.0;
+        solid: f64 = 1.0, "how solid" in 0.1..1.0;
+        turn: f64 = 0.0, "turn" in -45.0..45.0;
+        css: String = String::new(), "your own CSS";
+    }
+    pub struct TabLook {
+        hidden: bool = false, "hide it";
+        name: String = String::new(), "name";
+        symbol: Option<String> = None, "symbol";
+        place: Option<f64> = None, "place in the row" in 1.0..14.0;
+    }
+    pub struct MenuItem {
+        name: String = "new".into(), "name";
+        symbol: Option<String> = None, "symbol";
+        place: Where = Where::both, "shown";
+        steps: Vec<Step> = vec![];
+    }
+    pub struct Rename {
+        name: String = String::new(), "instead of";
+        to: String = String::new(), "say";
     }
     /// One piece of text: a song's title, its artist, the clock's date and so on. Nothing set follows the widget.
     pub struct TextLook {
@@ -174,6 +310,10 @@ settings! {
         size: f64 = 1.0, "size" in 0.3..4.0;
         border: Option<Color> = None, "border";
         borderWidth: f64 = 1.5, "border width" in 0.0..12.0;
+        glow: Option<Color> = None, "glow";
+        words: String = String::new(), "words next to the symbol";
+        css: String = String::new(), "your own CSS";
+        animate: Vec<Play> = vec![];
     }
     /// The parts of the app that are not widgets.
     pub struct Chrome {
@@ -182,25 +322,51 @@ settings! {
         plusX: f64 = 0.975, "plus, left to right" in 0.0..1.0;
         plusY: f64 = 0.035, "plus, top to bottom" in 0.0..1.0;
         plusLook: ButtonLook = ButtonLook::default();
+        /// Nothing means it opens the editor.
+        plusSteps: Vec<Step> = vec![];
+        welcome: Surface = Surface::default();
+        welcomeLook: ButtonLook = ButtonLook::default();
+        welcomeX: f64 = 0.5, "left to right" in 0.0..1.0;
+        welcomeY: f64 = 0.5, "top to bottom" in 0.0..1.0;
+        starter: bool = true, "offer the full player";
         dots: bool = true, "show the page dots";
         dotOn: Option<Color> = None, "this page's dot";
         dotOff: Option<Color> = None, "other dots";
         dotSize: f64 = 7.0, "dot size" in 3.0..40.0;
         dotsY: f64 = 0.985, "dots, top to bottom" in 0.0..1.0;
-        messageText: Option<Color> = None, "message text";
-        messageFill: Option<Color> = None, "message colour";
-        messageFinish: Finish = Finish::regular, "messages are made of";
-        messageAtBottom: bool = true, "messages at the bottom";
-        messageSize: f64 = 15.0, "message size" in 9.0..40.0;
-        messageCorners: f64 = 22.0, "message corners" in 0.0..60.0;
-        editorText: Option<Color> = None, "editor text";
-        editorAccent: Option<Color> = None, "editor accent";
-        editorFill: Option<Color> = None, "editor colour";
-        editorFont: String = "rounded".into(), "editor font";
-        editorWidth: f64 = 360.0, "editor width" in 280.0..800.0;
-        editorLeft: bool = false, "editor on the left";
+        dotsX: f64 = 0.5, "dots, left to right" in 0.0..1.0;
+        dotGap: f64 = 10.0, "space between dots" in 0.0..60.0;
+        dotLong: f64 = 2.4, "this page's dot is longer" in 1.0..10.0;
+        dotShape: ButtonShape = ButtonShape::circle, "dot shape";
+        dotBox: Surface = Surface::default();
+        message: Surface = Surface::default();
+        messageAtBottom: bool = true, "at the bottom";
+        messageX: f64 = 0.5, "left to right" in 0.0..1.0;
+        messageY: f64 = 36.0, "away from the edge" in 0.0..400.0;
+        editor: Surface = Surface::default();
+        editorWidth: f64 = 360.0, "width" in 280.0..800.0;
+        editorHeight: f64 = 1.0, "height" in 0.25..1.0;
+        editorLeft: bool = false, "on the left";
+        editorFloats: bool = false, "floats, drag it by its title";
+        editorX: f64 = 0.5, "floating, left to right" in 0.0..1.0;
+        editorY: f64 = 0.4, "floating, top to bottom" in 0.0..1.0;
+        editorTabs: TabStyle = TabStyle::both, "tabs show";
+        editorField: Option<Color> = None, "boxes to type in";
+        tabs: BTreeMap<String, TabLook> = BTreeMap::new();
+        menu: Surface = Surface::default();
+        menuUsual: bool = true, "show the usual entries";
+        menuItems: Vec<MenuItem> = vec![];
+        overview: Surface = Surface::default();
+        drawer: Surface = Surface::default();
+        map: Surface = Surface::default();
+        pickColor: Option<Color> = None, "line around what you picked";
+        handleFill: Option<Color> = None, "corner handles";
+        handleSize: f64 = 12.0, "handle size" in 6.0..40.0;
+        handleShape: ButtonShape = ButtonShape::circle, "handle shape";
         gridColor: Option<Color> = None, "grid colour";
         scrollbar: Option<Color> = None, "scrollbar colour";
+        scrollbarSize: f64 = 8.0, "scrollbar width" in 0.0..30.0;
+        renames: Vec<Rename> = vec![];
         words: BTreeMap<String, String> = BTreeMap::new();
     }
     /// Anything left empty follows the theme.
@@ -224,7 +390,12 @@ settings! {
         borderSpin: Option<f64> = None, "border spin (seconds)" in 0.0..30.0;
         shadow: Option<Color> = None, "shadow";
         shadowSize: Option<f64> = None, "shadow size" in 0.0..80.0;
+        borderHover: Option<Color> = None, "border under the mouse";
+        frameTop: Option<FrameTop> = None, "on top of it";
+        frameFill: Option<Color> = None, "title bar colour";
+        frameText: Option<Color> = None, "title bar text";
         css: String = String::new(), "your own CSS";
+        animate: Vec<Play> = vec![];
     }
     /// One thing to do. Buttons, keys, the mouse and rules each hold a list of them.
     pub struct Step {
@@ -272,10 +443,39 @@ settings! {
         file: Option<String> = None, "file";
         fill: bool = true, "fill the whole frame";
         oneLine: bool = false, "only the line being sung";
+        lyricsMove: LineMove = LineMove::lines, "the lyrics move";
+        lyricsSeconds: f64 = 0.6, "moving takes (seconds)" in 0.0..4.0;
+        lyricsShift: f64 = 0.0, "lyrics sooner or later (seconds)" in -10.0..10.0;
+        lyricsGuess: bool = true, "guess the timing when nobody knows it";
+        lyricsFill: bool = false, "colour the line while it is sung";
+        lyricsAt: f64 = 0.5, "the sung line sits at" in 0.0..1.0;
+        lyricsGap: f64 = 6.0, "space between lines" in 0.0..60.0;
+        lyricsBig: f64 = 1.04, "the sung line is bigger" in 0.5..2.5;
+        lyricsShow: f64 = 0.38, "other lines, how solid" in 0.0..1.0;
+        lyricsBlur: f64 = 0.0, "blur the other lines" in 0.0..12.0;
+        lyricsTilt: f64 = 0.0, "lean back, like the film titles" in 0.0..70.0;
+        lyricsFade: bool = true, "fade out at the ends";
+        lines: Vec<Play> = vec![];
         list: Option<Library> = None, "shows";
         steps: Vec<Step> = vec![];
         modules: Vec<Module> = vec![];
         moduleGap: f64 = 10.0, "space between pieces" in 0.0..60.0;
+        islands: Islands = Islands::none, "it is";
+        islandGap: f64 = 12.0, "space inside the islands" in 0.0..40.0;
+        soundStyle: SoundStyle = SoundStyle::bars, "sound looks like";
+        soundCount: f64 = 28.0, "how many" in 3.0..64.0;
+        soundGap: f64 = 0.35, "space between them" in 0.0..0.9;
+        soundRound: f64 = 1.0, "round ends" in 0.0..1.0;
+        soundHigh: f64 = 1.0, "how high" in 0.2..3.0;
+        soundCalm: f64 = 0.6, "how gently they fall" in 0.0..0.97;
+        soundColor: Option<Color> = None, "colour below";
+        soundColor2: Option<Color> = None, "colour on top";
+        soundListen: bool = true, "follow what the computer plays";
+        art: String = crate::rice::CAT_ART.into(), "drawing";
+        artColor: Option<Color> = None, "drawing's colour";
+        facts: String = "insomniac {version}\n-----------------\nrice     {rice}\ncolours  {colours}\ntiling   {tiling}\nfont     {font}\nsong     {song}\nartist   {artist}\nliked    {liked} songs\nopen     {open}\nuptime   {uptime}\ncpu      {cpu}\nmemory   {memory}".into(), "what it says";
+        factColor: Option<Color> = None, "colour of the first word";
+        swatches: bool = true, "show the colours";
         rowSize: f64 = 1.0, "row size" in 0.5..3.0;
         rowGap: f64 = 2.0, "space between rows" in 0.0..40.0;
         rowCorners: f64 = 14.0, "row corners" in 0.0..40.0;
@@ -353,10 +553,10 @@ settings! {
         mapX: f64 = 0.08, "map, left to right" in 0.0..1.0;
         mapY: f64 = 0.9, "map, top to bottom" in 0.0..1.0;
         mapSize: f64 = 130.0, "map size" in 50.0..500.0;
-        mapFill: Option<Color> = None, "map colour";
         mapWidgets: Option<Color> = None, "widgets on the map";
         mapView: Option<Color> = None, "what you see, on the map";
         tidied: bool = false;
+        room: bool = true, "widgets make room for bars";
         drawerDim: f64 = 0.45, "darken behind drawers" in 0.0..1.0;
         snap: f64 = 8.0, "snap to every" in 1.0..80.0;
         grid: f64 = 24.0, "grid dots every" in 8.0..120.0;
@@ -372,6 +572,19 @@ settings! {
         hover: f64 = 1.05, "buttons grow under the mouse" in 1.0..1.6;
         /// Wobbly windows, for dragging widgets around.
         wobble: f64 = 0.0, "wobbly widgets" in 0.0..3.0;
+        stagger: f64 = 0.0, "one after another (seconds)" in 0.0..1.0;
+        off: bool = false, "switch the animations below off";
+        widgets: Vec<Play> = vec![];
+        buttons: Vec<Play> = vec![];
+        rows: Vec<Play> = vec![];
+        page: Vec<Play> = vec![];
+        editor: Vec<Play> = vec![];
+        menu: Vec<Play> = vec![];
+        message: Vec<Play> = vec![];
+        welcome: Vec<Play> = vec![];
+        overview: Vec<Play> = vec![];
+        drawer: Vec<Play> = vec![];
+        dots: Vec<Play> = vec![];
     }
     pub struct Habits {
         tap: Tap = Tap::from, "clicking a song";
@@ -386,7 +599,9 @@ settings! {
         messageSeconds: f64 = 4.0, "messages stay (seconds)" in 1.0..30.0;
     }
     pub struct Layout {
+        palette: Palette = Palette::default();
         theme: Theme = Theme::default();
+        effects: Effects = Effects::default();
         back: Backdrop = Backdrop::default();
         window: WindowLook = WindowLook::default();
         cursor: Cursor = Cursor::default();
@@ -394,6 +609,7 @@ settings! {
         chrome: Chrome = Chrome::default();
         desk: Desk = Desk::default();
         motion: Motion = Motion::default();
+        animations: Vec<Animation> = vec![];
         habits: Habits = Habits::default();
         keys: Vec<Key> = vec![];
         binds: Vec<Bind> = vec![];
@@ -442,6 +658,8 @@ impl WidgetKind {
             cat => "cat",
             panel => "panel-bottom",
             code => "code",
+            bars => "audio-lines",
+            fetch => "square-terminal",
         }
     }
     /// Size in pixels when first added.
@@ -465,6 +683,8 @@ impl WidgetKind {
             cat => (160.0, 160.0),
             panel => (600.0, 56.0),
             code => (320.0, 220.0),
+            bars => (360.0, 150.0),
+            fetch => (520.0, 280.0),
         }
     }
     pub fn smallest(self) -> (f64, f64) {
@@ -490,7 +710,7 @@ impl WidgetKind {
     /// Bars and lists sit on glass; pictures, words and single buttons float on the background.
     pub fn material(self) -> Option<Finish> {
         use WidgetKind::*;
-        if matches!(self, search | songs | player | shelf | panel) { None } else { Some(Finish::none) }
+        if matches!(self, search | songs | player | shelf | panel | bars | fetch) { None } else { Some(Finish::none) }
     }
     /// The buttons in this widget that can each get their own symbol, colours and size.
     pub fn pieces(self) -> Vec<Piece> {
@@ -526,6 +746,7 @@ impl WidgetKind {
             shelf => &[("on", "chosen tab"), ("off", "other tabs")],
             text => &[("text", "text")],
             clock => &[("time", "time"), ("date", "date")],
+            fetch => &[("art", "drawing"), ("fact", "facts")],
             _ => &[],
         }
     }
@@ -553,13 +774,15 @@ impl WidgetKind {
             player => &["showArt", "artRadius", "showBar", "showVolume"],
             cover => &["spin"],
             title => &["align"],
-            lyrics => &["oneLine", "align"],
+            lyrics => &["lyricsMove", "lyricsSeconds", "lyricsShift", "lyricsGuess", "oneLine", "align", "lyricsFill", "lyricsBig", "lyricsShow", "lyricsBlur", "lyricsGap", "lyricsAt", "lyricsTilt", "lyricsFade"],
             shelf => &["showLabels", "highlight", "rowCorners"],
             text => &["text", "align"],
             picture => &["file", "fill"],
             clock => &["align", "day24", "seconds", "date"],
             cat => &["fur", "catLines"],
-            panel => &["moduleGap"],
+            panel => &["islands", "moduleGap", "islandGap"],
+            bars => &["soundStyle", "soundListen", "soundCount", "soundGap", "soundRound", "soundHigh", "soundCalm", "soundColor", "soundColor2"],
+            fetch => &["facts", "factColor", "swatches", "art", "artColor"],
             code => &["code"],
             _ => &[],
         }
@@ -600,6 +823,10 @@ impl Action {
             zoomOut => "zoom-out",
             tiling => "layout-dashboard",
             theme => "palette",
+            rice => "bowl-chopsticks",
+            scheme => "swatch-book",
+            paint => "pipette",
+            moves => "clapperboard",
             desktop => "monitor",
             setup => "bookmark",
             widget => "eye",
@@ -618,7 +845,7 @@ impl Action {
         match self {
             page | drawer => &["page"],
             forward | rewind | sleep | louder | quieter => &["amount"],
-            theme | desktop | setup | message => &["name"],
+            theme | rice | scheme | moves | desktop | setup | message => &["name"],
             widget => &["target"],
             _ => &[],
         }
@@ -748,6 +975,17 @@ impl Layout {
         }
         out
     }
+}
+
+/// Settings that got another name. Setups from before, and from the iPhone, still say the old one.
+const MOVED: [(&str, &str); 10] = [
+    ("chrome.messageText", "chrome.message.text"), ("chrome.messageFill", "chrome.message.fill"), ("chrome.messageFinish", "chrome.message.finish"),
+    ("chrome.messageSize", "chrome.message.size"), ("chrome.messageCorners", "chrome.message.corners"), ("chrome.editorText", "chrome.editor.text"),
+    ("chrome.editorAccent", "chrome.editor.accent"), ("chrome.editorFill", "chrome.editor.fill"), ("chrome.editorFont", "chrome.editor.font"),
+    ("desk.mapFill", "chrome.map.fill"),
+];
+pub fn todays_name(path: &str) -> &str {
+    MOVED.iter().find(|m| m.0 == path).map_or(path, |m| m.1)
 }
 
 pub struct Preset {

@@ -1,10 +1,12 @@
 //! One control for every sort of setting. Nothing here knows what it is changing; the settings describe themselves.
 use super::parts::*;
+use crate::anim;
 use crate::desk::DESKTOPS;
 use crate::home;
 use crate::model::*;
 use crate::model::Action;
 use crate::notice::Notice;
+use crate::rice::{RICES, SCHEMES};
 use crate::setting::{Change, Choices, Color, Entry, Setting, Value, Walk, short};
 use crate::studio::{Studio, tidy_keys};
 use dioxus::prelude::*;
@@ -15,6 +17,8 @@ pub fn under(path: &str, part: &impl Setting) -> Vec<Entry> {
     part.walk(&mut walk);
     walk.out
 }
+/// Fonts that are always there. Most of them know Cyrillic too.
+const OURS: [&str; 9] = ["rounded", "system", "serif", "mono", "jetbrains", "oswald", "russo", "pixel", "segments"];
 /// A text that is written into the config as it is.
 fn quoted(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_default()
@@ -30,6 +34,7 @@ pub fn Fields(entries: Vec<Entry>) -> Element {
 }
 #[component]
 pub fn Group(#[props(into)] title: String, #[props(default)] open: bool, #[props(default)] symbol: Option<String>, children: Element) -> Element {
+    let title = say(use_context::<Studio>(), &title);
     // The insides are only made once they are looked at.
     let mut shown = use_signal(|| open);
     rsx! {
@@ -54,7 +59,7 @@ pub fn Field(entry: Entry) -> Element {
     };
     let unset = entry.optional && entry.value.write() == "same";
     let leaf = entry.leaf().to_string();
-    let wide = matches!(leaf.as_str(), "code" | "css");
+    let wide = matches!(leaf.as_str(), "code" | "css" | "art" | "facts");
     let inside = match entry.value.clone() {
         Value::Color(color) => rsx! { ColorField { color, set } },
         Value::Number(number) => rsx! { NumberField { number, range: entry.range, set } },
@@ -66,18 +71,19 @@ pub fn Field(entry: Entry) -> Element {
             let text = text.unwrap_or_default();
             let put = EventHandler::new(move |text: String| set.call(quoted(&text)));
             match leaf.as_str() {
-                "font" | "titleFont" | "bodyFont" | "editorFont" => rsx! { FontField { font: text, put } },
+                "font" | "titleFont" | "bodyFont" => rsx! { FontField { font: text, put } },
                 "file" => rsx! { FileField { file: text, put } },
                 "symbol" => rsx! { SymbolField { symbol: text, put } },
                 "keys" => rsx! { KeyField { keys: text, put } },
                 "code" | "css" => rsx! { TextBox { long: true, value: text, placeholder: if leaf == "css" { "box-shadow: 0 0 40px hotpink;" } else { "<b>hello</b>" }, put } },
+                "art" | "facts" => rsx! { TextBox { long: true, class: if leaf == "art" { "art-text" } else { "" }, value: text, label: entry.label.clone(), put } },
                 _ => rsx! { TextBox { value: text, label: entry.label.clone(), put } },
             }
         }
     };
     rsx! {
         div { class: if wide { "field wide" } else { "field" }, title: path.clone(), role: "group", aria_label: entry.label.clone(),
-            span { class: "label", "{entry.label}" }
+            span { class: "label", {say(studio, &entry.label)} }
             div { class: "control", {inside}
                 if entry.optional && !unset {
                     button { class: "plain reset", title: "Same as the rest", aria_label: "Same as the rest", onclick: move |_| set.call("same".into()), Symbol { name: "rotate-ccw" } }
@@ -130,7 +136,7 @@ fn FontField(font: String, put: EventHandler<String>) -> Element {
     let studio = use_context::<Studio>();
     let own = font.strip_prefix("file:").map(String::from);
     let fonts = FONTS.read();
-    let known = fonts.is_empty() || ["", "rounded", "system", "serif", "mono"].contains(&font.as_str()) || own.is_some() || fonts.contains(&font);
+    let known = fonts.is_empty() || (font.is_empty() || OURS.contains(&font.as_str())) || own.is_some() || fonts.contains(&font);
     rsx! {
         select {
             onchange: move |e| match e.value().as_str() {
@@ -138,11 +144,11 @@ fn FontField(font: String, put: EventHandler<String>) -> Element {
                 name => put.call(name.into()),
             },
             if font.is_empty() { option { value: "", selected: true, "same as the rest" } }
-            for name in ["rounded", "system", "serif", "mono"] {
+            for name in OURS {
                 option { value: name, selected: font == name, "{name}" }
             }
             if let Some(own) = own { option { value: font.clone(), selected: true, "{own}" } }
-            if fonts.is_empty() && !["", "rounded", "system", "serif", "mono"].contains(&font.as_str()) && !font.starts_with("file:") { option { value: font.clone(), selected: true, "{font}" } }
+            if fonts.is_empty() && !font.is_empty() && !OURS.contains(&font.as_str()) && !font.starts_with("file:") { option { value: font.clone(), selected: true, "{font}" } }
             if !known { option { value: font.clone(), selected: true, "{font} (not on this computer)" } }
             option { value: "+", "my own font file…" }
             for name in fonts.iter() {
@@ -249,7 +255,7 @@ pub fn Order(path: String, at: usize, count: usize) -> Element {
 #[component]
 pub fn More(path: String, #[props(into)] label: String) -> Element {
     let studio = use_context::<Studio>();
-    rsx! { button { class: "wide add", onclick: move |_| studio.change(&path, Change::Add), Symbol { name: "plus" } "{label}" } }
+    rsx! { button { class: "wide add", onclick: move |_| studio.change(&path, Change::Add), Symbol { name: "plus" } {say(studio, &label)} } }
 }
 
 /// What a button, key, click or rule does: any number of things, one after the other.
@@ -276,9 +282,13 @@ fn OneStep(path: String, step: Step, at: usize, count: usize) -> Element {
     };
     let (action, page, name, target) = (set("action"), set("page"), set("name"), set("target"));
     let amount = under(&path, &step).into_iter().find(|e| e.leaf() == "amount");
+    let next = std::iter::once((String::new(), "the next one".to_string()));
     // Everything that can be named, instead of having to know the names.
     let names: Vec<(String, String)> = match step.action {
-        Action::theme => std::iter::once((String::new(), "the next one".into())).chain(Preset::all().iter().map(|p| (p.name.into(), p.name.into()))).collect(),
+        Action::rice => next.chain(RICES.iter().map(|r| (r.name.into(), r.name.into()))).collect(),
+        Action::scheme => next.chain(SCHEMES.iter().map(|s| (s.name.into(), s.name.into()))).collect(),
+        Action::moves => anim::SETS.iter().map(|s| (s.0.into(), s.0.into())).collect(),
+        Action::theme => next.chain(Preset::all().iter().map(|p| (p.name.into(), p.name.into()))).collect(),
         Action::desktop => DESKTOPS.iter().map(|d| (d.id.into(), d.like.into())).collect(),
         Action::setup => studio.setups.read().iter().map(|n| (n.clone(), n.clone())).collect(),
         _ => vec![],
@@ -342,6 +352,67 @@ fn BindTouch(path: String, touch: Touch, corners: bool) -> Element {
     // A widget has no window corners.
     let choices = if corners { Touch::NAMES } else { &Touch::NAMES[..Touch::topLeft as usize] };
     rsx! { Choose { now: Some(touch.id()), choices, optional: false, set: move |v: String| studio.set(&path, &v) } }
+}
+
+/// A button's own look and its own animations.
+#[component]
+pub fn ButtonFields(path: String, look: ButtonLook) -> Element {
+    rsx! {
+        Fields { entries: under(&path, &ButtonLook { animate: vec![], ..look.clone() }) }
+        Group { title: "its animations", symbol: "clapperboard", Plays { path: "{path}.animate", plays: look.animate } }
+    }
+}
+/// Which animation something does, and when.
+#[component]
+pub fn Plays(path: String, plays: Vec<Play>, #[props(default)] lines: bool) -> Element {
+    let count = plays.len();
+    rsx! {
+        for (at , play) in plays.into_iter().enumerate() {
+            OnePlay { key: "{at}-{count}", path: "{path}.{at + 1}", play, at, count, lines }
+        }
+        More { path, label: if count == 0 { "add an animation" } else { "another one" } }
+    }
+}
+#[component]
+fn OnePlay(path: String, play: Play, at: usize, count: usize, lines: bool) -> Element {
+    let studio = use_context::<Studio>();
+    let mut open = use_signal(|| false);
+    let layout = studio.layout.read();
+    let set = |key: &str| {
+        let path = format!("{path}.{key}");
+        EventHandler::new(move |value: String| studio.set(&path, &value))
+    };
+    let (when, which) = (set("when"), set("play"));
+    let demo = anim::shorthand(&layout.animations, &Play { when: Cue::always, delay: 0.0, times: Some(0.0), stay: false, ..play.clone() }, layout.motion.speed, 0.0);
+    let known = anim::find(&layout.animations, &play.play).is_some();
+    let more = under(&path, &play).into_iter().filter(|e| !["when", "play"].contains(&e.leaf())).collect::<Vec<_>>();
+    rsx! {
+        div { class: "item",
+            div { class: "step-line",
+                span { class: "demo", title: "Point here to see it", i { style: "--try: {demo};" } }
+                select { onchange: move |e| which.call(quoted(&e.value())),
+                    if !known { option { value: play.play.clone(), selected: true, "{play.play}?" } }
+                    if !layout.animations.is_empty() {
+                        optgroup { label: "yours",
+                            for a in layout.animations.iter() { option { value: a.name.clone(), selected: a.name == play.play, "{a.name}" } }
+                        }
+                    }
+                    for (sort , title) in anim::SORTS {
+                        optgroup { key: "{sort}", label: title,
+                            for r in anim::ALL.iter().filter(|r| r.sort == sort) {
+                                option { value: r.made.name.clone(), selected: r.made.name == play.play && !layout.animations.iter().any(|a| a.name == play.play), "{r.made.name}" }
+                            }
+                        }
+                    }
+                }
+                Order { path: path.clone(), at, count }
+            }
+            // The words of a song only have one moment: when they are sung.
+            if !lines { Choose { now: Some(play.when.id()), choices: Cue::NAMES, optional: false, set: when } }
+            button { class: "link small-link", onclick: move |_| open.toggle(), if open() { "less" } else { "speed, delay and more" } }
+            if open() { Fields { entries: more } }
+        }
+    }
 }
 
 /// Closes when anything else is clicked.

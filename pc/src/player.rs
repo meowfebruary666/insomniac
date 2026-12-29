@@ -71,6 +71,7 @@ struct Inner {
     number: u64,
     started: Option<Instant>,
     lyrics_for: u64,
+    sheets: Option<Vec<search::Sheet>>,
     sleep: Option<u64>,
     waiting: Vec<Value>,
     ready: bool,
@@ -309,7 +310,10 @@ impl Music {
         self.time.set(0.0);
         self.duration.set(track.duration);
         self.state.set(State::Loading);
-        self.lyrics.set(None);
+        // The same song once more keeps the lyrics it has.
+        if self.inner.peek().lyrics_for != self.queue.peek().current().map_or(0, |e| e.id) {
+            self.lyrics.set(None);
+        }
         let remember = self.habits.peek().remember.max(1.0) as usize;
         self.recent.with_mut(|all| {
             all.retain(|t| t.id != track.id);
@@ -382,11 +386,16 @@ impl Music {
         } else if message["state"] == "paused" {
             self.state.set(State::Paused);
         } else if let Some(time) = message["time"].as_f64()
-            && self.state.now() != State::Loading
+            && (self.state.now() != State::Loading || time > 0.0)
         {
+            // A player that moves is playing, also when it forgot to say so.
+            if self.state.now() == State::Loading {
+                self.state.set(State::Playing);
+            }
             self.time.set(time);
             if let Some(length) = message["duration"].as_f64().filter(|d| *d > 0.0 && d != &self.duration.now()) {
                 self.duration.set(length);
+                self.fit_lyrics();
             }
         }
     }
@@ -434,6 +443,7 @@ impl Music {
             };
             self.time.set(0.0);
             self.duration.set(next.duration);
+            self.fit_lyrics();
             self.say(Notice::otherVersion, &[("song", &track.title), ("from", track.source.name()), ("source", if next.source == Source::YouTube { "YouTube" } else { next.source.name() })]);
             self.sound(&next);
             self.stand_in.set(Some(next));
@@ -447,12 +457,50 @@ impl Music {
             return;
         }
         self.inner.write().lyrics_for = entry;
+        self.inner.write().sheets = None;
         spawn_forever(async move {
-            let found = Lyrics::fetch(&track).await;
+            let found = search::sheets(&track).await;
             if self.is_on(entry) {
-                self.lyrics.set(Some(found));
+                match found {
+                    Some(found) => {
+                        self.inner.write().sheets = Some(found);
+                        self.fit_lyrics();
+                    }
+                    None => self.lyrics.set(Some(Lyrics::missing(Notice::lyricsDown))),
+                }
             }
         });
+    }
+    /// Another upload can be longer or shorter, and then other lyrics fit better.
+    /// Only in test builds: acts as if a song played, on machines where none can. `guess` leaves the times out.
+    #[cfg(debug_assertions)]
+    pub fn rehearse(mut self, guess: bool) {
+        let words = "The kettle hums, the hallway light is low\nNine floors of windows and nowhere to go\nSnow on the wires and salt on the stairs\nSomebody's radio, nobody cares\n\nOh, leave one window on for me\nI'm coming home on the last trolley\nCount every light until it's three\nAnd leave one window on for me\n\nThe lift is broken, it was broken before\nTwo cats are guarding the basement door\nA coat on the hook and tea gone cold\nWe were the future, or so we were told";
+        let track = |n: usize| Track { id: format!("rehearsal-{n}"), title: ["One Window On", "Last Trolley", "Salt on the Stairs", "Nobody's Radio", "Tea Gone Cold", "Two Cats"][n].into(), artist: "The Rehearsal".into(), duration: 60.0, source: Source::SoundCloud, reference: String::new(), art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: Default::default() };
+        let mut time = 1.0;
+        let lines = words.lines().enumerate().map(|(n, line)| { let at = time; time += 2.0 + (n % 3) as f64; (at, line.to_string()) }).collect();
+        self.queue.write().play((0..6).map(track).collect(), 0);
+        self.recent.set((0..6).map(track).collect());
+        self.inner.write().lyrics_for = self.queue.peek().current().map_or(0, |e| e.id);
+        self.duration.set(60.0);
+        self.time.set(0.0);
+        self.lyrics.set(Some(Lyrics { synced: lines, guessed: guess, ..Lyrics::default() }));
+        self.state.set(State::Playing);
+        spawn_forever(async move {
+            while self.time.now() < 59.0 {
+                sleep(Duration::from_millis(250)).await;
+                if self.state.now() == State::Playing { self.time += 0.25; }
+            }
+        });
+    }
+    fn fit_lyrics(mut self) {
+        let fitting = match (self.track(), self.inner.peek().sheets.as_ref()) {
+            (Some(track), Some(sheets)) => Lyrics::choose(sheets, &track, self.duration.now()),
+            _ => return,
+        };
+        if self.lyrics.peek().as_ref() != Some(&fitting) {
+            self.lyrics.set(Some(fitting));
+        }
     }
 
     fn log(mut self, line: String) {
@@ -470,6 +518,8 @@ impl Music {
             "title": track.as_ref().map(|t| &t.title), "artist": track.as_ref().map(|t| &t.artist), "url": track.as_ref().map(|t| &t.url),
             "source": self.stand_in.peek().as_ref().or(track.as_ref()).map(|t| t.source.id()),
             "time": self.time.now(), "duration": self.duration.now(), "volume": self.volume.now(),
+            "line": self.lyrics.peek().as_ref().and_then(|l| l.line(self.time.now()).map(|at| l.synced[at].1.clone())),
+            "lyrics": self.lyrics.peek().as_ref().map(|l| if l.synced.is_empty() { "none" } else if l.guessed { "guessed" } else { "timed" }),
             "found": self.found.peek().len(), "message": self.message.peek().clone(), "log": self.inner.peek().log.clone(),
         })
     }

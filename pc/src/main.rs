@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod anim;
 mod cli;
 mod desk;
 mod home;
@@ -6,8 +7,11 @@ mod model;
 mod notice;
 mod player;
 mod queue;
+mod rice;
+mod scene;
 mod search;
 mod setting;
+mod sound;
 mod studio;
 #[cfg(test)]
 mod tests;
@@ -18,6 +22,7 @@ use dioxus::desktop::{Config, WindowBuilder, window};
 use std::cell::Cell;
 
 fn main() {
+    std::sync::LazyLock::force(&ui::widgets::OPENED);
     to_console();
     let words: Vec<String> = std::env::args().skip(1).collect();
     // One window at a time, or two would fight over the same files. The lock goes with the program.

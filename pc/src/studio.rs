@@ -1,4 +1,7 @@
 //! The setup the user is building and everything that can be done to it.
+use crate::anim::{self, SETS};
+use crate::rice::{self, RICES, SCHEMES};
+use crate::search::{cover_color, picture_color};
 use crate::desk::{self, Camera, DESKTOPS, Rect, Size};
 use crate::home;
 use crate::model::*;
@@ -17,10 +20,12 @@ use tokio::time::sleep;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tab {
+    Rice,
     Add,
     Desktop,
     Theme,
     Background,
+    Moves,
     Window,
     Mouse,
     Keys,
@@ -167,7 +172,15 @@ impl Studio {
     }
     pub fn change(self, path: &str, change: Change) {
         let tag = if matches!(change, Change::Set(_)) { path } else { "" };
-        self.edit(tag, |layout| _ = setting::change(layout, path, &change));
+        self.edit(tag, |layout| {
+            let old = layout.palette.colors();
+            _ = setting::change(layout, path, &change);
+            // One colour of the palette is one colour everywhere.
+            if path.starts_with("palette.") {
+                let new = layout.palette.colors();
+                rice::recolour(layout, &old, &new);
+            }
+        });
     }
     pub fn can_undo(self) -> bool {
         _ = self.layout.read();
@@ -267,8 +280,16 @@ impl Studio {
         let (panels, pinned): (Vec<&Widget>, Vec<&Widget>) = all.partition(|w| w.edge != Edge::none);
         let shown: Vec<&Widget> = panels.into_iter().filter(|w| (self.arranging)() || !self.hidden(w)).collect();
         let rects = desk::panel_rects(&shown, canvas);
+        let room = self.room_beside(shown.iter().map(|w| w.edge).zip(rects.iter().copied()).collect());
         let panels = shown.into_iter().zip(rects).map(|(w, rect)| Placed { widget: w.clone(), rect, place: Place::Edge });
-        panels.chain(pinned.into_iter().map(|w| Placed { widget: w.clone(), rect: w.rect(canvas, false), place: Place::Free })).collect()
+        panels.chain(pinned.into_iter().map(|w| Placed { widget: w.clone(), rect: w.rect_in(room, false), place: Place::Free })).collect()
+    }
+    fn room_beside(self, panels: Vec<(Edge, Rect)>) -> Rect {
+        let canvas = (self.canvas)();
+        if self.endless() || !self.layout.read().desk.room { Rect::new(0.0, 0.0, canvas.w, canvas.h) } else { desk::room(canvas, &panels) }
+    }
+    pub fn room(self) -> Rect {
+        self.room_beside(self.fixed().into_iter().filter(|p| p.place == Place::Edge).map(|p| (p.widget.edge, p.rect)).collect())
     }
     pub fn placed(self, at: usize) -> Vec<Placed> {
         let (layout, canvas) = (self.layout.read(), (self.canvas)());
@@ -278,6 +299,7 @@ impl Studio {
         let mut own: Vec<&Widget> = page.widgets.iter().filter(|w| !w.everywhere() && (arranging || !self.hidden(w))).collect();
         let endless = self.endless() && !page.drawer;
         let tiles = page.tile.kind != TileKind::free;
+        let room = self.room_beside(panels.clone());
         let mut out = vec![];
         if tiles {
             let tiled: Vec<&Widget> = own.iter().copied().filter(|w| !w.floats).collect();
@@ -285,7 +307,7 @@ impl Studio {
             let rects = desk::tile(&tiled, &page.tile, desk::area(&page.tile, canvas, &panels));
             out.extend(tiled.into_iter().zip(rects).map(|(w, rect)| Placed { widget: w.clone(), rect, place: Place::Tiled }));
         }
-        out.extend(own.into_iter().map(|w| Placed { widget: w.clone(), rect: w.rect(canvas, endless), place: Place::Free }));
+        out.extend(own.into_iter().map(|w| Placed { widget: w.clone(), rect: w.rect_in(room, endless), place: Place::Free }));
         out
     }
     /// The big widgets that take turns, or that a strip moves between.
@@ -428,6 +450,27 @@ impl Studio {
             self.picked.set(None);
         }
     }
+    /// The plus opens the editor, unless the user gave it something else to do.
+    pub fn plus(self) {
+        let steps = self.layout.peek().chrome.plusSteps.clone();
+        if steps.is_empty() { self.customise(true) } else { self.run(&steps) }
+    }
+    /// Another name for one of the user's own animations, everywhere it is used.
+    pub fn rename_animation(self, at: usize, name: &str) {
+        let Some(old) = self.layout.peek().animations.get(at).map(|a| a.name.clone()) else { return };
+        let name = name.trim();
+        if name.is_empty() || name == old {
+            return;
+        }
+        let used: Vec<String> = setting::entries(&*self.layout.peek()).into_iter().filter(|e| e.leaf() == "play" && e.value == setting::Value::Text(Some(old.clone()))).map(|e| e.path()).collect();
+        let quoted = json!(name).to_string();
+        self.edit("animation name", |layout| {
+            layout.animations[at].name = name.into();
+            for path in used {
+                _ = setting::change(layout, &path, &Change::Set(&quoted));
+            }
+        });
+    }
     pub fn pick(mut self, id: u64) {
         self.picked.set(Some(id));
         self.menu.set(None);
@@ -443,7 +486,7 @@ impl Studio {
         let (x, y) = at.unwrap_or((canvas.w / 2.0, canvas.h / 2.0));
         // New ones do not land exactly on top of each other.
         let shift = if at.is_none() { (self.layout.peek().pages[page].widgets.len() % 8) as f64 * 18.0 } else { 0.0 };
-        widget.set(Rect::new((x - w / 2.0 + shift).clamp(0.0, canvas.w - w), (y - h / 2.0 + shift).clamp(0.0, canvas.h - h), w, h), canvas);
+        widget.set_in(Rect::new((x - w / 2.0 + shift).clamp(0.0, canvas.w - w), (y - h / 2.0 + shift).clamp(0.0, canvas.h - h), w, h), self.room());
         if kind == WidgetKind::panel {
             (widget.edge, widget.height) = (Edge::bottom, Some(56.0));
             let press = |action| Module { steps: vec![Step::new(action)], ..Module::default() };
@@ -503,11 +546,11 @@ impl Studio {
     }
     /// Lets go of the tiling with everything staying where it is.
     pub fn untile(self, at: usize) {
-        let (placed, canvas) = (self.placed(at), self.canvas.now());
+        let (placed, room) = (self.placed(at), self.room());
         self.edit("", |layout| {
             for p in placed.iter().filter(|p| p.place == Place::Tiled) {
                 if let Some(widget) = layout.widget_mut(p.widget.id.0) {
-                    widget.set(p.rect, canvas);
+                    widget.set_in(p.rect, room);
                 }
             }
             layout.pages[at].tile.kind = TileKind::free;
@@ -534,6 +577,46 @@ impl Studio {
             Some(at) => self.edit("theme", |layout| desk::wear(layout, &presets[at])),
             None => self.music.say(Notice::noTheme, &[("name", name)]),
         }
+    }
+    /// An empty name means the next one.
+    pub fn use_rice(mut self, name: &str) {
+        let now = RICES.iter().position(|r| r.name == self.layout.peek().theme.name);
+        let next = now.map_or(0, |at| (at + 1) % RICES.len());
+        let Some(rice) = (if name.is_empty() { RICES.get(next) } else { RICES.iter().find(|r| r.name == name) }) else {
+            return self.music.say(Notice::noRice, &[("name", name)]);
+        };
+        let (canvas, cover) = (self.canvas.now(), self.cover.now());
+        self.edit("", |layout| rice::wear(layout, rice, canvas, cover));
+        self.drawer.set(None);
+        self.camera.set(self.home_camera(self.page.now()));
+    }
+    pub fn use_scheme(self, name: &str) {
+        let now = SCHEMES.iter().position(|s| s.name == self.layout.peek().palette.name);
+        let next = now.map_or(0, |at| (at + 1) % SCHEMES.len());
+        match if name.is_empty() { SCHEMES.get(next) } else { rice::scheme(name) } {
+            Some(scheme) => self.edit("scheme", |layout| rice::paint(layout, scheme.name, &scheme.colors)),
+            None => self.music.say(Notice::noScheme, &[("name", name)]),
+        }
+    }
+    /// Colours made from the song's cover, or from the picture in the background.
+    pub fn paint_from(self, cover: bool, light: bool) {
+        let file = self.layout.peek().back.file.clone().filter(|f| !home::is_video(f));
+        let thumb = self.music.track().map(|t| t.thumb).filter(|t| !t.is_empty());
+        spawn_forever(async move {
+            let color = if cover {
+                match thumb { Some(address) => cover_color(address).await, None => None }
+            } else {
+                file.and_then(|f| std::fs::read(home::HOME.join("files").join(f)).ok()).and_then(|bytes| picture_color(&bytes))
+            };
+            match color {
+                Some(color) => self.edit("scheme", |layout| rice::paint(layout, if cover { "from the cover" } else { "from the picture" }, &rice::from_color(color, light))),
+                None => self.music.say(Notice::noPicture, &[]),
+            }
+        });
+    }
+    pub fn use_moves(self, name: &str) {
+        let known = SETS.iter().any(|s| s.0 == name);
+        if known { self.edit("", |layout| _ = anim::wear(layout, name)) } else { self.music.say(Notice::noMoves, &[("name", name)]) }
     }
     pub fn keep_setup(mut self, name: &str) {
         if home::save(&home::setup(name), &self.layout.peek()).is_err() {
@@ -602,7 +685,7 @@ impl Studio {
     /// `loose` pulls a widget out of the tiling and leaves it where it was dropped.
     fn dropped(mut self, x: f64, y: f64, loose: bool) {
         let Some(drag) = self.drag.write().take() else { return };
-        let canvas = self.canvas.now();
+        let (canvas, room) = (self.canvas.now(), self.room());
         let at = self.layout.peek().place(drag.id).map_or(0, |p| p.0);
         let all = if self.layout.peek().widget(drag.id).is_some_and(|w| w.everywhere()) { self.fixed() } else { self.placed(at) };
         let Some(own) = all.iter().find(|p| p.widget.id.0 == drag.id) else { return };
@@ -613,7 +696,7 @@ impl Studio {
             Place::Tiled if loose => self.edit("", |layout| {
                 if let Some(widget) = layout.widget_mut(drag.id) {
                     widget.floats = true;
-                    widget.set(drag.now, canvas);
+                    widget.set_in(drag.now, room);
                 }
             }),
             Place::Tiled if drag.grip == Grip::Move => {
@@ -640,7 +723,7 @@ impl Studio {
                 let thick = if matches!(side, Edge::left | Edge::right) { size.w } else { size.h };
                 self.edit("", |layout| layout.widget_mut(drag.id).into_iter().for_each(|w| w.height = Some(thick)));
             }
-            Place::Free => self.edit("", |layout| layout.widget_mut(drag.id).into_iter().for_each(|w| w.set(drag.now, canvas))),
+            Place::Free => self.edit("", |layout| layout.widget_mut(drag.id).into_iter().for_each(|w| w.set_in(drag.now, room))),
         }
     }
     fn stretch_tile(self, at: usize, drag: &Drag, own: &Placed) {
@@ -666,7 +749,7 @@ impl Studio {
     }
     /// The arrow keys, for exact places.
     pub fn nudge(self, x: f64, y: f64) {
-        let (Some(id), canvas) = (self.picked.now(), self.canvas.now()) else { return };
+        let (Some(id), canvas) = (self.picked.now(), self.room()) else { return };
         self.edit("nudge", |layout| layout.widget_mut(id).into_iter().for_each(|w| (w.x, w.y) = (w.x + x / canvas.w, w.y + y / canvas.h)));
     }
 
@@ -754,6 +837,10 @@ impl Studio {
                 });
                 music.tell(self.layout.peek().pages[at].tile.kind.name().into());
             }
+            Action::rice => self.use_rice(&step.name),
+            Action::scheme => self.use_scheme(&step.name),
+            Action::paint => self.paint_from(true, false),
+            Action::moves => self.use_moves(&step.name),
             Action::theme => self.wear(&step.name),
             Action::desktop => {
                 let next = DESKTOPS[(DESKTOPS.iter().position(|d| d.like == step.name || d.id == step.name)).unwrap_or(0)].id;
@@ -842,6 +929,8 @@ impl Studio {
                 window().window.set_minimized(false);
                 window().window.set_focus();
             }
+            #[cfg(debug_assertions)]
+            "rehearse" => self.music.rehearse(rest == "guess"),
             "status" => return self.music.status().to_string(),
             "play" | "search" if !rest.is_empty() => {
                 self.music.search(rest).await;

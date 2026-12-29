@@ -117,7 +117,17 @@ pub fn answer(request: &dioxus::desktop::wry::http::Request<Vec<u8>>) -> dioxus:
         "players.html" => return fixed("text/html; charset=utf-8", include_bytes!("../assets/players.html")),
         "nunito.woff2" => return fixed("font/woff2", include_bytes!("../assets/nunito.woff2")),
         "nunito-ext.woff2" => return fixed("font/woff2", include_bytes!("../assets/nunito-ext.woff2")),
-        _ => {}
+        path => {
+            const FONTS: [(&str, &[u8]); 10] = [
+                ("jetbrains", include_bytes!("../assets/fonts/jetbrains.woff2")), ("jetbrains-ext", include_bytes!("../assets/fonts/jetbrains-ext.woff2")), ("jetbrains-cyr", include_bytes!("../assets/fonts/jetbrains-cyr.woff2")),
+                ("russo", include_bytes!("../assets/fonts/russo.woff2")), ("russo-cyr", include_bytes!("../assets/fonts/russo-cyr.woff2")), ("oswald", include_bytes!("../assets/fonts/oswald.woff2")), ("oswald-cyr", include_bytes!("../assets/fonts/oswald-cyr.woff2")),
+                ("pixel", include_bytes!("../assets/fonts/pixel.woff2")), ("pixel-cyr", include_bytes!("../assets/fonts/pixel-cyr.woff2")), ("segments", include_bytes!("../assets/fonts/segments.woff2")),
+            ];
+            let asked = path.strip_prefix("fonts/").and_then(|p| p.strip_suffix(".woff2"));
+            if let Some(font) = FONTS.iter().find(|f| Some(f.0) == asked) {
+                return fixed("font/woff2", font.1);
+            }
+        }
     }
     let Some(name) = path.strip_prefix("file/").filter(|n| !n.contains(['/', '\\', ':']) && *n != "..") else { return gone() };
     let Ok(mut file) = fs::File::open(HOME.join("files").join(name)) else { return gone() };

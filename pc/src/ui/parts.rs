@@ -1,5 +1,6 @@
 //! Small pieces the widgets and the editor are made of.
 use super::{css, encode, font};
+use crate::anim;
 use crate::home;
 use crate::model::*;
 use crate::setting::Color;
@@ -45,6 +46,45 @@ pub fn made_of(finish: Finish) -> &'static str {
     ["glass", "glass clear", "solid", "bare"][finish as usize]
 }
 
+/// How a part of the app itself looks: what to add to its class and its style.
+pub fn surface(look: &Surface) -> (&'static str, String) {
+    let mut out = String::new();
+    let mut class = "";
+    if let Some(fill) = look.fill { out += &format!("--glass: {0}; background: {0};", css(fill)) }
+    match look.finish {
+        Some(Finish::none) => out += "background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;",
+        Some(Finish::solid) => out += &format!("background: {}; -webkit-backdrop-filter: none; backdrop-filter: none;", css(look.fill.unwrap_or(Color::hex(0x1b1a1e, 1.0)).with(1.0))),
+        Some(kind) => {
+            class = "glass";
+            let blur = if kind == Finish::clear { 5 } else { 22 };
+            out += &format!("background: var(--glass); -webkit-backdrop-filter: blur({blur}px) saturate(1.5); backdrop-filter: blur({blur}px) saturate(1.5);");
+        }
+        None => {}
+    }
+    if let Some(blur) = look.blur { out += &format!("-webkit-backdrop-filter: blur({blur}px) saturate(1.4); backdrop-filter: blur({blur}px) saturate(1.4);") }
+    if let Some(color) = look.text { out += &format!("--text: {0}; --icon: {0}; --ed-text: {0}; color: {0};", css(color)) }
+    if let Some(color) = look.accent { out += &format!("--accent: {0}; --on-accent: {1}; --ed-accent: {0}; --ed-on: {1};", css(color), css(color.ink())) }
+    if let Some(name) = &look.font { out += &format!("--font: {0}; --title-font: {0}; font-family: {0};", font(name)) }
+    if let Some(size) = look.size { out += &format!("font-size: {size}px;") }
+    if let Some(corners) = look.corners { out += &format!("--radius: {corners}px; border-radius: {corners}px;") }
+    if let Some(padding) = look.padding { out += &format!("--inside: {padding}px;") }
+    if let Some(gap) = look.gap { out += &format!("--gap: {gap}px;") }
+    if look.border.is_some() || look.shadow.is_some() {
+        let shadow = look.shadow.map(|c| format!("0 {}px {}px {}", look.shadowSize / 3.0, look.shadowSize * 1.5, css(c)));
+        let border = look.border.map(|c| format!("inset 0 0 0 {}px {}", look.borderWidth, css(c)));
+        out += &format!("box-shadow: {};", shadow.into_iter().chain(border).collect::<Vec<_>>().join(", "));
+    }
+    if look.solid != 1.0 { out += &format!("opacity: {};", look.solid) }
+    if look.turn != 0.0 { out += &format!("rotate: {}deg;", look.turn) }
+    out += &look.css;
+    (class, out)
+}
+
+/// The user's own word for something the app says in its menus and its editor.
+pub fn say(studio: Studio, text: &str) -> String {
+    studio.layout.read().chrome.renames.iter().find(|r| r.name == text).map_or(text, |r| r.to.as_str()).to_string()
+}
+
 /// A round, rounded or square button. Every one can have its own symbol, colours, border and size.
 #[component]
 pub fn Press(look: ButtonLook, #[props(into)] symbol: String, #[props(into)] label: String, size: f64, #[props(default)] on: bool, #[props(default)] main: bool, onclick: EventHandler<()>) -> Element {
@@ -67,9 +107,20 @@ pub fn Press(look: ButtonLook, #[props(into)] symbol: String, #[props(into)] lab
     if let Some(border) = look.border {
         style += &format!("border: {}px solid {};", look.borderWidth, css(border));
     }
-    let class = format!("press {}{}{}", made_of(finish), if on { " on" } else { "" }, if main { " main" } else { "" });
+    if let Some(glow) = look.glow {
+        style += &format!("box-shadow: 0 0 calc(var(--size) * .5) {};", css(glow));
+    }
+    {
+        let layout = studio.layout.read();
+        style += &anim::style(&layout, &look.animate, &layout.motion.buttons, 0);
+    }
+    style += &look.css;
+    let class = format!("press moves {}{}{}{}", made_of(finish), if on { " on" } else { "" }, if main { " main" } else { "" }, if look.words.is_empty() { "" } else { " worded" });
     rsx! {
-        button { class, style, aria_label: label.clone(), title: label, onclick: move |_| onclick.call(()), Symbol { name: look.symbol.clone().filter(|s| !s.is_empty()).unwrap_or(symbol) } }
+        button { class, style, aria_label: label.clone(), title: label, onclick: move |_| onclick.call(()),
+            Symbol { name: look.symbol.clone().filter(|s| !s.is_empty()).unwrap_or(symbol) }
+            if !look.words.is_empty() { span { class: "press-words", "{look.words}" } }
+        }
     }
 }
 
@@ -228,11 +279,39 @@ pub fn Scenery(back: Backdrop) -> Element {
                 }
                 BackKind::cover if art.is_empty() => rsx! { div { class: "whole", style: "background: linear-gradient({back.angle}deg, {a}, {b}, {c});" } },
                 BackKind::cover => rsx! { img { class: "whole", style: soft, src: art, alt: "" } },
+                BackKind::scene => rsx! { Drawn { back: back.clone(), soft } },
                 BackKind::file if file.is_empty() => rsx! {},
                 BackKind::file if home::is_video(&file) => rsx! { video { class: "whole", style: soft, src: home::address(&file), autoplay: true, muted: true, r#loop: true } },
                 BackKind::file => rsx! { img { class: "whole", style: soft, src: home::address(&file), alt: "" } },
             }
             if back.dim > 0.0 { div { class: "whole", style: "background: rgb(0 0 0 / {back.dim});" } }
+        }
+    }
+}
+
+/// Its own component, so it is only drawn again when it really is another place.
+#[component]
+fn Drawn(back: Backdrop, soft: String) -> Element {
+    rsx! { div { class: "drawn whole", style: soft, dangerous_inner_html: crate::scene::draw(&back) } }
+}
+/// Snow and rain fall behind the widgets, the old screen lies over all of it.
+#[component]
+pub fn Weather() -> Element {
+    let look = use_context::<Studio>().layout.read().effects.clone();
+    rsx! {
+        if look.snow > 0.0 { div { class: "snow", style: "opacity: {0.35 + look.snow * 0.65}; --flake: {css(look.weatherColor)}; --many: {1.5 - look.snow};", i {} i {} i {} } }
+        if look.rain > 0.0 { div { class: "rain", style: "opacity: {0.2 + look.rain * 0.6}; --flake: {css(look.weatherColor)}; --many: {1.5 - look.rain};", i {} i {} } }
+    }
+}
+#[component]
+pub fn OldScreen() -> Element {
+    let look = use_context::<Studio>().layout.read().effects.clone();
+    rsx! {
+        div { class: "old-screen",
+            if look.grain > 0.0 { div { class: "grain", style: "opacity: {look.grain * 0.5};" } }
+            if look.scanlines > 0.0 { div { class: "scanlines", style: "opacity: {look.scanlines * 0.6};" } }
+            if look.vignette > 0.0 { div { class: "vignette", style: "opacity: {look.vignette};" } }
+            if look.flicker > 0.0 { div { class: "flicker", style: "--dark: {look.flicker * 0.3};" } }
         }
     }
 }

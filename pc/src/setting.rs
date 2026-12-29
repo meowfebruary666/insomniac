@@ -422,11 +422,11 @@ pub fn entries(all: &impl Setting) -> Vec<Entry> {
     walk.out
 }
 pub fn change(all: &mut impl Setting, path: &str, change: &Change) -> Done {
-    all.change(&path.split('.').collect::<Vec<_>>(), change)
+    all.change(&crate::model::todays_name(path).split('.').collect::<Vec<_>>(), change)
 }
 
 /// These lines are always written, so everything in a list has at least one.
-const MUST: [&str; 6] = ["name", "kind", "touch", "keys", "when", "action"];
+const MUST: [&str; 7] = ["name", "at", "kind", "touch", "keys", "when", "action"];
 
 /// `all` also lists what was never changed. `title` says in words what a section is about.
 pub fn text<T: Setting + Default>(setup: &T, all: bool, title: impl Fn(&str) -> String) -> String {

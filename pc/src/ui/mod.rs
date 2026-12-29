@@ -4,6 +4,7 @@ pub mod panel;
 pub mod parts;
 pub mod widgets;
 
+use crate::anim;
 use crate::home;
 use crate::model::*;
 use crate::model::Action;
@@ -30,7 +31,8 @@ pub fn App() -> Element {
     follow(studio);
 
     let layout = studio.layout.read();
-    let vars = root_vars(&layout, (studio.cover)());
+    let beat = if (music.state)() == State::Playing { "running" } else { "paused" };
+    let vars = format!("{} --beat: {beat};", root_vars(&layout, (studio.cover)()));
     let arranging = (studio.arranging)();
     let keys = layout.keys.iter().map(|k| tidy_keys(&k.keys)).collect::<Vec<_>>().join(" ");
     let binds = names(&layout.binds);
@@ -41,11 +43,14 @@ pub fn App() -> Element {
     let cursor = layout.cursor.clone();
     rsx! {
         style { dangerous_inner_html: STYLE }
+        style { dangerous_inner_html: anim::READY_CSS.as_str() }
+        style { dangerous_inner_html: anim::own_css(&layout.animations) }
         style { dangerous_inner_html: faces(&layout) }
+        style { dangerous_inner_html: layout.effects.css.replace("</", "<\\/") }
         style { dangerous_inner_html: studio.css.read().replace("</", "<\\/") }
         div {
             id: "app",
-            class: if arranging { "arranging" },
+            class: format!("{}{}", if arranging { "arranging" } else { "" }, if layout.theme.others < 1.0 && !arranging { " focuses" } else { "" }),
             style: "{vars} border-radius: {corners}px;",
             "data-keys": keys,
             "data-arranging": arranging,
@@ -68,6 +73,7 @@ pub fn App() -> Element {
             }
             if arranging { panel::Panel {} }
             board::Toast {}
+            OldScreen {}
             if (studio.menu)().is_some() { panel::ContextMenu {} }
             div { id: "pop", hidden: true, Pop {} }
             if cursor.pet {
@@ -89,7 +95,7 @@ fn Behind() -> Element {
     let round = layout.window.solid < 1.0 && layout.window.frame != Frame::system && !(studio.fullscreen)();
     let clip = if round { format!("clip-path: inset(0 round {}px);", layout.window.corners) } else { String::new() };
     rsx! {
-        div { class: "behind", style: "opacity: {layout.window.solid}; {clip}", Scenery { back } }
+        div { class: "behind", style: "opacity: {layout.window.solid}; {clip}", Scenery { back } Weather {} }
     }
 }
 
@@ -108,6 +114,7 @@ fn Titlebar() -> Element {
     if let Some(name) = &look.titleFont {
         style += &format!("font-family: {};", font(name));
     }
+    style += &look.css;
     let align = match look.titleAlign { Align::leading => "left", Align::center => "center", Align::trailing => "right" };
     rsx! {
         div {
@@ -119,7 +126,7 @@ fn Titlebar() -> Element {
             if look.buttons != Side::hidden { WindowButtons {} }
             if layout.chrome.plus && layout.chrome.plusInBar && !(studio.arranging)() && !layout.is_empty() {
                 div { class: "bar-plus", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
-                    Press { look: layout.chrome.plusLook.clone(), symbol: "plus", label: "Customise", size: (look.height - 10.0).min(38.0), onclick: move |_| studio.customise(true) }
+                    Press { look: layout.chrome.plusLook.clone(), symbol: "plus", label: "Customise", size: (look.height - 10.0).min(38.0), onclick: move |_| studio.plus() }
                 }
             }
         }
@@ -131,7 +138,7 @@ pub fn WindowButtons() -> Element {
     let look = studio.layout.read().window.clone();
     let press = move |action| move |_| studio.act(&Step::new(action));
     rsx! {
-        div { class: "window-buttons {look.style.id()}", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
+        div { class: "window-buttons {look.style.id()}", style: "zoom: {look.buttonSize}; gap: {look.buttonGap}px;", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
             button { style: "--own: {css(look.minimiseColor)};", aria_label: "Minimise", onclick: press(Action::minimise), Symbol { name: "minus" } }
             button { style: "--own: {css(look.maximiseColor)};", aria_label: "Maximise", onclick: |_| window().toggle_maximized(), Symbol { name: "square" } }
             button { style: "--own: {css(look.closeColor)};", aria_label: "Close", onclick: press(Action::close), Symbol { name: "x" } }
@@ -183,6 +190,14 @@ fn listen(studio: Studio) {
             *FONTS.write() = names;
         }
     });
+    spawn(async move {
+        loop {
+            sleep(Duration::from_millis(if studio.music.state.now() == State::Playing { 33 } else { 250 })).await;
+            if let Some(bars) = crate::sound::bars() {
+                studio.page_order(serde_json::json!({ "bars": bars.iter().map(|b| (b * 100.0).round() as u8).collect::<Vec<_>>() }));
+            }
+        }
+    });
     // The clock for rules, the files, and orders from the command line.
     spawn(async move {
         let mut minute = widgets::time_now().1;
@@ -195,6 +210,7 @@ fn listen(studio: Studio) {
                 let answer = studio.ordered(words).await;
                 _ = std::fs::write(reply, answer);
             }
+            hear_sound(studio);
             if ticks % 10 == 0 {
                 crate::remember_window();
             }
@@ -208,6 +224,13 @@ fn listen(studio: Studio) {
         }
     });
     studio.happened(Moment::opens);
+}
+
+/// The app listens to the speakers only while something on it shows the sound.
+fn hear_sound(studio: Studio) {
+    let layout = studio.layout.peek();
+    let shows = |w: &Widget| w.options.soundListen && (w.kind == WidgetKind::bars || w.kind == WidgetKind::panel && w.options.modules.iter().any(|m| m.kind == ModuleKind::bars));
+    crate::sound::want(studio.music.state.now() == State::Playing && layout.pages.iter().flat_map(|p| &p.widgets).any(shows));
 }
 
 fn hear(mut studio: Studio, message: &Value) {
@@ -247,6 +270,8 @@ fn hear(mut studio: Studio, message: &Value) {
         studio.moved(x, y, message["shift"] == true);
     } else if let Some((x, y)) = pair(&message["drop"]) {
         studio.let_go(x, y, message["alt"] == true);
+    } else if let Some((x, y)) = pair(&message["editor"]) {
+        studio.edit("", |layout| (layout.chrome.editorFloats, layout.chrome.editorX, layout.chrome.editorY) = (true, x, y));
     } else if message["rested"] == true {
         studio.settle();
     } else if let Some(touch) = message["touch"].as_str().and_then(Touch::from_id) {
@@ -327,10 +352,19 @@ fn follow(studio: Studio) {
             }
         }
     });
+    let line = use_memo(move || {
+        // Only looked at when something moves with it, or the lyrics would be fetched for nothing.
+        let wanted = |all: &[Play]| all.iter().any(|p| p.when == Cue::line);
+        let layout = studio.layout.read();
+        let some = layout.pages.iter().flat_map(|p| &p.widgets).any(|w| wanted(&w.look.animate) || w.options.buttons.values().any(|b| wanted(&b.animate))) || [&layout.motion.widgets, &layout.motion.buttons, &layout.motion.page, &layout.motion.dots].into_iter().any(|all| wanted(all));
+        if some { widgets::sung(studio, 0.0) } else { None }
+    });
+    use_effect(move || if line().is_some() { studio.page_order(serde_json::json!({ "cue": "line" })) });
     let song = use_memo(move || music.queue.read().current().map(|e| (e.id, e.track.clone())));
     use_effect(move || {
         let Some((_, track)) = song() else { return };
         studio.happened(Moment::starts);
+        studio.page_order(serde_json::json!({ "cue": "song" }));
         studio.happened(if track.source == Source::YouTube { Moment::youtube } else { Moment::soundcloud });
         spawn(async move {
             if let Some(color) = cover_color(track.thumb.clone()).await {
@@ -346,6 +380,7 @@ fn follow(studio: Studio) {
         if before.now() != now {
             before.set(now);
             studio.happened(if now { Moment::plays } else { Moment::pauses });
+            studio.page_order(serde_json::json!({ "cue": if now { "plays" } else { "pauses" } }));
         }
     });
 }
@@ -395,6 +430,11 @@ pub fn font(name: &str) -> String {
         "rounded" => "'Nunito', ui-rounded, sans-serif".into(),
         "system" => "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif".into(),
         "serif" => "'Iowan Old Style', Georgia, 'Noto Serif', serif".into(),
+        "jetbrains" => "'JetBrains Mono', 'Cascadia Code', Consolas, monospace".into(),
+        "russo" => "'Russo One', Impact, sans-serif".into(),
+        "oswald" => "'Oswald', Impact, 'Arial Narrow', sans-serif".into(),
+        "pixel" => "'Pixelify Sans', 'MS Sans Serif', monospace".into(),
+        "segments" => "'DSEG14', 'JetBrains Mono', Consolas, monospace".into(),
         "mono" => "'Cascadia Code', 'JetBrains Mono', Consolas, monospace".into(),
         own => format!("'{}', system-ui, sans-serif", own.replace(['\'', '"', '\\', ';', '{', '}', '<'], "")),
     }
@@ -404,6 +444,10 @@ fn faces(layout: &Layout) -> String {
         "@font-face {{ font-family: Nunito; font-weight: 200 1000; src: url({0}/nunito.woff2); }} @font-face {{ font-family: Nunito; font-weight: 200 1000; src: url({0}/nunito-ext.woff2); unicode-range: U+100-2BA, U+1E00-1E9F, U+20A0-20C0; }}",
         home::SITE
     );
+    let cyrillic = "unicode-range: U+301, U+400-45F, U+490-491, U+4B0-4B1, U+2116;";
+    for (name, file, range) in [("JetBrains Mono", "jetbrains", ""), ("JetBrains Mono", "jetbrains-ext", "unicode-range: U+100-2BA, U+1E00-1E9F;"), ("JetBrains Mono", "jetbrains-cyr", cyrillic), ("Russo One", "russo", ""), ("Russo One", "russo-cyr", cyrillic), ("Oswald", "oswald", ""), ("Oswald", "oswald-cyr", cyrillic), ("Pixelify Sans", "pixel", ""), ("Pixelify Sans", "pixel-cyr", cyrillic), ("DSEG14", "segments", "unicode-range: U+21-7E;")] {
+        out += &format!("@font-face {{ font-family: '{name}'; font-weight: 100 900; src: url({}/fonts/{file}.woff2); {range} }}", home::SITE);
+    }
     let mut names: Vec<String> = entries(layout).into_iter().filter_map(|e| if let Setting::Text(Some(text)) = e.value { text.strip_prefix("file:").map(String::from) } else { None }).collect();
     names.sort();
     names.dedup();
@@ -429,6 +473,11 @@ fn root_vars(layout: &Layout, cover: Option<Color>) -> String {
         font(&theme.titleFont), font(&theme.bodyFont), move_ / speed, motion.press, motion.hover,
         css(layout.chrome.scrollbar.unwrap_or(theme.text.with(0.25))),
     );
+    let chrome = &layout.chrome;
+    let round = match chrome.handleShape { ButtonShape::circle => "50%", ButtonShape::rounded => "30%", ButtonShape::square => "0" };
+    out += &format!("--scroll: {}px; --pick: {}; --handle: {}px; --handle-round: {round};", chrome.scrollbarSize, chrome.pickColor.map_or("var(--accent)".into(), css), chrome.handleSize);
+    if let Some(fill) = chrome.handleFill { out += &format!("--handle-fill: {};", css(fill)) }
+    out += &format!("--others: {}; --rim: {}; --rim-width: {}px;", theme.others, theme.border.map_or("transparent".into(), css), theme.borderWidth);
     if let Some(cursor) = cursor_css(&layout.cursor) {
         out += &format!("--cursor: {cursor};");
     }

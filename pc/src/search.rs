@@ -38,6 +38,9 @@ pub struct Track {
     /// SoundCloud only gives other apps 30 seconds of this one.
     #[serde(default)]
     pub preview: bool,
+    /// How long the whole song is, when only a part of it plays.
+    #[serde(default)]
+    pub full: f64,
 }
 
 pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -201,6 +204,7 @@ fn parse_youtube(json: &Value) -> Vec<Track> {
                 thumb,
                 url: format!("https://music.youtube.com/watch?v={id}"),
                 preview: false,
+                full: 0.0,
             })
         })
         .collect()
@@ -266,6 +270,7 @@ fn parse_soundcloud(json: &Value) -> Vec<Track> {
                 thumb: cover,
                 url: url.into(),
                 preview: item["policy"] == "SNIP",
+                full: (item["full_duration"].as_f64().unwrap_or(0.0) / 1000.0).round(),
             })
         })
         .collect();
@@ -275,9 +280,20 @@ fn parse_soundcloud(json: &Value) -> Vec<Track> {
 
 // MARK: Lyrics
 
+/// One answer of the lyrics service.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sheet {
+    title: String,
+    artist: String,
+    duration: f64,
+    synced: Vec<(f64, String)>,
+    plain: String,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lyrics {
     pub synced: Vec<(f64, String)>,
+    /// Nobody wrote down when the lines are sung, so the times are spread over the song.
+    pub guessed: bool,
     pub plain: String,
     pub missing: Option<Notice>,
 }
@@ -286,26 +302,100 @@ impl Lyrics {
     pub fn line(&self, time: f64) -> Option<usize> {
         self.synced.iter().rposition(|l| l.0 <= time + 0.2)
     }
-    /// Only asked for when something shows lyrics, so song names are not sent out for nothing.
-    pub async fn fetch(track: &Track) -> Self {
-        let ask = async { WEB.get("https://lrclib.net/api/search").query(&[("track_name", &track.title), ("artist_name", &track.artist)]).send().await?.error_for_status()?.json().await };
-        ask.await.map_or(Self { missing: Some(Notice::lyricsDown), ..Self::default() }, |json: Value| Self::pick(&json, track))
+    pub fn missing(why: Notice) -> Self {
+        Self { missing: Some(why), ..Self::default() }
     }
-    fn pick(json: &Value, track: &Track) -> Self {
-        let off = |hit: &Value| (hit["duration"].as_f64().unwrap_or(f64::INFINITY) - track.duration).abs();
-        let mut hits: Vec<&Value> = json.as_array().into_iter().flatten().collect();
-        hits.sort_by(|a, b| off(a).total_cmp(&off(b)));
-        let has = |hit: &Value, key: &str| hit[key].as_str().filter(|t| !t.is_empty()).map(String::from);
-        if !track.preview
-            && let Some(lrc) = hits.iter().filter(|h| off(h) < 4.0).find_map(|h| has(h, "syncedLyrics"))
-        {
-            return Self { synced: parse_lrc(&lrc), ..Self::default() };
-        }
-        match hits.iter().find_map(|h| has(h, "plainLyrics")) {
-            Some(plain) => Self { plain, ..Self::default() },
-            None => Self { missing: Some(Notice::noLyrics), ..Self::default() },
+    /// The best of what was found, for a recording of this length.
+    pub fn choose(sheets: &[Sheet], track: &Track, length: f64) -> Self {
+        let length = if track.preview { track.full } else { length };
+        let off = |s: &&Sheet| (s.duration - length).abs();
+        let timed = sheets.iter().filter(|s| !s.synced.is_empty()).min_by(|a, b| off(a).total_cmp(&off(b)));
+        let words = sheets.iter().filter(|s| !s.plain.is_empty()).min_by(|a, b| off(a).total_cmp(&off(b)));
+        // A slowed or sped up copy sings the same lines at another pace.
+        let own = self::words(&track.title);
+        let paced = ["slowed", "sped", "speed", "nightcore", "daycore"].iter().any(|w| own.contains(*w));
+        match (timed, words) {
+            (Some(sheet), _) if paced && sheet.duration > 0.0 && length > 0.0 => {
+                let pace = length / sheet.duration;
+                Self { synced: sheet.synced.iter().map(|(at, line)| (at * pace, line.clone())).collect(), plain: sheet.plain.clone(), ..Self::default() }
+            }
+            (Some(sheet), _) if off(&sheet) < 15.0 || length <= 0.0 => Self { synced: sheet.synced.clone(), plain: sheet.plain.clone(), ..Self::default() },
+            (_, Some(sheet)) => Self { synced: guess(&sheet.plain, [length, sheet.duration, 200.0].into_iter().find(|l| *l > 0.0).unwrap_or_default()), guessed: true, plain: sheet.plain.clone(), missing: None },
+            (Some(sheet), None) => Self { synced: sheet.synced.clone(), ..Self::default() },
+            _ => Self::missing(Notice::noLyrics),
         }
     }
+}
+/// Only asked for when something shows lyrics, so song names are not sent out for nothing. Nothing at all means the service is down.
+pub async fn sheets(track: &Track) -> Option<Vec<Sheet>> {
+    let (mut found, mut answered) = (vec![], false);
+    for (title, artist) in lyric_names(track) {
+        let query = if artist.is_empty() { vec![("q", title)] } else { vec![("track_name", title), ("artist_name", artist)] };
+        let ask = async { WEB.get("https://lrclib.net/api/search").query(&query).send().await?.error_for_status()?.json::<Value>().await };
+        let Ok(json) = ask.await else { continue };
+        answered = true;
+        found.extend(read_sheets(&json, track));
+        // Good enough to stop asking.
+        let length = if track.preview { track.full } else { track.duration };
+        if found.iter().any(|s| !s.synced.is_empty() && (s.duration - length).abs() < 15.0) {
+            break;
+        }
+    }
+    answered.then_some(found)
+}
+/// Uploads are called things like "Artist - Song (Official Audio) [prod. someone]". These are the names worth asking for, best first.
+fn lyric_names(track: &Track) -> Vec<(String, String)> {
+    let artist = track.artist.split([',', '&']).next().unwrap_or("").trim().to_string();
+    let title = tidy_title(&track.title);
+    let mut all = vec![];
+    if let Some((left, right)) = [" - ", " – ", " — ", " | "].iter().find_map(|dash| title.split_once(dash)) {
+        all.push((right.trim().to_string(), left.trim().to_string()));
+        all.push((left.trim().to_string(), right.trim().to_string()));
+    }
+    all.push((title.clone(), artist.clone()));
+    all.push((format!("{artist} {title}"), String::new()));
+    all.push((title, String::new()));
+    all.retain(|(title, _)| !title.trim().is_empty());
+    let mut seen = HashSet::new();
+    all.retain(|names| seen.insert(names.clone()));
+    all
+}
+fn tidy_title(title: &str) -> String {
+    let plain = without_brackets(title);
+    let lower = plain.to_lowercase();
+    // Lowercasing can change how long a letter is, so the cut is only made where it is still a letter's edge.
+    let end = [" feat", " ft.", " ft ", " prod", " slowed", " sped up", " nightcore", " official ", " lyrics"].iter().filter_map(|w| lower.find(w)).min().filter(|at| *at > 0 && plain.is_char_boundary(*at)).unwrap_or(plain.len());
+    let tidy = plain[..end].split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(['-', ' ', '"', '|']).to_string();
+    if tidy.is_empty() { title.trim().into() } else { tidy }
+}
+/// Leaves out songs that only sound alike by name.
+fn read_sheets(json: &Value, track: &Track) -> Vec<Sheet> {
+    let names = words(&format!("{} {}", track.title, track.artist));
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    json.as_array()
+        .into_iter()
+        .flatten()
+        .map(|hit| Sheet { title: text(&hit["trackName"]), artist: text(&hit["artistName"]), duration: hit["duration"].as_f64().unwrap_or(0.0), synced: parse_lrc(&text(&hit["syncedLyrics"])), plain: text(&hit["plainLyrics"]) })
+        .filter(|s| {
+            let (title, artist) = (words(&tidy_title(&s.title)), words(&s.artist));
+            !title.is_empty() && title.is_subset(&names) && !artist.is_disjoint(&names)
+        })
+        .collect()
+}
+/// Longer lines take longer to sing, and an empty line is a breath.
+fn guess(plain: &str, length: f64) -> Vec<(f64, String)> {
+    let lines: Vec<&str> = plain.lines().map(str::trim).filter(|l| !(l.starts_with('[') && l.ends_with(']'))).collect();
+    let weight = |line: &str| if line.is_empty() { 1.2 } else { 1.0 + line.chars().count() as f64 / 22.0 };
+    let all: f64 = lines.iter().map(|l| weight(l)).sum();
+    let (start, end) = ((length * 0.06).min(14.0), length * 0.95);
+    let (mut at, mut out) = (start, vec![]);
+    for line in lines {
+        if !line.is_empty() {
+            out.push((at, line.to_string()));
+        }
+        at += weight(line) / all.max(1.0) * (end - start).max(0.0);
+    }
+    out
 }
 fn parse_lrc(lrc: &str) -> Vec<(f64, String)> {
     let mut lines = vec![];
@@ -326,8 +416,10 @@ fn parse_lrc(lrc: &str) -> Vec<(f64, String)> {
 
 /// The most vivid colour of a cover, bright enough to read on black.
 pub async fn cover_color(address: String) -> Option<crate::setting::Color> {
-    let bytes = WEB.get(address).send().await.ok()?.bytes().await.ok()?;
-    let picture = image::load_from_memory(&bytes).ok()?.thumbnail(24, 24).to_rgb8();
+    picture_color(&WEB.get(address).send().await.ok()?.bytes().await.ok()?)
+}
+pub fn picture_color(bytes: &[u8]) -> Option<crate::setting::Color> {
+    let picture = image::load_from_memory(bytes).ok()?.thumbnail(24, 24).to_rgb8();
     let (mut sum, mut all) = ([0.0; 3], 0.0001);
     for pixel in picture.pixels() {
         let [r, g, b] = pixel.0.map(|v| v as f64 / 255.0);
@@ -348,7 +440,7 @@ pub mod tests {
     use super::*;
 
     pub fn track(id: &str, title: &str, artist: &str, duration: f64) -> Track {
-        Track { id: id.into(), source: Source::SoundCloud, reference: id.into(), title: title.into(), artist: artist.into(), duration, art: String::new(), thumb: String::new(), url: String::new(), preview: false }
+        Track { id: id.into(), source: Source::SoundCloud, reference: id.into(), title: title.into(), artist: artist.into(), duration, art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: 0.0 }
     }
 
     #[test]
@@ -379,5 +471,27 @@ pub mod tests {
         let lyrics = Lyrics { synced: parse_lrc("[ar:Me]\n[00:10.50][00:30.00]again\n[00:20.00] once "), ..Lyrics::default() };
         assert_eq!(lyrics.synced, [(10.5, "again".into()), (20.0, "once".into()), (30.0, "again".into())]);
         assert_eq!((lyrics.line(5.0), lyrics.line(10.4), lyrics.line(25.0)), (None, Some(0), Some(1)));
+    }
+    #[test]
+    fn lyrics_are_found_for_messy_names() {
+        let song = track("1", "Laufey - From The Start (Official Audio) [4K] feat. Nobody", "random uploads", 170.0);
+        assert_eq!(lyric_names(&song)[0], ("From The Start".to_string(), "Laufey".to_string()));
+        assert_eq!(lyric_names(&track("2", "Halo", "Beyoncé, Someone", 1.0))[0], ("Halo".to_string(), "Beyoncé".to_string()));
+        let hit = |title: &str, artist: &str, duration: f64, synced: &str| json!({ "trackName": title, "artistName": artist, "duration": duration, "syncedLyrics": synced, "plainLyrics": "[Verse]\none\n\ntwo is longer\nthree" });
+        let found = read_sheets(&json!([hit("From the Start", "Laufey", 169.0, "[00:10.00]one"), hit("From the Start", "Somebody Else", 170.0, "[00:99.00]no"), hit("Other", "Laufey", 170.0, "")]), &song);
+        assert_eq!(found.len(), 1);
+        let lyrics = Lyrics::choose(&found, &song, 170.0);
+        assert_eq!((lyrics.guessed, lyrics.synced.as_slice()), (false, &[(10.0, "one".to_string())][..]));
+        // Twice as slow, so everything is sung twice as late.
+        assert_eq!(Lyrics::choose(&found, &track("3", "from the start slowed", "laufey", 338.0), 338.0).synced[0].0, 20.0);
+    }
+    #[test]
+    fn lyrics_without_times_still_move() {
+        let song = track("1", "A", "B", 200.0);
+        let plain = Sheet { duration: 200.0, plain: "[Verse]\none\n\ntwo is longer\nthree".into(), ..Sheet::default() };
+        let lyrics = Lyrics::choose(&[plain], &song, 200.0);
+        assert!(lyrics.guessed && lyrics.synced.len() == 3);
+        assert!(lyrics.synced.windows(2).all(|l| l[0].0 < l[1].0) && lyrics.synced[0].0 > 5.0 && lyrics.synced[2].0 < 190.0);
+        assert_eq!(Lyrics::choose(&[], &song, 200.0).missing, Some(Notice::noLyrics));
     }
 }

@@ -1,6 +1,7 @@
 use super::parts::*;
 use super::widgets::WidgetBody;
 use super::{css, font, names};
+use crate::anim;
 use crate::desk::{Rect, Size};
 use crate::home;
 use crate::model::*;
@@ -68,7 +69,7 @@ pub fn Board() -> Element {
                     let way = if layout.desk.flow == Flow::upDown { "down" } else { "across" };
                     let strip = if layout.pages[at].tile.kind == TileKind::strip { "strip" } else { "" };
                     rsx! {
-                        div { key: "{layout.pages[at].id.0}", class: "page {side} {way} turn-{layout.motion.pages.id()} {strip}", inert: if side != "here" { "true" },
+                        div { key: "{layout.pages[at].id.0}", class: "page moves {side} {way} turn-{layout.motion.pages.id()} {strip}", style: anim::style(&layout, &[], &layout.motion.page, 0), inert: if side != "here" { "true" },
                             div { class: "empty", onpointerdown: grab }
                             PageWidgets { at }
                         }
@@ -76,8 +77,8 @@ pub fn Board() -> Element {
                 }
             }
         }
-        for placed in studio.fixed() {
-            Frame { key: "{placed.widget.id.0}", placed, page: 0 }
+        for (nth , placed) in studio.fixed().into_iter().enumerate() {
+            Frame { key: "{placed.widget.id.0}", placed, page: 0, nth }
         }
         Video {}
         if layout.is_empty() && !arranging { Welcome {} }
@@ -103,9 +104,9 @@ fn PageWidgets(at: usize) -> Element {
     let end = placed.iter().filter(|p| p.place == Place::Tiled).map(|p| p.rect.right()).fold(0.0, f64::max);
     let margin = studio.layout.read().pages.get(at).map_or(0.0, |p| p.tile.margin);
     rsx! {
-        for placed in placed {
+        for (nth , placed) in placed.into_iter().enumerate() {
             if front.is_none() || placed.place != Place::Tiled || placed.widget.tile_height().is_some() || front == Some(placed.widget.id.0) {
-                Frame { key: "{placed.widget.id.0}", placed, page: at }
+                Frame { key: "{placed.widget.id.0}", placed, page: at, nth }
             }
         }
         // A strip ends with the same space it starts with.
@@ -115,7 +116,7 @@ fn PageWidgets(at: usize) -> Element {
 
 /// Everything around a widget: its place, glass, border and shadow, and the handles while customising.
 #[component]
-fn Frame(placed: Placed, page: usize) -> Element {
+fn Frame(placed: Placed, page: usize, nth: usize) -> Element {
     let studio = use_context::<Studio>();
     let Placed { widget, rect, place } = placed;
     let id = widget.id.0;
@@ -125,6 +126,9 @@ fn Frame(placed: Placed, page: usize) -> Element {
     let drag = (studio.drag)().filter(|d| d.id == id);
     let rect = drag.map_or(rect, |d| d.now);
     let finish = look.material.unwrap_or(theme.material);
+    // Loose words have nothing behind them, unless the theme says that all of them do.
+    let backed = finish == Finish::none && theme.behindText != Finish::none && matches!(widget.kind, WidgetKind::title | WidgetKind::lyrics | WidgetKind::text | WidgetKind::clock | WidgetKind::fetch);
+    let finish = if backed { theme.behindText } else { finish };
     let radius = look.radius.unwrap_or(theme.radius).min(rect.w.min(rect.h) / 2.0).max(0.0);
 
     let mut style = format!("left: {}px; top: {}px; width: {}px; height: {}px; --radius: {radius}px;", rect.x, rect.y, rect.w, rect.h);
@@ -157,16 +161,26 @@ fn Frame(placed: Placed, page: usize) -> Element {
     let border2 = look.border2.or(if look.border.is_none() { theme.border2 } else { None });
     let (width, spin) = (look.borderWidth.unwrap_or(theme.borderWidth), look.borderSpin.unwrap_or(theme.borderSpin));
     let play = if spin > 0.0 { "running" } else { "paused" };
+    if let Some(color) = look.borderHover.or(theme.borderHover) { style += &format!("--rim-hover: {};", css(color)) }
+    let top = look.frameTop.unwrap_or(if bare || widget.kind == WidgetKind::panel { FrameTop::none } else { theme.frameTop });
+    // A low widget is only a line of buttons or words, there a title bar would cover most of it.
+    let top = if top == FrameTop::bar && rect.h < 96.0 { FrameTop::none } else { top };
+    let name = if top == FrameTop::none { String::new() } else { say(studio, widget.label()) };
+    let head = if top == FrameTop::bar { 26.0 } else { 0.0 };
+    let frame_text = look.frameText.or(theme.frameText).map_or("inherit".into(), css);
+    let frame_fill = look.frameFill.or(theme.frameFill).map_or("var(--accent)".into(), css);
+    let border = border.or(if bare { None } else { look.borderHover.or(theme.borderHover).map(|c| c.with(0.0)) });
+    style += &anim::style(&layout, &look.animate, &layout.motion.widgets, nth);
     style += &look.css;
 
     let class = format!(
-        "widget kind-{} {}{}{}{}",
+        "widget moves kind-{} {}{}{}{}",
         widget.kind.id(),
         made_of(finish),
         if drag.is_some() { " dragged" } else { "" },
         if (studio.picked)() == Some(id) { " picked" } else { "" },
         if place == Place::Free { "" } else { " tiled" }
-    );
+    ) + if backed { " backed" } else { "" };
     let binds = names(&widget.binds);
     rsx! {
         div {
@@ -182,13 +196,15 @@ fn Frame(placed: Placed, page: usize) -> Element {
                 menu.set(Some(crate::studio::Menu { at, widget: Some(id) }));
             },
             if lens { Lens { id: "lens-{id}", w: rect.w, h: rect.h, radius, bend: theme.lens } }
-            div { class: "body", inert: if arranging { "true" }, WidgetBody { widget: widget.clone(), w: rect.w, h: rect.h } }
+            div { class: "body", style: if head > 0.0 { "top: {head}px; border-top-left-radius: 0; border-top-right-radius: 0;" }, inert: if arranging { "true" }, WidgetBody { widget: widget.clone(), w: rect.w, h: rect.h - head } }
+            if head > 0.0 { div { class: "frame-bar", style: "background: {frame_fill}; color: {frame_text}; height: {head}px;", span { "{name}" } i {} } }
             if let Some(color) = border {
                 match border2 {
                     Some(second) => rsx! { div { class: "rim", style: "padding: {width}px; --one: {css(color)}; --two: {css(second)}; animation-duration: {spin.max(0.01)}s; animation-play-state: {play};" } },
-                    None => rsx! { div { class: "rim single", style: "box-shadow: inset 0 0 0 {width}px {css(color)};" } },
+                    None => rsx! { div { class: "rim single", style: "--one: {css(color)}; --wide: {width}px;" } },
                 }
             }
+            if top == FrameTop::name { div { class: "frame-name", style: "color: {frame_text};", "{name}" } }
             if arranging { Handles { id, rect, place, picked: (studio.picked)() == Some(id) } }
         }
     }
@@ -260,11 +276,17 @@ fn Video() -> Element {
 fn Welcome() -> Element {
     let studio = use_context::<Studio>();
     let music = studio.music;
+    let layout = studio.layout.read();
+    let chrome = &layout.chrome;
+    let (class, style) = surface(&chrome.welcome);
+    let style = style + &anim::style(&layout, &[], &layout.motion.welcome, 0);
     rsx! {
-        div { class: "welcome",
-            button { class: "press glass huge", aria_label: "Add something", onclick: move |_| studio.customise(true), Symbol { name: "plus" } }
-            p { {music.word(Notice::welcome, &[])} }
-            button { class: "link", onclick: move |_| studio.fill(), {music.word(Notice::starter, &[])} }
+        div { class: "welcome-place", style: "left: {chrome.welcomeX * 100.0}%; top: {chrome.welcomeY * 100.0}%;",
+            div { class: "welcome moves {class}", style,
+                Press { look: chrome.welcomeLook.clone(), symbol: "plus", label: "Add something", size: 84.0, onclick: move |_| studio.plus() }
+                p { {music.word(Notice::welcome, &[])} }
+                if chrome.starter { button { class: "link", onclick: move |_| studio.fill(), {music.word(Notice::starter, &[])} } }
+            }
         }
     }
 }
@@ -279,7 +301,7 @@ fn Plus() -> Element {
     }
     rsx! {
         div { class: "plus", style: "left: {chrome.plusX * 100.0}%; top: {chrome.plusY * 100.0}%;",
-            Press { look: chrome.plusLook.clone(), symbol: "plus", label: "Customise", size: 38.0, onclick: move |_| studio.customise(true) }
+            Press { look: chrome.plusLook.clone(), symbol: "plus", label: "Customise", size: 38.0, onclick: move |_| studio.plus() }
         }
     }
 }
@@ -293,8 +315,14 @@ fn Dots() -> Element {
     }
     let on = css(chrome.dotOn.unwrap_or(layout.theme.text.with(0.9)));
     let off = css(chrome.dotOff.unwrap_or(layout.theme.text.with(0.35)));
+    let round = match chrome.dotShape { ButtonShape::circle => "99px", ButtonShape::rounded => "30%", ButtonShape::square => "0" };
+    let (class, look) = surface(&chrome.dotBox);
+    let style = format!(
+        "left: {}%; top: {}%; --dot: {}px; --on: {on}; --off: {off}; --between: {}px; --long: {}; --dot-round: {round}; {look}{}",
+        chrome.dotsX * 100.0, chrome.dotsY * 100.0, chrome.dotSize, chrome.dotGap / 2.0, chrome.dotLong, anim::style(&layout, &[], &layout.motion.dots, 0)
+    );
     rsx! {
-        div { class: "page-dots", style: "top: {chrome.dotsY * 100.0}%; --dot: {chrome.dotSize}px; --on: {on}; --off: {off};",
+        div { class: "page-dots moves {class}", style,
             for at in pages {
                 button { class: if at == (studio.page)() { "on" }, title: layout.pages[at].name.clone(), aria_label: layout.pages[at].name.clone(), onclick: move |_| studio.go(at) }
             }
@@ -307,11 +335,13 @@ fn Drawer(at: usize) -> Element {
     let mut studio = use_context::<Studio>();
     let layout = studio.layout.read();
     let back = layout.pages.get(at).and_then(|p| p.back.clone());
+    let (class, look) = surface(&layout.chrome.drawer);
+    let moves = anim::style(&layout, &[], &layout.motion.drawer, 0);
     rsx! {
-        div { class: "drawer", style: "--dim: {layout.desk.drawerDim};",
+        div { class: "drawer {class}", style: "--dim: {layout.desk.drawerDim}; {look}",
             div { class: "drawer-close", onclick: move |_| if !(studio.arranging)() { studio.drawer.set(None) } }
             if let Some(back) = back { Scenery { back } }
-            div { class: "drawer-page", PageWidgets { at } }
+            div { class: "drawer-page moves", style: moves, PageWidgets { at } }
         }
     }
 }
@@ -337,10 +367,12 @@ fn Sketch(at: usize) -> Element {
 fn Overview() -> Element {
     let mut studio = use_context::<Studio>();
     let layout = studio.layout.read();
+    let (class, look) = surface(&layout.chrome.overview);
+    let moves = |nth| anim::style(&layout, &[], &layout.motion.overview, nth);
     rsx! {
-        div { class: "overview", onclick: move |_| studio.overview.set(false),
+        div { class: "overview {class}", style: look, onclick: move |_| studio.overview.set(false),
             for at in 0..layout.pages.len() {
-                button { class: if at == (studio.page)() { "on" }, onclick: move |e| { e.stop_propagation(); studio.go(at) },
+                button { class: if at == (studio.page)() { "moves on" } else { "moves" }, style: moves(at), onclick: move |e| { e.stop_propagation(); studio.go(at) },
                     Sketch { at }
                     span { class: "name", Symbol { name: if layout.pages[at].drawer { "inbox" } else { "app-window" } } "{layout.pages[at].name}" }
                 }
@@ -363,13 +395,15 @@ fn MiniMap() -> Element {
     let size = Size { w: whole.w * scale, h: whole.h * scale };
     let place = move |r: Rect| format!("left: {}px; top: {}px; width: {}px; height: {}px;", (r.x - whole.x) * scale, (r.y - whole.y) * scale, r.w * scale, r.h * scale);
     let stays = desk.mapStays || (studio.panning)() || camera.zoom < 0.9 || (studio.arranging)();
-    let fill = css(desk.mapFill.unwrap_or(layout.theme.back_of_map()));
+    let fill = css(layout.theme.back_of_map());
+    let (class, look) = surface(&layout.chrome.map);
+    let rests = if stays { "" } else { "rests" };
     let boxes = css(desk.mapWidgets.unwrap_or(layout.theme.text.with(0.35)));
     let seen = css(desk.mapView.unwrap_or(layout.theme.accent));
     rsx! {
         div {
-            class: if stays { "map" } else { "map rests" },
-            style: "left: {desk.mapX * 100.0}%; top: {desk.mapY * 100.0}%; width: {size.w}px; height: {size.h}px; background: {fill};",
+            class: "map {rests} {class}",
+            style: "left: {desk.mapX * 100.0}%; top: {desk.mapY * 100.0}%; width: {size.w}px; height: {size.h}px; background: {fill}; {look}",
             onclick: move |e| {
                 let at = e.element_coordinates();
                 studio.camera.with_mut(|c| (c.x, c.y) = (whole.x + at.x / scale, whole.y + at.y / scale));
@@ -394,12 +428,13 @@ pub fn Toast() -> Element {
     let layout = studio.layout.read();
     let chrome = &layout.chrome;
     let Some(text) = (studio.music.message)() else { return rsx! {} };
-    let mut style = format!("font-size: {}px; --radius: {}px;", chrome.messageSize, chrome.messageCorners);
-    if let Some(color) = chrome.messageText { style += &format!("color: {};", css(color)) }
-    if let Some(color) = chrome.messageFill { style += &format!("--glass: {};", css(color)) }
-    let side = if chrome.messageAtBottom { "low" } else { "high" };
+    let (class, look) = surface(&chrome.message);
+    let side = if chrome.messageAtBottom { "bottom" } else { "top" };
+    // It stays inside the window wherever it is put.
+    let style = format!("left: {0}%; translate: -{0}% 0; {side}: {1}px; {look}{2}", chrome.messageX.clamp(0.0, 1.0) * 100.0, chrome.messageY, anim::style(&layout, &[], &layout.motion.message, 0));
+    let glass = if chrome.message.finish.is_none() { "glass" } else { class };
     let busy = (studio.music.state)() == State::Loading;
     rsx! {
-        div { class: "toast {made_of(chrome.messageFinish)} {side}", style, role: "status", "data-busy": busy, "{text}" }
+        div { class: "toast moves {glass}", style, role: "status", "data-busy": busy, "{text}" }
     }
 }

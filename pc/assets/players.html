@@ -79,7 +79,7 @@ async function soundCloud(first) {
   widget.bind(PAUSE, () => !loading && state !== 'loading' && tell('sc', { state: 'paused' }))
   widget.bind(FINISH, () => !loading && tell('sc', { ended: true }))
   widget.bind(ERROR, () => tell('sc', { failed: 'could not be loaded' }))
-  widget.bind(PLAY_PROGRESS, (e) => !loading && tell('sc', { time: e.currentPosition / 1000 }))
+  widget.bind(PLAY_PROGRESS, (e) => !loading && tell('sc', { ...(state === 'loading' && e.currentPosition > 0 ? { state: 'playing' } : {}), time: e.currentPosition / 1000 }))
   return (ready.sc = {
     load(ref) {
       const n = now.n

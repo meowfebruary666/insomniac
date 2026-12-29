@@ -1,11 +1,13 @@
 use super::parts::*;
 use super::{WindowButtons, css};
+use crate::anim;
 use crate::home;
 use crate::model::*;
 use crate::model::Action;
 use crate::notice::Notice;
 use crate::player::{Row, State};
 use crate::queue::Repeat;
+use crate::setting::{Color, Now};
 use crate::search::Source;
 use crate::studio::Studio;
 use dioxus::desktop::window;
@@ -43,7 +45,9 @@ pub fn WidgetBody(widget: Widget, w: f64, h: f64) -> Element {
         WidgetKind::seek => rsx! { div { class: "seek padded", Seek { widget } } },
         WidgetKind::volume => rsx! { div { class: "seek padded", Volume { widget } } },
         WidgetKind::shelf => rsx! { Shelf { widget, tall: h > 110.0 } },
-        WidgetKind::text => rsx! { div { class: "free-text {widget.options.align.id()}", Words { widget: widget.clone(), part: "text", text: widget.options.text.clone(), class: "big" } } },
+        WidgetKind::text => rsx! { div { class: "free-text {widget.options.align.id()}", Filled { text: widget.options.text.clone(), look: widget.options.texts.get("text").cloned().unwrap_or_default(), class: "big" } } },
+        WidgetKind::bars => rsx! { div { class: "sound-widget", Sound { options: widget.options.clone(), color: None } } },
+        WidgetKind::fetch => rsx! { Fetch { widget } },
         WidgetKind::picture => rsx! { Picture { widget } },
         WidgetKind::clock => rsx! { Clock { widget, w, h } },
         WidgetKind::cat => {
@@ -152,14 +156,14 @@ fn Songs(widget: Widget) -> Element {
             if !note.is_empty() { Words { widget: widget.clone(), part: "note", text: note, class: "dim note" } }
             div { class: "rows",
                 for (at , row) in rows.into_iter().enumerate() {
-                    SongRow { key: "{row.track.id}-{row.entry.unwrap_or(at as u64)}", widget: widget.clone(), row, list }
+                    SongRow { key: "{row.track.id}-{row.entry.unwrap_or(at as u64)}", widget: widget.clone(), row, list, nth: at }
                 }
             }
         }
     }
 }
 #[component]
-fn SongRow(widget: Widget, row: Row, list: Library) -> Element {
+fn SongRow(widget: Widget, row: Row, list: Library, nth: usize) -> Element {
     let studio = use_context::<Studio>();
     let music = studio.music;
     let track = row.track.clone();
@@ -169,7 +173,8 @@ fn SongRow(widget: Widget, row: Row, list: Library) -> Element {
     let time = if track.preview { "preview".to_string() } else { length(track.duration) };
     rsx! {
         div {
-            class: if playing { "row now" } else { "row" },
+            class: if playing { "row moves now" } else { "row moves" },
+            style: { let layout = studio.layout.read(); anim::style(&layout, &[], &layout.motion.rows, nth) },
             role: "button",
             tabindex: 0,
             onclick: move |_| music.play(&this, list),
@@ -296,25 +301,42 @@ fn part(is: bool, yes: &'static str, no: &'static str) -> &'static str {
     if is { yes } else { no }
 }
 /// The line being sung, or what to say instead.
-fn sung(studio: Studio) -> Option<(usize, String)> {
+pub fn sung(studio: Studio, shift: f64) -> Option<(usize, String)> {
     studio.music.want_lyrics();
     let lyrics = studio.music.lyrics.read();
     let lyrics = lyrics.as_ref()?;
-    lyrics.line((studio.music.time)()).map(|at| (at, lyrics.synced[at].1.clone()))
+    lyrics.line((studio.music.time)() - shift).map(|at| (at, lyrics.synced[at].1.clone()))
 }
 #[component]
 fn Sung(widget: Widget) -> Element {
     let studio = use_context::<Studio>();
     let music = studio.music;
     let id = widget.id.0;
-    let at = use_memo(move || sung(studio).map(|l| l.0));
+    let mut options = use_signal(|| widget.options.clone());
+    if *options.peek() != widget.options {
+        options.set(widget.options.clone());
+    }
+    let at = use_memo(move || sung(studio, options.read().lyricsShift).map(|l| l.0));
     use_effect(move || {
-        if let Some(at) = at() {
-            studio.page_order(json!({ "center": format!("lyric-{id}-{at}") }));
-        }
+        let (at, playing, options) = (at(), music.playing(), options.read());
+        let lyrics = music.lyrics.read();
+        let Some(lyrics) = lyrics.as_ref().filter(|l| !l.synced.is_empty()) else { return };
+        let line = |n: usize| format!("lyric-{id}-{n}");
+        let order = match options.lyricsMove {
+            LineMove::still => return,
+            LineMove::lines => json!({ "center": line(at.unwrap_or(0)), "at": options.lyricsAt, "seconds": options.lyricsSeconds }),
+            // On its way to the next line for as long as this one is sung.
+            LineMove::flow => {
+                let next = at.map_or(0, |at| (at + 1).min(lyrics.synced.len() - 1));
+                let left = (lyrics.synced[next].0 + options.lyricsShift - music.time.now()).clamp(0.3, 60.0);
+                json!({ "center": line(next), "at": options.lyricsAt, "seconds": if playing { left } else { 0.0 }, "even": true, "stop": !playing })
+            }
+        };
+        studio.page_order(order);
     });
     let lyrics = music.lyrics.read();
-    let align = widget.options.align.id();
+    let options = &widget.options;
+    let align = options.align.id();
     let quiet = |text: String| rsx! { div { class: "lyrics alone {align}", Words { widget: widget.clone(), part: "rest", text, class: "dim" } } };
     if music.queue.read().current().is_none() {
         return quiet(widget.word("empty"));
@@ -323,27 +345,49 @@ fn Sung(widget: Widget) -> Element {
     if let Some(missing) = lyrics.missing {
         return quiet(music.word(missing, &[]));
     }
-    if lyrics.synced.is_empty() {
+    if lyrics.guessed && !options.lyricsGuess {
         return rsx! { div { class: "lyrics {align}", p { Words { widget: widget.clone(), part: "rest", text: lyrics.plain.clone(), class: "lines" } } } };
     }
     let now = at();
-    if widget.options.oneLine {
+    let moves = anim::style(&studio.layout.read(), &options.lines, &[], 0);
+    // How long the line takes, for colouring it while it is sung.
+    let lasts = now.map_or(0.0, |at| lyrics.synced.get(at + 1).map_or(music.duration.now(), |l| l.0) - lyrics.synced[at].0).clamp(0.3, 20.0);
+    let fill = if options.lyricsFill { "sung" } else { "" };
+    if options.oneLine {
         let line = now.map_or("♪".into(), |at| lyrics.synced[at].1.clone());
-        return rsx! { div { class: "lyrics alone {align}", key: "{now:?}", Words { widget: widget.clone(), part: "now", text: if line.is_empty() { "♪".into() } else { line } } } };
+        return rsx! {
+            div { class: "lyrics alone {align}",
+                for now in [now] {
+                    div { key: "{now:?}", class: "one-line moves {fill}", style: "--lasts: {lasts}s; {moves}", Words { widget: widget.clone(), part: "now", text: if line.is_empty() { "♪".into() } else { line.clone() } } }
+                }
+            }
+        };
     }
+    let style = format!(
+        "--line-gap: {}px; --line-big: {}; --line-show: {}; --line-blur: {}px; --lasts: {lasts}s; --line-move: {}s; --above: {}%; --below: {}%;{}",
+        options.lyricsGap, options.lyricsBig, options.lyricsShow, options.lyricsBlur, options.lyricsSeconds.min(1.0),
+        options.lyricsAt.clamp(0.0, 1.0) * 100.0, 100.0 - options.lyricsAt.clamp(0.0, 1.0) * 100.0,
+        if options.lyricsTilt > 0.0 { format!("transform: perspective(500px) rotateX({}deg); transform-origin: 50% 100%;", options.lyricsTilt) } else { String::new() }
+    );
+    let fade = if options.lyricsFade { "fades" } else { "" };
+    let shift = options.lyricsShift;
     rsx! {
-        div { class: "lyrics synced {align}",
+        div { class: "lyrics synced {fade} {align}", style, "data-lyrics": id,
+            div { class: "lyrics-space" }
             for (n , (time , line)) in lyrics.synced.iter().enumerate() {
                 p {
+                    key: "{n}",
                     id: "lyric-{id}-{n}",
-                    class: if now == Some(n) { "now" },
+                    class: if now == Some(n) { "now moves {fill}" },
+                    style: if now == Some(n) { moves.clone() },
                     onclick: {
                         let time = *time;
-                        move |_| { music.seek(time) }
+                        move |_| { music.seek((time + shift).max(0.0)) }
                     },
                     Words { widget: widget.clone(), part: part(now == Some(n), "now", "rest"), text: if line.is_empty() { "♪".to_string() } else { line.clone() } }
                 }
             }
+            div { class: "lyrics-space after" }
         }
     }
 }
@@ -425,12 +469,29 @@ fn Clock(widget: Widget, w: f64, h: f64) -> Element {
 #[component]
 fn Dock(widget: Widget, w: f64, h: f64, tall: bool) -> Element {
     let thick = if tall { w } else { h };
+    let options = &widget.options;
+    let pieces = options.modules.iter().cloned().enumerate();
+    // Runs of pieces that share an island. A stretching gap is always between two.
+    let mut runs: Vec<(bool, Vec<(usize, Module)>)> = vec![];
+    for (at, module) in pieces {
+        let gap = module.kind == ModuleKind::gap;
+        match runs.last_mut() {
+            Some((false, run)) if !gap && options.islands != Islands::pieces => run.push((at, module)),
+            _ => runs.push((gap, vec![(at, module)])),
+        }
+    }
     rsx! {
         div {
-            class: if tall { "dock tall" } else { "dock" },
-            style: "gap: {widget.options.moduleGap}px; --thick: {thick}px;",
-            for (at , module) in widget.options.modules.iter().cloned().enumerate() {
-                Piece { key: "{at}-{module.kind.id()}", widget: widget.clone(), module, thick }
+            class: if tall { "dock tall {options.islands.id()}" } else { "dock {options.islands.id()}" },
+            style: "gap: {options.moduleGap}px; --thick: {thick}px; --island: {options.islandGap}px;",
+            for (gap , run) in runs {
+                if gap || options.islands == Islands::none {
+                    for (at , module) in run { Piece { key: "{at}-{module.kind.id()}", widget: widget.clone(), module, thick } }
+                } else {
+                    div { key: "island-{run[0].0}", class: "island", style: "gap: {options.moduleGap}px;",
+                        for (at , module) in run { Piece { key: "{at}-{module.kind.id()}", widget: widget.clone(), module, thick: thick - 6.0 } }
+                    }
+                }
             }
         }
     }
@@ -458,7 +519,7 @@ fn Piece(widget: Widget, module: Module, thick: f64) -> Element {
         ModuleKind::artist => words(music.track().map(|t| t.artist).unwrap_or_default(), "song-name dim"),
         ModuleKind::cover => rsx! { div { class: "dock-art", style: "width: {size}px; height: {size}px;", Art { address: music.track().map(|t| t.thumb).unwrap_or_default() } } },
         ModuleKind::lyric => {
-            let line = sung(studio).map(|l| l.1).filter(|l| !l.is_empty()).unwrap_or("♪".into());
+            let line = sung(studio, 0.0).map(|l| l.1).filter(|l| !l.is_empty()).unwrap_or("♪".into());
             words(line, "song-name")
         }
         ModuleKind::played => words(length((music.time)()), "time"),
@@ -477,10 +538,142 @@ fn Piece(widget: Widget, module: Module, thick: f64) -> Element {
         }
         ModuleKind::clock => rsx! { Ticker { look: module.look.clone(), date: false } },
         ModuleKind::date => rsx! { Ticker { look: module.look.clone(), date: true } },
-        ModuleKind::text => words(module.text.clone(), ""),
+        ModuleKind::text => rsx! { Filled { text: module.text.clone(), look: module.look.clone(), class: "" } },
+        ModuleKind::bars => rsx! { div { class: "dock-sound", style: fixed, Sound { options: widget.options.clone(), color: module.look.color } } },
         ModuleKind::window => rsx! { WindowButtons {} },
         // With the bar on top switched off, the window can still be moved by an empty place in a panel.
         ModuleKind::gap => rsx! { div { class: "gap", onmousedown: move |_| if !(studio.arranging)() { window().drag() }, ondoubleclick: |_| window().toggle_maximized() } },
+    }
+}
+/// Text with things like {song} or {cpu} in it, which are filled in and stay up to date.
+#[component]
+fn Filled(text: String, look: TextLook, class: &'static str) -> Element {
+    if look.hidden {
+        return rsx! {};
+    }
+    if text.contains('{') { rsx! { Live { text, look, class } } } else { rsx! { span { class: "words {class}", style: text_style(&look), "{text}" } } }
+}
+#[component]
+fn Live(text: String, look: TextLook, class: &'static str) -> Element {
+    let studio = use_context::<Studio>();
+    use_now();
+    let text = fill_in(studio, &text);
+    rsx! { span { class: "words {class}", style: text_style(&look), "{text}" } }
+}
+/// What can stand in braces, and what it is about.
+pub const FACTS: [(&str, &str); 25] = [
+    ("song", "song"), ("artist", "artist"), ("line", "line being sung"), ("played", "time played"), ("left", "time left"), ("length", "song length"), ("source", "where it plays from"), ("volume", "volume"),
+    ("liked", "how many songs you like"), ("queue", "how many songs are up next"), ("time", "time"), ("seconds", "time with seconds"), ("date", "date"), ("weekday", "day of the week"), ("day", "day"), ("month", "month"),
+    ("cpu", "processor"), ("memory", "memory"), ("uptime", "how long the computer is on"), ("open", "how long insomniac is open"), ("rice", "rice or theme"), ("colours", "colour scheme"), ("tiling", "tiling"), ("font", "font"), ("version", "version"),
+];
+fn fact(studio: Studio, name: &str) -> Option<String> {
+    use chrono::Datelike;
+    let (music, now) = (studio.music, chrono::Local::now());
+    let track = || music.track();
+    let long = |seconds: u64| match (seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60) { (0, 0, m) => format!("{m} min"), (0, h, m) => format!("{h} h {m} min"), (d, h, _) => format!("{d} d {h} h") };
+    Some(match name {
+        "song" => track().map_or("nothing".into(), |t| t.title),
+        "artist" => track().map_or("nobody".into(), |t| t.artist),
+        "line" => sung(studio, 0.0).map(|l| l.1).filter(|l| !l.is_empty()).unwrap_or("♪".into()),
+        "played" => length((music.time)()),
+        "left" => length((music.duration)() - (music.time)()),
+        "length" => length((music.duration)()),
+        "source" => music.source().map_or("nowhere".into(), |s| s.name().into()),
+        "volume" => format!("{}%", (music.volume)().round()),
+        "liked" => music.liked.read().len().to_string(),
+        "queue" => music.rows(Library::queue).len().to_string(),
+        "time" => clock_text(now, true, false),
+        "seconds" => clock_text(now, true, true),
+        "date" => date_text(now),
+        "weekday" => date_text(now).split(',').next().unwrap_or_default().into(),
+        "month" => date_text(now).split(' ').nth(1).unwrap_or_default().into(),
+        "day" => now.day().to_string(),
+        "cpu" => format!("{:.0}%", machine().0),
+        "memory" => { let (_, used, all) = machine(); format!("{used:.1} / {all:.0} GB") }
+        "uptime" => long(sysinfo::System::uptime()),
+        "open" => long(OPENED.elapsed().as_secs()),
+        "rice" => studio.layout.read().theme.name.clone(),
+        "colours" => studio.layout.read().palette.name.clone(),
+        "tiling" => { let layout = studio.layout.read(); layout.pages.get((studio.page)()).map_or("none", |p| if p.tile.kind == TileKind::free { "by hand" } else { p.tile.kind.name() }).into() }
+        "font" => studio.layout.read().theme.bodyFont.trim_start_matches("file:").into(),
+        "version" => env!("CARGO_PKG_VERSION").into(),
+        _ => return None,
+    })
+}
+pub static OPENED: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
+/// How busy the computer is: percent, and gigabytes used and there.
+fn machine() -> (f32, f64, f64) {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static KNOWN: Mutex<Option<(sysinfo::System, Instant)>> = Mutex::new(None);
+    let Ok(mut known) = KNOWN.lock() else { return (0.0, 0.0, 0.0) };
+    let (system, when) = known.get_or_insert_with(|| (sysinfo::System::new(), Instant::now() - Duration::from_secs(9)));
+    if when.elapsed() > Duration::from_millis(1800) {
+        system.refresh_cpu_usage();
+        system.refresh_memory();
+        *when = Instant::now();
+    }
+    let gigabytes = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+    (system.global_cpu_usage(), gigabytes(system.used_memory()), gigabytes(system.total_memory()))
+}
+fn fill_in(studio: Studio, text: &str) -> String {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some((before, after)) = rest.split_once('{') {
+        out += before;
+        match after.split_once('}').and_then(|(name, after)| Some((fact(studio, name)?, after))) {
+            Some((value, after)) => (out, rest) = (out + &value, after),
+            None => (out, rest) = (out + "{", after),
+        }
+    }
+    out + rest
+}
+/// Bars that follow the sound. page.js draws them; on its own computer's silence they dance by themselves.
+#[component]
+fn Sound(options: Options, color: Option<Color>) -> Element {
+    let one = options.soundColor.or(color).map_or("var(--accent)".into(), css);
+    let two = options.soundColor2.map_or(one.clone(), css);
+    rsx! {
+        canvas {
+            class: "sound",
+            style: "color: {one}; caret-color: {two};",
+            "data-look": options.soundStyle.id(),
+            "data-count": options.soundCount.round().max(1.0),
+            "data-gap": options.soundGap,
+            "data-round": options.soundRound,
+            "data-high": options.soundHigh,
+            "data-calm": options.soundCalm,
+        }
+    }
+}
+/// Like neofetch: a drawing, a few facts and the colours.
+#[component]
+fn Fetch(widget: Widget) -> Element {
+    let studio = use_context::<Studio>();
+    use_now();
+    let options = &widget.options;
+    let look = |part: &str| options.texts.get(part).cloned().unwrap_or_default();
+    let (art, facts) = (look("art"), look("fact"));
+    let paint = |color: Option<Color>, look: &TextLook| look.color.or(color).map_or("var(--accent)".into(), css);
+    let first = options.factColor.map_or("var(--accent)".into(), css);
+    let colors = studio.layout.read().palette.colors();
+    rsx! {
+        div { class: "fetch padded",
+            if !art.hidden && !options.art.trim().is_empty() { pre { class: "words", style: "{text_style(&art)} color: {paint(options.artColor, &art)};", "{options.art}" } }
+            if !facts.hidden {
+                div { class: "facts",
+                    for (n , line) in options.facts.lines().enumerate() {
+                        {
+                            // Only what the user wrote is split, not a song's title.
+                            let (word, rest) = match line.trim_end().split_once(' ') { Some((word, rest)) if !word.contains('{') => (format!("{word} "), fill_in(studio, rest)), _ => (String::new(), fill_in(studio, line)) };
+                            rsx! { div { key: "{n}", class: "words", style: text_style(&facts), b { style: "color: {first};", "{word}" } "{rest}" } }
+                        }
+                    }
+                    if options.swatches {
+                        div { class: "swatches", for (n , color) in colors.into_iter().enumerate() { i { key: "{n}", style: "background: {color};" } } }
+                    }
+                }
+            }
+        }
     }
 }
 #[component]
