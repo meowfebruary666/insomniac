@@ -32,13 +32,15 @@ fn full() -> Layout {
 
 #[test]
 fn every_setting_can_be_written_and_read() {
-    let layout = full();
+    // Colours are written in 256 steps, so it starts from what has been written once.
+    let mut layout = full();
+    setting::apply(&full().text(true), &mut layout);
     let all = entries(&layout);
     assert!(all.len() > 900, "{}", all.len());
     for entry in &all {
         let mut copy = layout.clone();
         setting::change(&mut copy, &entry.path(), &Change::Set(&entry.value.write())).unwrap_or_else(|why| panic!("{}: {why}", entry.path()));
-        assert!(copy.text(true) == layout.text(true), "{}", entry.path());
+        assert!(copy == layout, "{}", entry.path());
     }
 }
 #[test]
@@ -99,8 +101,8 @@ fn tiles_never_overlap_or_leave_the_window() {
     let widgets: Vec<&Widget> = page.widgets.iter().collect();
     for kind in TileKind::ALL.iter().copied().filter(|k| *k != TileKind::free) {
         for count in 1..=widgets.len() {
-            for beside in [false, true] {
-                let tile = Tile { kind, beside, ..Tile::default() };
+            for (beside, flip, masters) in [(false, false, 1.0), (true, true, 1.0), (true, false, 3.0)] {
+                let tile = Tile { kind, beside, flipX: flip, flipY: flip, masters, ..Tile::default() };
                 let area = area(&tile, SCREEN, &[(Edge::left, Rect::new(8.0, 8.0, 100.0, 700.0))]);
                 assert_eq!(area.x, 120.0);
                 let rects = crate::desk::tile(&widgets[..count], &tile, area);
@@ -110,7 +112,7 @@ fn tiles_never_overlap_or_leave_the_window() {
                     assert!(kind == TileKind::strip || a.right() <= area.right() + 0.5, "{kind:?} {a:?}");
                     for b in &rects[at + 1..] {
                         let apart = a.right() <= b.x + 0.5 || b.right() <= a.x + 0.5 || a.bottom() <= b.y + 0.5 || b.bottom() <= a.y + 0.5;
-                        assert!(apart || kind == TileKind::single && a == b, "{kind:?} {a:?} {b:?}");
+                        assert!(apart || matches!(kind, TileKind::single | TileKind::tabs) && a == b || kind == TileKind::deck, "{kind:?} {a:?} {b:?}");
                     }
                 }
             }

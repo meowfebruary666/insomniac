@@ -1,9 +1,10 @@
 //! Small pieces the widgets and the editor are made of.
+use super::dress::{self, Dress};
 use super::{css, encode, font};
 use crate::anim;
 use crate::home;
 use crate::model::*;
-use crate::setting::Color;
+use crate::setting::{Color, Setting};
 use crate::studio::Studio;
 use dioxus::prelude::*;
 use std::collections::HashMap;
@@ -69,11 +70,15 @@ pub fn surface(look: &Surface) -> (&'static str, String) {
     if let Some(corners) = look.corners { out += &format!("--radius: {corners}px; border-radius: {corners}px;") }
     if let Some(padding) = look.padding { out += &format!("--inside: {padding}px;") }
     if let Some(gap) = look.gap { out += &format!("--gap: {gap}px;") }
-    if look.border.is_some() || look.shadow.is_some() {
-        let shadow = look.shadow.map(|c| format!("0 {}px {}px {}", look.shadowSize / 3.0, look.shadowSize * 1.5, css(c)));
-        let border = look.border.map(|c| format!("inset 0 0 0 {}px {}", look.borderWidth, css(c)));
-        out += &format!("box-shadow: {};", shadow.into_iter().chain(border).collect::<Vec<_>>().join(", "));
+    let trim = &look.trim;
+    let mut dress = Dress::new(trim, look.corners.unwrap_or(12.0));
+    let mut shadows = vec![];
+    // Someone who only says what kind of border wants to see one.
+    if let Some(color) = look.border.or(trim.drawn().then(|| look.accent.or(look.text).unwrap_or(Color::hex(0xffffff, 0.5)))) {
+        if trim.drawn() { dress.border(color, look.borderWidth, trim) } else { shadows.push(format!("inset 0 0 0 {}px {}", look.borderWidth, css(color))) }
     }
+    shadows.extend(look.shadow.map(|c| dress::shadow(c, look.shadowSize, trim)));
+    out += &dress.whole(shadows);
     if look.solid != 1.0 { out += &format!("opacity: {};", look.solid) }
     if look.turn != 0.0 { out += &format!("rotate: {}deg;", look.turn) }
     out += &look.css;
@@ -89,62 +94,77 @@ pub fn say(studio: Studio, text: &str) -> String {
 #[component]
 pub fn Press(look: ButtonLook, #[props(into)] symbol: String, #[props(into)] label: String, size: f64, #[props(default)] on: bool, #[props(default)] main: bool, onclick: EventHandler<()>) -> Element {
     let studio = use_context::<Studio>();
+    let layout = studio.layout.read();
+    let look = look.over(&layout.all.button, &ButtonLook::default());
     if look.hidden {
         return rsx! {};
     }
-    let theme = studio.layout.read().theme.clone();
+    let theme = &layout.theme;
     let mut style = format!("--size: calc({}px * var(--scale));", size * look.size.clamp(0.1, 6.0));
     let finish = look.finish.unwrap_or(theme.buttonMaterial);
     let shape = look.shape.unwrap_or(theme.buttonShape);
-    let round = match shape { ButtonShape::circle => "50%", ButtonShape::rounded => "30%", ButtonShape::square => "4px" };
-    style += &format!("--round: {round};");
+    style += &format!("--round: {};", round_of(shape));
     if let Some(fill) = look.fill {
         style += &format!("--fill: {}; --ink: {};", css(fill), css(fill.ink()));
     }
     if let Some(color) = look.color {
         style += &format!("--ink: {};", css(color));
     }
-    if let Some(border) = look.border {
-        style += &format!("border: {}px solid {};", look.borderWidth, css(border));
-    }
-    if let Some(glow) = look.glow {
-        style += &format!("box-shadow: 0 0 calc(var(--size) * .5) {};", css(glow));
-    }
-    {
-        let layout = studio.layout.read();
-        style += &anim::style(&layout, &look.animate, &layout.motion.buttons, 0);
-    }
+    if look.symbolSize != 1.0 { style += &format!("--sym: {};", look.symbolSize) }
+    if look.thick != 2.0 { style += &format!("--stroke: {};", look.thick) }
+    let mut dress = Dress::new(&look.trim, 12.0);
+    if let Some(border) = look.border.or(look.trim.drawn().then_some(theme.accent)) { dress.border(border, look.borderWidth, &look.trim) }
+    let glow = look.glow.map(|c| format!("0 0 calc(var(--size) * .5) {}", css(c)));
+    let shadow = look.shadow.map(|c| dress::shadow(c, look.shadowSize, &look.trim));
+    style += &dress.whole(glow.into_iter().chain(shadow).collect());
+    style += &anim::style(&layout, &look.animate, &layout.motion.buttons, 0);
+    let mut class = format!("press moves {}{}{}{}{}", made_of(finish), if on { " on" } else { "" }, if main { " main" } else { "" }, if look.words.is_empty() { "" } else { " worded" }, if look.solidSymbol { " filled" } else { "" });
+    dress::state('o', &look.on, &mut class, &mut style);
+    dress::state('h', &look.hover, &mut class, &mut style);
+    dress::state('p', &look.pressed, &mut class, &mut style);
     style += &look.css;
-    let class = format!("press moves {}{}{}{}", made_of(finish), if on { " on" } else { "" }, if main { " main" } else { "" }, if look.words.is_empty() { "" } else { " worded" });
+    let hint = look.hint.clone().unwrap_or(label.clone());
     rsx! {
-        button { class, style, aria_label: label.clone(), title: label, onclick: move |_| onclick.call(()),
+        button { class, style, aria_label: label, title: hint, onclick: move |_| onclick.call(()),
             Symbol { name: look.symbol.clone().filter(|s| !s.is_empty()).unwrap_or(symbol) }
             if !look.words.is_empty() { span { class: "press-words", "{look.words}" } }
         }
     }
 }
+fn round_of(shape: ButtonShape) -> &'static str {
+    match shape { ButtonShape::circle => "50%", ButtonShape::rounded => "30%", ButtonShape::square => "4px" }
+}
 
 pub fn text_style(look: &TextLook) -> String {
-    let mut out = String::new();
-    if let Some(color) = look.color { out += &format!("color: {};", css(color)) }
-    if let Some(name) = &look.font { out += &format!("font-family: {};", font(name)) }
-    if look.size != 1.0 { out += &format!("--size: {};", look.size) }
-    if look.bold != 0.0 { out += &format!("--more: {};", look.bold) }
-    if look.italic { out += "font-style: italic;" }
-    if look.underline { out += "text-decoration: underline;" }
-    if look.spacing != 0.0 { out += &format!("letter-spacing: {}px;", look.spacing) }
-    if look.letters != Letters::normal { out += &format!("text-transform: {};", look.letters.id()) }
-    if let Some(glow) = look.glow { out += &format!("text-shadow: 0 0 8px {0}, 0 0 18px {0};", css(glow)) }
-    out
+    dress::text(look)
+}
+/// A few words with their own look. What the user says for all texts counts where this one says nothing.
+#[component]
+pub fn Line(look: TextLook, #[props(into)] text: String, #[props(into, default)] class: String, #[props(into, default)] style: String) -> Element {
+    let studio = use_context::<Studio>();
+    let layout = studio.layout.read();
+    let look = look.over(&layout.all.text, &TextLook::default());
+    if look.hidden {
+        return rsx! {};
+    }
+    let mut text = text;
+    let most = look.most.max(0.0) as usize;
+    if most > 0 && text.chars().count() > most {
+        text = text.chars().take(most.saturating_sub(1)).collect::<String>().trim_end().to_string() + "…";
+    }
+    let text = format!("{}{text}{}", look.before, look.after);
+    let moves = anim::style(&layout, &look.animate, &layout.motion.text, 0);
+    let moving = if moves.is_empty() { "" } else { "moves" };
+    let style = format!("{}{moves}{style}", dress::text(&look));
+    if look.long == Long::scroll {
+        return rsx! { span { class: "words marquee {moving} {class}", style, "data-speed": look.scroll, i { "data-text": text.clone(), "{text}" } } };
+    }
+    rsx! { span { class: "words {moving} {class}", style, "{text}" } }
 }
 /// One piece of text in a widget, with the user's own look for it.
 #[component]
 pub fn Words(widget: Widget, part: &'static str, #[props(into)] text: String, #[props(into, default)] class: String) -> Element {
-    let look = widget.options.texts.get(part).cloned().unwrap_or_default();
-    if look.hidden {
-        return rsx! {};
-    }
-    rsx! { span { class: "words {class}", style: text_style(&look), "{text}" } }
+    rsx! { Line { look: widget.options.texts.get(part).cloned().unwrap_or_default(), text, class } }
 }
 
 /// A text box that is never written to while someone types in it. The app is always a moment behind the
@@ -240,59 +260,181 @@ pub fn Slider(
 /// Progress or volume.
 #[component]
 pub fn Bar(look: BarLook, at: f64, most: f64, #[props(into)] label: String, moving: EventHandler<f64>, moved: EventHandler<f64>) -> Element {
+    let studio = use_context::<Studio>();
+    let look = look.over(&studio.layout.read().all.bar, &BarLook::default());
     let part = if most > 0.0 { (at / most * 100.0).clamp(0.0, 100.0) } else { 0.0 };
-    let mut style = format!("--at: {part}%; --thick: {}px; --knob: {}px;", look.thickness, look.knobSize);
+    let plain = look.style == BarStyle::line;
+    // Blocks and letters say well enough how far it is, a knob on them has to be asked for.
+    let knob = if plain || look.knob.is_some() || !look.knobText.is_empty() || look.style == BarStyle::wave { look.knobSize } else { 0.0 };
+    let mut style = format!("--at: {part}%; --thick: {}px; --knob: {knob}px; --ends: {}; --knob-round: {};", look.thickness, look.round, round_of(look.knobShape));
     if let Some(color) = look.fill { style += &format!("--bar: {};", css(color)) }
+    if let Some(color) = look.fill2 { style += &format!("--bar2: {};", css(color)) }
     if let Some(color) = look.track { style += &format!("--track: {};", css(color)) }
     if let Some(color) = look.knob { style += &format!("--knob-color: {};", css(color)) }
-    rsx! { Slider { class: "bar", style, value: at, low: 0.0, high: most.max(0.001), label, moving, moved } }
+    if let Some(thick) = look.trackThickness { style += &format!("--track-thick: {thick}px;") }
+    if let Some(color) = look.border { style += &format!("--knob-line: inset 0 0 0 2px {};", css(color)) }
+    if let Some(color) = look.glow { style += &format!("filter: drop-shadow(0 0 6px {});", css(color)) }
+    if !look.knobText.is_empty() {
+        let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><text x='10' y='16' text-anchor='middle' font-size='16'>{}</text></svg>", escape(&look.knobText));
+        style += &format!("--knob-color: transparent; --knob-text: url(\"data:image/svg+xml,{}\");", encode(&svg));
+    }
+    let class = if look.knobHover { "bar shy" } else { "bar" };
+    if plain {
+        return rsx! { Slider { class, style, value: at, low: 0.0, high: most.max(0.001), label, moving, moved } };
+    }
+    let pieces = look.pieces.clamp(1.0, 400.0).round();
+    rsx! {
+        div { class: "bar-box", style: "{style} --one: {100.0 / pieces}%; --solid: {(1.0 - look.gap) * 100.0 / pieces}%;",
+            if look.style == BarStyle::letters {
+                svg { class: "bar-letters", dangerous_inner_html: letters(&look.letters, part / 100.0, pieces as usize) }
+            } else {
+                div { class: "bar-view {look.style.id()}", i {} i { class: "full" } }
+            }
+            Slider { class: "{class} over", value: at, low: 0.0, high: most.max(0.001), label, moving, moved }
+        }
+    }
+}
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+/// `━━━━╸────`, stretched to fit.
+fn letters(all: &str, part: f64, count: usize) -> String {
+    let mut all = all.chars();
+    let full = all.next().unwrap_or('━');
+    let end = all.next().unwrap_or(full);
+    let empty = all.next().unwrap_or(' ');
+    let done = ((count - 1) as f64 * part).round() as usize;
+    let many = |c: char, n: usize| escape(&c.to_string().repeat(n));
+    format!("<text xml:space='preserve' x='0' y='50%' dominant-baseline='central' textLength='100%' lengthAdjust='spacingAndGlyphs'><tspan class='full'>{}{}</tspan><tspan>{}</tspan></text>", many(full, done), many(end, 1), many(empty, count - 1 - done))
 }
 
 #[component]
-pub fn Art(address: String) -> Element {
+pub fn Art(address: String, #[props(into, default)] style: String) -> Element {
     // One that cannot be loaded is the same as none.
     let mut broken = use_signal(String::new);
     rsx! {
-        div { class: "art",
+        div { class: "art", style,
             if address.is_empty() || *broken.read() == address { Symbol { name: "music" } } else { img { src: address.clone(), alt: "", draggable: false, onerror: move |_| broken.set(address.clone()) } }
         }
     }
 }
 
-/// One background: a colour, a gradient, moving light, the cover or the user's own file.
+/// One background: a colour, a gradient, moving light, the cover or the user's own file, and everything that can lie over it.
 #[component]
 pub fn Scenery(back: Backdrop) -> Element {
     let studio = use_context::<Studio>();
+    let id = use_hook(rand::random::<u32>);
     let art = studio.music.queue.read().current().map(|e| e.track.art.clone()).unwrap_or_default();
     let (a, b, c) = (css(back.color), css(back.color2), css(back.color3));
-    let soft = if back.blur > 0.0 { format!("filter: blur({0}px); inset: -{0}px;", back.blur) } else { String::new() };
-    let file = back.file.clone().unwrap_or_default();
+    let mut filter = String::new();
+    if back.blur > 0.0 { filter += &format!("blur({}px) ", back.blur) }
+    if back.repaint > 0.0 { filter += &format!("url(#repaint-{id}) ") }
+    for (name, value) in [("brightness", back.bright), ("contrast", back.contrast), ("saturate", back.colorful)] {
+        if value != 1.0 { filter += &format!("{name}({value}) ") }
+    }
+    if back.hue != 0.0 { filter += &format!("hue-rotate({}deg) ", back.hue) }
+    // It has to reach past the window wherever it moves or blurs, or its edges would be seen.
+    let mut far = String::new();
+    let past = back.blur + back.parallax;
+    if past > 0.0 { far += &format!("inset: -{past}px;") }
+    if !filter.is_empty() { far += &format!("filter: {};", filter.trim_end()) }
+    if back.parallax > 0.0 { far += &format!("translate: calc(var(--mouse-x, 0) * {0}px) calc(var(--mouse-y, 0) * {0}px);", -back.parallax) }
+    let mut moves = vec![];
+    if back.drift > 0.0 { far += &format!("--drift: {};", 1.0 + back.drift * 0.3); moves.push("drifting 45s ease-in-out infinite alternate".to_string()) }
+    if back.pulse > 0.0 { far += &format!("--pulse: {};", 1.0 + back.pulse * 0.06); moves.push("pulsing .62s ease-in-out infinite alternate var(--beat, paused)".into()) }
+    if !moves.is_empty() { far += &format!("animation: {};", moves.join(", ")) }
+    let place = format!("{}% {}%", back.placeX * 100.0, back.placeY * 100.0);
+    let fit = match back.fit { Fit::cover => "cover", Fit::contain => "contain", Fit::stretch => "fill", Fit::own | Fit::tile => "none" };
+    let mut shown = format!("object-fit: {fit}; object-position: {place};");
+    if (back.zoom != 1.0 || back.flip) && back.fit != Fit::tile {
+        shown += &format!("transform-origin: {place}; transform: scale({}, {});", back.zoom * if back.flip { -1.0 } else { 1.0 }, back.zoom);
+    }
+    let over = if back.kind == BackKind::pattern && back.pattern == Pattern::none { Pattern::dots } else { back.pattern };
+    let over = dress::pattern(over, back.patternColor, back.patternSize, back.patternAngle);
     rsx! {
         div { class: "scenery", style: "background: {a};",
-            match back.kind {
-                BackKind::color => rsx! {},
-                BackKind::gradient => rsx! { div { class: "whole", style: "background: linear-gradient({back.angle}deg, {a}, {b}, {c});" } },
-                BackKind::aurora => {
-                    let pace = if back.speed > 0.0 { 40.0 / back.speed } else { 0.0 };
-                    let play = if back.speed > 0.0 { "running" } else { "paused" };
-                    rsx! { div { class: "aurora whole", style: "--a: {a}; --b: {b}; --c: {c}; --pace: {pace}s; --play: {play}; {soft}", i {} i {} i {} } }
+            if back.repaint > 0.0 { svg { class: "lens", dangerous_inner_html: repaint(&format!("repaint-{id}"), back.repaint, &studio.layout.read()) } }
+            div { class: "whole", style: far,
+                match back.kind {
+                    BackKind::color | BackKind::pattern => rsx! {},
+                    BackKind::gradient => rsx! { div { class: "whole", style: "background: linear-gradient({back.angle}deg, {a}, {b}, {c});" } },
+                    BackKind::aurora => {
+                        let pace = if back.speed > 0.0 { 40.0 / back.speed } else { 0.0 };
+                        let play = if back.speed > 0.0 { "running" } else { "paused" };
+                        rsx! { div { class: "aurora whole", style: "--a: {a}; --b: {b}; --c: {c}; --pace: {pace}s; --play: {play};", i {} i {} i {} } }
+                    }
+                    BackKind::cover if art.is_empty() => rsx! { div { class: "whole", style: "background: linear-gradient({back.angle}deg, {a}, {b}, {c});" } },
+                    BackKind::cover => rsx! { img { class: "whole", style: shown, src: art, alt: "" } },
+                    BackKind::scene => rsx! { Drawn { back: back.clone() } },
+                    BackKind::file => rsx! { Slides { back: back.clone(), style: shown } },
                 }
-                BackKind::cover if art.is_empty() => rsx! { div { class: "whole", style: "background: linear-gradient({back.angle}deg, {a}, {b}, {c});" } },
-                BackKind::cover => rsx! { img { class: "whole", style: soft, src: art, alt: "" } },
-                BackKind::scene => rsx! { Drawn { back: back.clone(), soft } },
-                BackKind::file if file.is_empty() => rsx! {},
-                BackKind::file if home::is_video(&file) => rsx! { video { class: "whole", style: soft, src: home::address(&file), autoplay: true, muted: true, r#loop: true } },
-                BackKind::file => rsx! { img { class: "whole", style: soft, src: home::address(&file), alt: "" } },
             }
+            if let Some(color) = back.tint { div { class: "whole", style: "background: {css(color)}; mix-blend-mode: {dress::blend(back.tintHow)};" } }
+            if let Some((picture, size)) = over { div { class: "whole", style: "background-image: {picture}; background-size: {size};" } }
             if back.dim > 0.0 { div { class: "whole", style: "background: rgb(0 0 0 / {back.dim});" } }
+        }
+    }
+}
+/// Every shade of a picture becomes the colour of the scheme that is as light.
+fn repaint(id: &str, much: f64, layout: &Layout) -> String {
+    let all = layout.palette.colors();
+    let mut ramp = [all[0], all[2], all[4], layout.theme.accent.with(1.0), all[5]];
+    ramp.sort_by(|a, b| a.luminance().total_cmp(&b.luminance()));
+    let table = |part: fn(&Color) -> f64| ramp.iter().map(|c| format!("{:.3}", part(c))).collect::<Vec<_>>().join(" ");
+    let much = much.clamp(0.0, 1.0);
+    format!(
+        "<filter id='{id}' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'><feColorMatrix type='saturate' values='0'/><feComponentTransfer result='new'><feFuncR type='table' tableValues='{}'/><feFuncG type='table' tableValues='{}'/><feFuncB type='table' tableValues='{}'/></feComponentTransfer><feComposite in='new' in2='SourceGraphic' operator='arithmetic' k2='{much}' k3='{}'/></filter>",
+        table(|c| c.r), table(|c| c.g), table(|c| c.b), 1.0 - much
+    )
+}
+impl Backdrop {
+    /// The picture, and the ones that take turns with it.
+    pub fn shots(&self) -> Vec<String> {
+        self.file.iter().chain(self.pictures.iter().filter_map(|p| p.file.as_ref())).filter(|f| !f.is_empty()).cloned().collect()
+    }
+}
+/// The picture that is shown, and under it the one before, for as long as the new one takes to come.
+#[component]
+fn Slides(back: Backdrop, style: String) -> Element {
+    let studio = use_context::<Studio>();
+    let all = back.shots();
+    let mut seen = use_hook(|| CopyValue::new((String::new(), String::new())));
+    let Some(file) = all.get((studio.picture)() % all.len().max(1)).cloned() else { return rsx! {} };
+    if seen.peek().1 != file {
+        let before = std::mem::take(&mut seen.write().1);
+        seen.set((before, file));
+    }
+    let (before, now) = seen.peek().clone();
+    let swap = if before.is_empty() { String::new() } else { format!("swap-{}", back.swap.id()) };
+    let long = format!("--long: {}s;", if back.swap == Swap::none { 0.0 } else { back.swapSeconds });
+    rsx! {
+        for (class , file) in [(String::new(), before), (swap, now)] {
+            if !file.is_empty() {
+                div { key: "{file}", class: "whole {class}", style: long.clone(),
+                    if home::is_video(&file) {
+                        video { class: "whole", style: style.clone(), src: home::address(&file), autoplay: true, muted: true, r#loop: true }
+                    } else if back.fit == Fit::tile {
+                        div { class: "whole", style: "background: url(\"{home::address(&file)}\") {back.placeX * 100.0}% {back.placeY * 100.0}% / {back.zoom * 25.0}%;" }
+                    } else {
+                        img { class: "whole", style: style.clone(), src: home::address(&file), alt: "" }
+                    }
+                }
+            }
         }
     }
 }
 
 /// Its own component, so it is only drawn again when it really is another place.
 #[component]
-fn Drawn(back: Backdrop, soft: String) -> Element {
-    rsx! { div { class: "drawn whole", style: soft, dangerous_inner_html: crate::scene::draw(&back) } }
+fn Drawn(back: Backdrop) -> Element {
+    rsx! { div { class: "drawn whole", dangerous_inner_html: crate::scene::draw(&back) } }
+}
+/// Petals, leaves, embers and whatever else comes down. page.js moves them.
+#[component]
+fn Falling(look: Effects) -> Element {
+    rsx! {
+        canvas { class: "falls whole", style: "color: {css(look.fallsColor)};", "data-kind": look.falls.id(), "data-text": look.fallsText, "data-many": look.fallsMany, "data-size": look.fallsSize, "data-speed": look.fallsSpeed, "data-wind": look.fallsWind }
+    }
 }
 /// Snow and rain fall behind the widgets, the old screen lies over all of it.
 #[component]
@@ -301,19 +443,39 @@ pub fn Weather() -> Element {
     rsx! {
         if look.snow > 0.0 { div { class: "snow", style: "opacity: {0.35 + look.snow * 0.65}; --flake: {css(look.weatherColor)}; --many: {1.5 - look.snow};", i {} i {} i {} } }
         if look.rain > 0.0 { div { class: "rain", style: "opacity: {0.2 + look.rain * 0.6}; --flake: {css(look.weatherColor)}; --many: {1.5 - look.rain};", i {} i {} } }
+        if look.falls != Falls::nothing && !look.fallsFront { Falling { look } }
     }
 }
 #[component]
 pub fn OldScreen() -> Element {
     let look = use_context::<Studio>().layout.read().effects.clone();
+    let (line, size) = ((look.scanSize / 3.0).max(1.0), look.scanSize.max(2.0));
     rsx! {
         div { class: "old-screen",
+            if look.falls != Falls::nothing && look.fallsFront { Falling { look: look.clone() } }
             if look.grain > 0.0 { div { class: "grain", style: "opacity: {look.grain * 0.5};" } }
-            if look.scanlines > 0.0 { div { class: "scanlines", style: "opacity: {look.scanlines * 0.6};" } }
+            if look.scanlines > 0.0 { div { style: "opacity: {look.scanlines * 0.6}; background: repeating-linear-gradient(#0000 0 {size - line}px, #000a {size - line}px {size}px);" } }
             if look.vignette > 0.0 { div { class: "vignette", style: "opacity: {look.vignette};" } }
             if look.flicker > 0.0 { div { class: "flicker", style: "--dark: {look.flicker * 0.3};" } }
+            if look.warm > 0.0 { div { style: "background: rgb(255 172 92 / {look.warm * 0.75}); mix-blend-mode: multiply;" } }
+            if look.curve > 0.0 { div { class: "tube", style: "--curve-by: {look.curve};" } }
+            if look.split > 0.0 { svg { class: "lens", dangerous_inner_html: split(look.split) } }
         }
     }
+}
+/// Red goes left and blue goes right, like a badly set screen.
+fn split(far: f64) -> String {
+    format!("<filter id='split' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'><feColorMatrix in='SourceGraphic' values='1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0' result='r'/><feOffset in='r' dx='{}' result='r'/><feColorMatrix in='SourceGraphic' values='0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0' result='g'/><feColorMatrix in='SourceGraphic' values='0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0' result='b'/><feOffset in='b' dx='{far}' result='b'/><feBlend in='r' in2='g' mode='screen' result='rg'/><feBlend in='rg' in2='b' mode='screen'/></filter>", -far)
+}
+/// What is done to every pixel of the app at once.
+pub fn over_everything(look: &Effects) -> String {
+    let mut out = String::new();
+    if look.split > 0.0 { out += "url(#split) " }
+    for (name, value, normal) in [("brightness", look.bright, 1.0), ("contrast", look.contrast, 1.0), ("saturate", look.colorful, 1.0), ("sepia", look.sepia, 0.0), ("invert", look.invert, 0.0)] {
+        if value != normal { out += &format!("{name}({value}) ") }
+    }
+    if look.hue != 0.0 { out += &format!("hue-rotate({}deg) ", look.hue) }
+    if out.is_empty() { out } else { format!("filter: {};", out.trim_end()) }
 }
 
 /// Bends what is behind the glass at its edges, like a real lens. Only Chromium can do this, which is what Windows has.

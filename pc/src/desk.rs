@@ -104,6 +104,17 @@ pub fn panel_rects(panels: &[&Widget], canvas: Size) -> Vec<Rect> {
     out
 }
 
+/// A panel that does not go all the way from one side to the other.
+pub fn shorter(rect: Rect, panel: &Widget) -> Rect {
+    let part = panel.options.long.clamp(0.02, 1.0);
+    let at = match panel.options.sits { Align::leading => 0.0, Align::center => 0.5, Align::trailing => 1.0 };
+    match panel.edge {
+        Edge::top | Edge::bottom => Rect { x: rect.x + rect.w * (1.0 - part) * at, w: rect.w * part, ..rect },
+        Edge::left | Edge::right => Rect { y: rect.y + rect.h * (1.0 - part) * at, h: rect.h * part, ..rect },
+        Edge::none => rect,
+    }
+}
+
 /// Where widgets put by hand live: the window without its panels. Their places are parts of it, so a new bar covers nothing.
 pub fn room(canvas: Size, panels: &[(Edge, Rect)]) -> Rect {
     let mut room = area(&Tile { gap: 0.0, margin: 0.0, top: 0.0, bottom: 0.0, ..Tile::default() }, canvas, panels);
@@ -128,6 +139,17 @@ pub fn area(tile: &Tile, canvas: Size, panels: &[(Edge, Rect)]) -> Rect {
 
 /// A place for every widget, in order. Bars keep their own height, everything else shares what is left.
 pub fn tile(items: &[&Widget], tile: &Tile, area: Rect) -> Vec<Rect> {
+    let mut all = placed(items, tile, area);
+    // A strip goes on past the window, there is no other side to mirror it to.
+    if tile.flipX && tile.kind != TileKind::strip {
+        all.iter_mut().for_each(|r| r.x = area.x + area.right() - r.right());
+    }
+    if tile.flipY {
+        all.iter_mut().for_each(|r| r.y = area.y + area.bottom() - r.bottom());
+    }
+    all
+}
+fn placed(items: &[&Widget], tile: &Tile, area: Rect) -> Vec<Rect> {
     let (gap, ratio, count) = (tile.gap, tile.ratio.clamp(0.1, 0.9), items.len());
     if count == 0 {
         return vec![];
@@ -141,7 +163,67 @@ pub fn tile(items: &[&Widget], tile: &Tile, area: Rect) -> Vec<Rect> {
                 return stack(items, area, gap);
             }
             let (big, rest) = split(area, ratio, gap, !tile.beside);
-            stack(groups[0], big, gap).into_iter().chain(stack(&items[groups[0].len()..], rest, gap)).collect()
+            let first = big_ones(&groups, tile.masters);
+            stack(&items[..first], big, gap).into_iter().chain(stack(&items[first..], rest, gap)).collect()
+        }
+        TileKind::deck => {
+            let groups = groups(items);
+            if groups.len() == 1 {
+                return stack(items, area, gap);
+            }
+            let (big, rest) = split(area, ratio, gap, !tile.beside);
+            let first = big_ones(&groups, tile.masters);
+            let cards = &items[first..];
+            // Every card lets the one before it look out a little.
+            let out = tile.cards.max(0.0).min(rest.h * 0.6 / (cards.len() as f64 - 1.0).max(1.0));
+            let high = (rest.h - out * (cards.len() as f64 - 1.0)).max(1.0);
+            stack(&items[..first], big, gap).into_iter().chain((0..cards.len()).map(|n| Rect::new(rest.x, rest.y + out * n as f64, rest.w, high))).collect()
+        }
+        TileKind::centre => {
+            let groups = groups(items);
+            if groups.len() < 3 {
+                return placed(items, &Tile { kind: TileKind::main, ..tile.clone() }, area);
+            }
+            let first = big_ones(&groups, tile.masters);
+            let wide = ((area.w - gap * 2.0) * ratio).max(1.0);
+            let side = ((area.w - gap * 2.0 - wide) / 2.0).max(1.0);
+            let middle = first + (items.len() - first).div_ceil(2);
+            let column = |n: usize, w: f64| Rect::new(area.x + if n == 0 { 0.0 } else if n == 1 { side + gap } else { side + wide + gap * 2.0 }, area.y, w, area.h);
+            stack(&items[..first], column(1, wide), gap).into_iter().chain(stack(&items[first..middle], column(0, side), gap)).chain(stack(&items[middle..], column(2, side), gap)).collect()
+        }
+        TileKind::rows => {
+            let rows = (tile.columns.max(1.0) as usize).min(count);
+            let height = ((area.h - gap * (rows - 1) as f64) / rows as f64).max(1.0);
+            (0..rows)
+                .flat_map(|at| {
+                    let part = count * (at + 1) / rows - count * at / rows;
+                    let width = ((area.w - gap * (part - 1) as f64) / part as f64).max(1.0);
+                    (0..part).map(move |n| Rect::new(area.x + n as f64 * (width + gap), area.y + at as f64 * (height + gap), width, height))
+                })
+                .collect()
+        }
+        TileKind::whirl => {
+            let (groups, mut left) = (groups(items), area);
+            let last = groups.len() - 1;
+            groups
+                .into_iter()
+                .enumerate()
+                .flat_map(|(at, group)| {
+                    let mut own = left;
+                    if at < last {
+                        // To the left, up, to the right, down, and around again.
+                        let (one, two) = split(left, if at % 4 < 2 { ratio } else { 1.0 - ratio }, gap, at % 2 == 1);
+                        (own, left) = if at % 4 < 2 { (one, two) } else { (two, one) };
+                    }
+                    stack(group, own, gap)
+                })
+                .collect()
+        }
+        TileKind::zoom => placed(items, &Tile { kind: TileKind::grid, ..tile.clone() }, area),
+        TileKind::tabs => {
+            // The names of all of them need a line above.
+            let line = TABS_HIGH.min(area.h / 3.0);
+            placed(items, &Tile { kind: TileKind::single, ..tile.clone() }, Rect { y: area.y + line, h: area.h - line, ..area })
         }
         TileKind::columns => {
             let columns = (tile.columns.max(1.0) as usize).min(count);
@@ -217,6 +299,12 @@ pub fn groups<'a, 'b>(items: &'a [&'b Widget]) -> Vec<&'a [&'b Widget]> {
         }
     }
     if columns.is_empty() { vec![items] } else { columns }
+}
+pub const TABS_HIGH: f64 = 40.0;
+/// How many widgets lie in the big place: the first few groups, but never all of them.
+fn big_ones(groups: &[&[&Widget]], many: f64) -> usize {
+    let many = (many.max(1.0) as usize).min(groups.len() - 1).max(1);
+    groups[..many].iter().map(|g| g.len()).sum()
 }
 fn split(rect: Rect, ratio: f64, gap: f64, down: bool) -> (Rect, Rect) {
     let whole = ((if down { rect.h } else { rect.w }) - gap).max(2.0);

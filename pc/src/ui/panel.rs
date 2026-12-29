@@ -15,8 +15,7 @@ use crate::studio::{Studio, Tab};
 use dioxus::prelude::*;
 use serde_json::json;
 
-pub const TABS: [(Tab, &str, &str); 15] = [
-    (Tab::Rice, "rice", "bowl-chopsticks"),
+pub const TABS: [(Tab, &str, &str); 14] = [
     (Tab::Add, "add", "plus"),
     (Tab::Desktop, "desktop", "monitor"),
     (Tab::Theme, "theme", "palette"),
@@ -40,7 +39,7 @@ pub fn Panel() -> Element {
     let chrome = &layout.chrome;
     let (surface_class, look) = surface(&chrome.editor);
     let canvas = (studio.canvas)();
-    let top = if layout.window.frame == Frame::own && !(studio.fullscreen)() { layout.window.height } else { 0.0 };
+    let top = studio.board_at().1;
     let (wide, high) = (chrome.editorWidth.clamp(240.0, 1600.0), (canvas.h - 16.0) * chrome.editorHeight.clamp(0.25, 1.0));
     let mut style = format!("width: {wide}px; height: {high}px; ");
     style += &if chrome.editorFloats {
@@ -105,17 +104,17 @@ pub fn Panel() -> Element {
                         }
                     }
                     match tab {
-                        Tab::Rice => rsx! { RiceTab {} },
                         Tab::Moves => rsx! { MovesTab {} },
                         Tab::Add => rsx! { AddTab {} },
                         Tab::Desktop => rsx! { DesktopTab {} },
                         Tab::Theme => rsx! { ThemeTab {} },
                         Tab::Background => rsx! {
                             BackFields { path: "back", back: layout.back.clone() }
-                            Group { title: "weather and old screens", open: true, Fields { entries: under("effects", &layout.effects) } }
+                            h4 { {say(studio, "over everything")} }
+                            Fields { entries: under("effects", &layout.effects) }
                         },
                         Tab::Pages => rsx! { PagesTab {} },
-                        Tab::Window => rsx! { Fields { entries: under("window", &layout.window) } },
+                        Tab::Window => rsx! { WindowTab {} },
                         Tab::Mouse => rsx! {
                             Group { title: "cursor", open: true, Fields { entries: under("cursor", &layout.cursor) } }
                             Group { title: "clicks", open: true, Fields { entries: under("touch", &layout.touch) } }
@@ -163,13 +162,16 @@ fn DesktopTab() -> Element {
             }
         }
         Group { title: "how pages and widgets behave", open: true, Fields { entries: under("desk", &layout.desk).into_iter().filter(|e| !e.key.starts_with("video") && e.key != "tidied").collect::<Vec<_>>() } }
-        p { class: "hint", "How things move is under animations, and whole looks are under rice." }
+        p { class: "hint", "How things move is under animations, and what every bar, border and button looks like is under theme." }
     }
 }
 #[component]
 fn ThemeTab() -> Element {
     let studio = use_context::<Studio>();
     let layout = studio.layout.read();
+    let tile = layout.pages.first().map(|p| p.tile.clone()).unwrap_or_default();
+    type Put = fn(&mut Tile, f64);
+    let gaps: [(&'static str, f64, Put); 4] = [("between widgets", tile.gap, |t, v| t.gap = v), ("at the sides", tile.margin, |t, v| t.margin = v), ("on top", tile.top, |t, v| t.top = v), ("below", tile.bottom, |t, v| t.bottom = v)];
     rsx! {
         div { class: "presets",
             for preset in Preset::all() {
@@ -184,29 +186,88 @@ fn ThemeTab() -> Element {
             }
         }
         Fields { entries: under("theme", &layout.theme).into_iter().filter(|e| e.key != "name").collect::<Vec<_>>() }
+        Group { title: "colours for all of it", symbol: "swatch-book", Schemes {} }
+        Group { title: "gaps on every page", symbol: "layout-dashboard",
+            for (label , now , put) in gaps {
+                div { key: "{label}", class: "field", role: "group", aria_label: label,
+                    span { class: "label", {say(studio, label)} }
+                    div { class: "control",
+                        Slider { low: 0.0, high: 80.0, step: "1", value: now, label, moving: move |v: f64| studio.edit(label, |layout| layout.pages.iter_mut().for_each(|p| put(&mut p.tile, v))) }
+                    }
+                }
+            }
+        }
+        h4 { {say(studio, "every widget at once")} }
+        p { class: "hint", "What a widget says itself counts first, then what is said for its sort, then this." }
+        Fields { entries: under("all.trim", &layout.all.trim) }
+        Fields { entries: under("all", &Shared { trim: Trim::default(), ..layout.all.clone() }).into_iter().filter(|e| !e.key.starts_with("trim.")).collect::<Vec<_>>() }
+        h4 { {say(studio, "every widget of one sort")} }
+        for kind in WidgetKind::ALL.iter().copied() {
+            Group { key: "{kind.id()}", title: kind.name(), symbol: kind.icon(), small: true, OneKind { kind } }
+        }
+    }
+}
+/// Like a window rule: how every song list, every clock and so on looks.
+#[component]
+fn OneKind(kind: WidgetKind) -> Element {
+    let studio = use_context::<Studio>();
+    let said = studio.layout.read().kinds.get(kind.id()).cloned().unwrap_or_default();
+    let forget = move |_| studio.change(&format!("kinds.{}", kind.id()), Change::Remove);
+    rsx! {
+        Insides { path: "kinds.{kind.id()}", kind, look: said.look, options: said.options }
+        button { class: "wide", onclick: forget, Symbol { name: "rotate-ccw" } "nothing special for these" }
+    }
+}
+/// The bar on top and the window itself.
+#[component]
+fn WindowTab() -> Element {
+    let studio = use_context::<Studio>();
+    let look = studio.layout.read().window.clone();
+    rsx! {
+        Fields { entries: under("window", &WindowLook { modules: vec![], ..look.clone() }) }
+        Group { title: "make the bar out of pieces", symbol: "blocks", open: !look.modules.is_empty(),
+            p { class: "hint", "Like polybar or waybar: with any piece here, the bar has these instead of a title and buttons. An empty space that stretches moves the window." }
+            Modules { path: "window.modules", modules: look.modules }
+        }
     }
 }
 /// Only what the chosen kind of background uses.
 #[component]
 fn BackFields(path: String, back: Backdrop) -> Element {
     let kind = back.kind;
+    let (many, tinted, patterned) = (!back.pictures.is_empty(), back.tint.is_some(), back.pattern != Pattern::none || kind == BackKind::pattern);
     let used = move |key: &str| match key {
         "color" => true,
         "scene" | "seed" => kind == BackKind::scene,
         "lights" => kind == BackKind::scene && back.scene == Scene::blocks,
-        "color2" | "color3" => !matches!(kind, BackKind::color | BackKind::file),
+        "color2" | "color3" => !matches!(kind, BackKind::color | BackKind::file | BackKind::pattern),
         "fromCover" => !matches!(kind, BackKind::cover | BackKind::file),
         "angle" => matches!(kind, BackKind::gradient | BackKind::cover),
         "speed" => kind == BackKind::aurora,
         "file" => kind == BackKind::file,
+        "fit" | "zoom" | "placeX" | "placeY" | "flip" => matches!(kind, BackKind::cover | BackKind::file),
+        "every" | "mixed" | "swap" | "swapSeconds" => kind == BackKind::file && many,
+        "patternColor" | "patternSize" | "patternAngle" => patterned,
+        "tintHow" => tinted,
         "blur" => matches!(kind, BackKind::aurora | BackKind::cover | BackKind::file | BackKind::scene),
         _ => true,
     };
     let studio = use_context::<Studio>();
     let (seed, scene) = (format!("{path}.seed"), kind == BackKind::scene);
     rsx! {
-        Fields { entries: under(&path, &back).into_iter().filter(|e| used(&e.key.replace("back.", ""))).collect::<Vec<_>>() }
+        Fields { entries: under(&path, &Backdrop { pictures: vec![], ..back.clone() }).into_iter().filter(|e| used(&e.key.replace("back.", ""))).collect::<Vec<_>>() }
         if scene { button { class: "wide add", onclick: move |_| studio.set(&seed, &rand::random_range(1..200).to_string()), Symbol { name: "dices" } "draw another one" } }
+        if kind == BackKind::file {
+            Group { title: "more pictures that take turns", symbol: "images", open: many,
+                for (at , shot) in back.pictures.iter().enumerate() {
+                    div { key: "{at}", class: "step-line",
+                        Fields { entries: under(&format!("{path}.pictures.{}", at + 1), shot) }
+                        Order { path: "{path}.pictures.{at + 1}", at, count: back.pictures.len() }
+                    }
+                }
+                More { path: "{path}.pictures", label: "another picture" }
+            }
+        }
         if kind == BackKind::file && path == "back" { button { class: "wide", onclick: move |_| studio.paint_from(false, false), Symbol { name: "pipette" } "colour the whole app from this picture" } }
     }
 }
@@ -257,8 +318,10 @@ fn TileFields(at: usize) -> Element {
     let used = move |key: &str| match key {
         "kind" => true,
         _ if kind == TileKind::free => false,
-        "ratio" => matches!(kind, TileKind::main | TileKind::spiral),
-        "columns" => matches!(kind, TileKind::columns | TileKind::grid),
+        "ratio" => matches!(kind, TileKind::main | TileKind::spiral | TileKind::centre | TileKind::whirl | TileKind::deck | TileKind::zoom),
+        "masters" => matches!(kind, TileKind::main | TileKind::centre),
+        "cards" => kind == TileKind::deck,
+        "columns" => matches!(kind, TileKind::columns | TileKind::grid | TileKind::zoom),
         "beside" => kind == TileKind::main,
         _ => true,
     };
@@ -310,17 +373,17 @@ fn AppTab() -> Element {
         p { class: "hint", "Everything that belongs to the app itself. Nothing set means it follows the theme." }
         Group { title: "plus button", symbol: "plus", open: true,
             Fields { entries: part(&["plus", "plusInBar", "plusX", "plusY"]) }
-            ButtonFields { path: "chrome.plusLook", look: whole.plusLook.clone() }
+            Fields { entries: under("chrome.plusLook", &whole.plusLook) }
             Group { title: "what it does instead of opening this", Steps { path: "chrome.plusSteps", steps: whole.plusSteps.clone() } }
         }
         Group { title: "first screen", symbol: "sparkles",
             Fields { entries: part(&["starter", "welcomeX", "welcomeY"]) }
             Fields { entries: under("chrome.welcome", &whole.welcome) }
-            Group { title: "its big plus", ButtonFields { path: "chrome.welcomeLook", look: whole.welcomeLook.clone() } }
+            Group { title: "its big plus", Fields { entries: under("chrome.welcomeLook", &whole.welcomeLook) } }
             Group { title: "how it moves", Plays { path: "motion.welcome", plays: motion.welcome.clone() } }
         }
         Group { title: "page dots", symbol: "ellipsis",
-            Fields { entries: part(&["dots", "dotOn", "dotOff", "dotSize", "dotLong", "dotGap", "dotShape", "dotsX", "dotsY"]) }
+            Fields { entries: part(&["dots", "dotOn", "dotOff", "dotSize", "dotLong", "dotGap", "dotShape", "dotStyle", "dotsDown", "dotsX", "dotsY"]) }
             Group { title: "the box around them", Fields { entries: under("chrome.dotBox", &whole.dotBox) } }
             Group { title: "how they move", Plays { path: "motion.dots", plays: motion.dots.clone() } }
         }
@@ -338,7 +401,8 @@ fn AppTab() -> Element {
             }
         }
         Group { title: "right click menu", symbol: "mouse-pointer-click",
-            Fields { entries: part(&["menuUsual"]) }
+            Fields { entries: part(&["menuUsual", "menuSymbols", "menuTitle", "menuWidth"]) }
+            Group { title: "entry under the mouse", symbol: "mouse-pointer-2", Fields { entries: under("chrome.menuHover", &whole.menuHover) } }
             Group { title: "your own entries", open: true,
                 for (at , item) in whole.menuItems.iter().enumerate() {
                     div { key: "{at}", class: "item",
@@ -354,7 +418,9 @@ fn AppTab() -> Element {
         }
         Group { title: "handles and grid", symbol: "move", Fields { entries: part(&["pickColor", "handleFill", "handleSize", "handleShape", "gridColor"]) } }
         Group { title: "overview", symbol: "layout-grid",
+            Fields { entries: part(&["overviewSize", "overviewNames", "overviewLive"]) }
             Fields { entries: under("chrome.overview", &whole.overview) }
+            Group { title: "every page in it", symbol: "app-window", Fields { entries: under("chrome.overviewPage", &whole.overviewPage) } }
             Group { title: "how it moves", Plays { path: "motion.overview", plays: motion.overview.clone() } }
         }
         Group { title: "drawers", symbol: "inbox",
@@ -436,6 +502,7 @@ fn SavedTab() -> Element {
             }, Symbol { name: "folder-open" } "use a setup from a file…" }
         button { class: "wide", onclick: move |_| studio.page_order(json!({ "copy": studio.layout.peek().text(false) })), Symbol { name: "copy" } "copy this setup as text" }
         button { class: "wide", onclick: |_| open_folder(), Symbol { name: "folder" } "open the folder with all of it" }
+        Group { title: "ready-made looks", symbol: "sparkles", Looks {} }
         p { class: "hint", "A setup is one text file. Send it to a friend, or keep it with your dotfiles. Pictures, videos and fonts are in the files folder next to it." }
     }
 }
@@ -494,46 +561,12 @@ fn AllTab() -> Element {
 #[component]
 fn Inspect(widget: Widget, path: String) -> Element {
     let studio = use_context::<Studio>();
-    let (kind, id) = (widget.kind, widget.id.0);
-    let options = under(&format!("{path}.options"), &Options { steps: vec![], modules: vec![], lines: vec![], buttons: Default::default(), texts: Default::default(), words: Default::default(), ..widget.options.clone() });
-    let own = |keys: &[&str]| options.iter().filter(|e| keys.contains(&e.key.trim_start_matches("options."))).cloned().collect::<Vec<_>>();
-    let bar: Vec<Entry> = options.iter().filter(|e| e.path().contains(".options.bar.")).cloned().collect();
+    let id = widget.id.0;
     let place = under(&path, &Widget { binds: vec![], look: Look::default(), options: Options::default(), ..widget.clone() });
     let plain = |keys: &[&str]| place.iter().filter(|e| keys.contains(&e.key.as_str())).cloned().collect::<Vec<_>>();
     let stuck = widget.edge != Edge::none;
     rsx! {
-        Fields { entries: own(kind.options()) }
-        if matches!(kind, WidgetKind::text | WidgetKind::fetch) { Braces {} }
-        if kind == WidgetKind::fetch { Arts { path: "{path}.options.art" } }
-        if kind == WidgetKind::lyrics { Group { title: "what the sung line does", symbol: "clapperboard", open: true, Plays { path: "{path}.options.lines", plays: widget.options.lines.clone(), lines: true } } }
-        if kind == WidgetKind::panel && widget.options.modules.iter().any(|m| m.kind == ModuleKind::bars) { Group { title: "sound bars", symbol: "audio-lines", Fields { entries: own(WidgetKind::bars.options()) } } }
-        if kind == WidgetKind::button { Group { title: "what it does", open: true, Steps { path: "{path}.options.steps", steps: widget.options.steps.clone() } } }
-        if kind == WidgetKind::panel { Group { title: "pieces", open: true, Modules { path: "{path}.options.modules", modules: widget.options.modules.clone() } } }
-        for piece in kind.pieces() {
-            Group { key: "button-{piece.id}", title: if kind == WidgetKind::button { "how it looks".to_string() } else { format!("{} button", piece.name) }, symbol: piece.symbol, open: kind == WidgetKind::button,
-                ButtonFields { path: "{path}.options.buttons.{piece.id}", look: widget.options.buttons.get(piece.id).cloned().unwrap_or_default() }
-            }
-        }
-        for (part , name) in kind.texts().iter().copied() {
-            Group { key: "text-{part}", title: if name == "text" { "how the text looks" } else { name }, symbol: "type",
-                Fields { entries: under(&format!("{path}.options.texts.{part}"), &widget.options.texts.get(part).cloned().unwrap_or_default()) }
-            }
-        }
-        if kind.has_bar() || kind == WidgetKind::panel { Group { title: "bar", symbol: "sliders-horizontal", Fields { entries: bar } } }
-        if !kind.words().is_empty() {
-            Group { title: "its words", symbol: "pencil",
-                for (id , usual) in kind.words() {
-                    TextBox { key: "{id}", placeholder: usual, value: widget.options.words.get(id).cloned().unwrap_or_default(),
-                        put: {
-                            let path = format!("{path}.options.words.{id}");
-                            move |text: String| studio.set(&path, &word(&text))
-                        }
-                    }
-                }
-            }
-        }
-        Group { title: "its animations", symbol: "clapperboard", open: true, Plays { path: "{path}.look.animate", plays: widget.look.animate.clone() } }
-        Group { title: "colours, glass, border and shadow", symbol: "palette", open: true, Fields { entries: under(&format!("{path}.look"), &Look { animate: vec![], ..widget.look.clone() }) } }
+        Insides { path: path.clone(), kind: widget.kind, look: widget.look.clone(), options: widget.options.clone(), one: true }
         Group { title: "place", symbol: "move",
             Fields { entries: plain(&["name", "pinned", "edge", "shown", "floats", "share", "height"]) }
             if stuck { Fields { entries: plain(&["edgeGap"]) } } else { Fields { entries: plain(&["x", "y", "w", "h"]) } }
@@ -545,6 +578,77 @@ fn Inspect(widget: Widget, path: String) -> Element {
             button { onclick: move |_| studio.look_for_all(id), Symbol { name: "paint-roller" } span { "look for all" } }
             button { onclick: move |_| studio.remove(id), Symbol { name: "trash-2" } span { "remove" } }
         }
+    }
+}
+/// Everything about the look of a widget, for one of them or for all of its sort.
+#[component]
+fn Insides(path: String, kind: WidgetKind, look: Look, options: Options, #[props(default)] one: bool) -> Element {
+    let studio = use_context::<Studio>();
+    let all = under(&format!("{path}.options"), &Options { steps: vec![], modules: vec![], lines: vec![], buttons: Default::default(), texts: Default::default(), words: Default::default(), ..options.clone() });
+    // Plain settings, or everything inside of one set.
+    let own = |keys: &[&str]| all.iter().filter(|e| keys.contains(&e.key.trim_start_matches("options.").split('.').next().unwrap_or_default())).cloned().collect::<Vec<_>>();
+    let used = |key: &str| match key {
+        "hidesTo" => options.hides,
+        "sits" => options.long < 1.0,
+        "columns" => options.rows != RowStyle::list,
+        "stripe" | "rowLine" | "artRight" | "artSize" | "numbers" => options.rows == RowStyle::list,
+        "markColor" => options.mark != Mark::none,
+        "spinSeconds" | "hole" | "grooves" => options.spin,
+        "timeFormat" => options.clockStyle == ClockStyle::digits,
+        "dateFormat" => options.date,
+        "handColor" | "secondColor" => matches!(options.clockStyle, ClockStyle::hands | ClockStyle::rings | ClockStyle::binary),
+        "faceColor" | "handWidth" => matches!(options.clockStyle, ClockStyle::hands | ClockStyle::rings),
+        "ticks" => options.clockStyle == ClockStyle::hands,
+        "toyText" => options.toy == ToyKind::letters,
+        _ => true,
+    };
+    let first: Vec<Entry> = own(kind.options()).into_iter().filter(|e| used(e.leaf())).collect();
+    let set = |key: &str| own(&[key]);
+    let text_looks: Vec<(&str, &str)> = kind.texts().to_vec();
+    rsx! {
+        Fields { entries: first }
+        if matches!(kind, WidgetKind::text | WidgetKind::fetch | WidgetKind::gauge) { Braces {} }
+        if kind == WidgetKind::clock { Formats {} }
+        if kind == WidgetKind::fetch { Arts { path: "{path}.options.art" } }
+        if kind == WidgetKind::lyrics { Group { title: "what the sung line does", symbol: "clapperboard", open: true, Plays { path: "{path}.options.lines", plays: options.lines.clone(), lines: true } } }
+        if kind == WidgetKind::panel {
+            if one { Group { title: "pieces", open: true, Modules { path: "{path}.options.modules", modules: options.modules.clone() } } }
+            if options.islands != Islands::none { Group { title: "the islands", symbol: "square", Fields { entries: set("island") } } }
+            if !options.between.is_empty() { Group { title: "what is between the pieces", symbol: "type", Fields { entries: set("betweenLook") } } }
+            if options.modules.iter().any(|m| m.kind == ModuleKind::bars) { Group { title: "sound bars", symbol: "audio-lines", Fields { entries: own(WidgetKind::bars.options()) } } }
+        }
+        if matches!(kind, WidgetKind::cover | WidgetKind::songs | WidgetKind::player) { Group { title: "effects on the cover", symbol: "image", Fields { entries: set("artEffect") } } }
+        if matches!(kind, WidgetKind::songs | WidgetKind::shelf) {
+            Group { title: if kind == WidgetKind::songs { "every row" } else { "every tab" }, symbol: "rows-3", Fields { entries: set("rowBox") } }
+            Group { title: "under the mouse", symbol: "mouse-pointer-2", Fields { entries: set("rowHover") } }
+            Group { title: if kind == WidgetKind::songs { "the song that plays" } else { "the chosen tab" }, symbol: "play", Fields { entries: set("rowOn") } }
+        }
+        if one && kind == WidgetKind::button { Group { title: "what it does", open: true, Steps { path: "{path}.options.steps", steps: options.steps.clone() } } }
+        for piece in kind.pieces() {
+            Group { key: "button-{piece.id}", title: if kind == WidgetKind::button { "how it looks".to_string() } else { format!("{} button", piece.name) }, symbol: piece.symbol, open: one && kind == WidgetKind::button,
+                Fields { entries: under(&format!("{path}.options.buttons.{}", piece.id), &options.buttons.get(piece.id).cloned().unwrap_or_default()) }
+            }
+        }
+        for (part , name) in text_looks {
+            Group { key: "text-{part}", title: if name == "text" { "how the text looks" } else { name }, symbol: "type",
+                Fields { entries: under(&format!("{path}.options.texts.{part}"), &options.texts.get(part).cloned().unwrap_or_default()) }
+            }
+        }
+        if kind.has_bar() || kind == WidgetKind::panel { Group { title: "bar", symbol: "sliders-horizontal", Fields { entries: set("bar") } } }
+        if !kind.words().is_empty() {
+            Group { title: "its words", symbol: "pencil",
+                for (id , usual) in kind.words() {
+                    TextBox { key: "{id}", placeholder: usual, value: options.words.get(id).cloned().unwrap_or_default(),
+                        put: {
+                            let path = format!("{path}.options.words.{id}");
+                            move |text: String| studio.set(&path, &word(&text))
+                        }
+                    }
+                }
+            }
+        }
+        Group { title: "its animations", symbol: "clapperboard", open: one, Plays { path: "{path}.look.animate", plays: look.animate.clone() } }
+        Group { title: "colours, glass, border and shadow", symbol: "palette", open: one, Fields { entries: under(&format!("{path}.look"), &Look { animate: vec![], ..look.clone() }) } }
     }
 }
 #[component]
@@ -562,8 +666,24 @@ fn OneModule(path: String, module: Module, at: usize, count: usize) -> Element {
     use ModuleKind::*;
     let mut open = use_signal(|| false);
     let kind = module.kind;
-    let all = under(&path, &Module { steps: vec![], look: Default::default(), button: Default::default(), ..module.clone() });
+    let all = under(&path, &Module { steps: vec![], rightSteps: vec![], upSteps: vec![], downSteps: vec![], ..module.clone() });
     let pick = |key: &str| all.iter().filter(|e| e.leaf() == key && e.key == key).cloned().collect::<Vec<_>>();
+    let inside = |part: &str| all.iter().filter(|e| e.key.starts_with(part) && e.key[part.len()..].starts_with('.')).cloned().collect::<Vec<_>>();
+    // Which settings this sort of piece listens to.
+    let keys: &[&str] = match kind {
+        progress | volume | bars => &["width"],
+        pages if module.pagesShow == PagesShow::own => &["pagesShow", "pagesOwn"],
+        pages => &["pagesShow"],
+        gauge => &["of", "gauge", "width", "format"],
+        widgets => &["width"],
+        text => &["text"],
+        song | artist | lyric | played | left | clock | date | upNext | tiling => &["format"],
+        _ => &[],
+    };
+    let worded = !matches!(kind, button | progress | volume | bars | gap | cover | window);
+    let clicks = [("steps", "on a click", module.steps.clone()), ("rightSteps", "on a right click", module.rightSteps.clone()), ("upSteps", "wheel up", module.upSteps.clone()), ("downSteps", "wheel down", module.downSteps.clone())];
+    let output_path = format!("{path}.text");
+    let studio = use_context::<Studio>();
     rsx! {
         div { class: "item",
             div { class: "step-line",
@@ -572,19 +692,40 @@ fn OneModule(path: String, module: Module, at: usize, count: usize) -> Element {
             }
             if open() {
                 Fields { entries: pick("kind") }
-                match kind {
-                    button => rsx! {
-                        Steps { path: "{path}.steps", steps: module.steps.clone() }
-                        ButtonFields { path: "{path}.button", look: module.button.clone() }
-                    },
-                    progress | volume | bars => rsx! { Fields { entries: pick("width") } },
-                    gap | cover | window => rsx! {},
-                    _ => rsx! {
-                        if kind == text { Fields { entries: pick("text") } Braces {} }
-                        Fields { entries: under(&format!("{path}.look"), &module.look) }
-                    },
+                for key in keys.iter().copied() { Fields { key: "{key}", entries: pick(key) } }
+                if matches!(kind, clock | date) { Formats {} } else if kind == text || keys.contains(&"format") { Braces {} }
+                if kind == output {
+                    CommandField { command: module.text.clone(), put: move |new: String| studio.set(&output_path, &json!(new).to_string()) }
+                    Fields { entries: pick("every") }
+                }
+                if kind == button {
+                    Steps { path: "{path}.steps", steps: module.steps.clone() }
+                    Fields { entries: inside("button") }
+                }
+                if worded { Group { title: "how it looks", symbol: "type", small: true, Fields { entries: inside("look") } } }
+                Group { title: "its own box", symbol: "square", small: true, Fields { entries: inside("surface") } }
+                Group { title: "under the mouse", symbol: "mouse-pointer-2", small: true, Fields { entries: inside("hover") } }
+                Group { title: "what the mouse does on it", symbol: "mouse-pointer-click", small: true,
+                    for (key , title , steps) in clicks {
+                        if key != "steps" || kind != button {
+                            span { key: "t-{key}", class: "hint", "{title}" }
+                            Steps { path: "{path}.{key}", steps }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+/// How times are written, the same as in every bar on Linux.
+#[component]
+fn Formats() -> Element {
+    const PARTS: [(&str, &str); 14] = [("%H", "hour, 00 to 23"), ("%I", "hour, 01 to 12"), ("%M", "minutes"), ("%S", "seconds"), ("%p", "AM or PM"), ("%A", "Monday"), ("%a", "Mon"), ("%d", "day, 01 to 31"), ("%e", "day, 1 to 31"), ("%B", "January"), ("%b", "Jan"), ("%m", "month, 01 to 12"), ("%Y", "year"), ("%V", "week")];
+    rsx! {
+        Group { title: "how to write times", symbol: "braces", small: true,
+            div { class: "braces", for (name , about) in PARTS { span { key: "{name}", b { "{name}" } " {about}" } } }
+            p { class: "hint", "Like %H:%M, or \"%A, %d.%m.\". Empty is the usual way." }
         }
     }
 }
@@ -612,37 +753,33 @@ fn Arts(path: String) -> Element {
     }
 }
 
-// MARK: Rice
+// MARK: Ready-made looks and colours
 
+/// Somebody else's idea to start from. It stays out of the way, because making your own is the point.
 #[component]
-fn RiceTab() -> Element {
+fn Looks() -> Element {
+    let studio = use_context::<Studio>();
+    let now = studio.layout.read().theme.name.clone();
+    rsx! {
+        p { class: "hint", "Only a place to start from: everything in them is an ordinary setting that you can change afterwards. Undo brings your own look back." }
+        for (soviet , title) in [(true, "post-soviet"), (false, "others")] {
+            h4 { key: "{title}", {say(studio, title)} }
+            div { class: "rices",
+                for r in rice::RICES.iter().filter(move |r| r.soviet == soviet) {
+                    RiceCard { key: "{r.name}", name: r.name, on: now == r.name }
+                }
+            }
+        }
+    }
+}
+#[component]
+fn Schemes() -> Element {
     let studio = use_context::<Studio>();
     let layout = studio.layout.read();
     let mut find = use_signal(String::new);
     let mut pasted = use_signal(String::new);
     let words = find.read().to_lowercase();
-    let gap = layout.pages.iter().map(|p| p.tile.gap).next().unwrap_or(12.0);
-    let part = |names: &[&str]| under("theme", &layout.theme).into_iter().filter(|e| names.contains(&e.key.as_str())).collect::<Vec<_>>();
-    let theme = |names: &[&str]| part(names);
-    let mix = move |_| {
-        let (rice, scheme) = (&rice::RICES[rand::random_range(0..rice::RICES.len())], &rice::SCHEMES[rand::random_range(0..rice::SCHEMES.len())]);
-        studio.use_rice(rice.name);
-        studio.edit("scheme", |layout| rice::paint(layout, scheme.name, &scheme.colors));
-    };
-    let list = |soviet: bool| rice::RICES.iter().filter(move |r| r.soviet == soviet);
-    let now = layout.theme.name.clone();
     rsx! {
-        p { class: "hint", "One click changes the whole look. Your widgets, words, keys and own animations stay, and undo brings the old look back." }
-        for (soviet , title) in [(true, "post-soviet"), (false, "more rices")] {
-            h4 { key: "{title}", {say(studio, title)} }
-            div { class: "rices",
-                for r in list(soviet) {
-                    RiceCard { key: "{r.name}", name: r.name, on: now == r.name }
-                }
-            }
-        }
-        button { class: "wide add", onclick: mix, Symbol { name: "shuffle" } {say(studio, "mix me one")} }
-        h4 { {say(studio, "colours for all of it")} }
         div { class: "step-line",
             button { onclick: move |_| studio.paint_from(true, false), Symbol { name: "pipette" } "from the cover" }
             button { onclick: move |_| studio.paint_from(true, true), Symbol { name: "sun" } "light, from the cover" }
@@ -667,16 +804,6 @@ fn RiceTab() -> Element {
                 if let Some((name, colors)) = rice::read_scheme(&text) { studio.edit("scheme", |layout| rice::paint(layout, &name, &colors)) }
             } }
         }
-        Group { title: "borders, corners and gaps", symbol: "square-dashed", open: true,
-            div { class: "field", role: "group", aria_label: "gaps on every page",
-                span { class: "label", {say(studio, "gaps on every page")} }
-                div { class: "control",
-                    Slider { low: 0.0, high: 60.0, step: "1", value: gap, label: "Gaps", moving: move |v: f64| studio.edit("gaps", |layout| layout.pages.iter_mut().for_each(|p| (p.tile.gap, p.tile.margin, p.tile.top, p.tile.bottom) = (v, v, v, v))) }
-                }
-            }
-            Fields { entries: theme(&["behindText", "radius", "border", "border2", "borderWidth", "borderSpin", "borderHover", "others", "shadow", "shadowSize", "frameTop", "frameFill", "frameText"]) }
-        }
-        Group { title: "weather and old screens", symbol: "snowflake", Fields { entries: under("effects", &layout.effects) } }
     }
 }
 /// A little window in the colours, corners and borders of the rice.
@@ -719,8 +846,8 @@ fn MovesTab() -> Element {
     let motion = &layout.motion;
     let mine = layout.animations.clone();
     let count = mine.len();
-    let lists: [(&str, &str, &str, &Vec<Play>); 11] = [
-        ("widgets", "every widget", "layout-grid", &motion.widgets), ("buttons", "every button", "circle-dot", &motion.buttons), ("rows", "songs in lists", "list-music", &motion.rows), ("page", "pages", "layers", &motion.page),
+    let lists: [(&str, &str, &str, &Vec<Play>); 13] = [
+        ("widgets", "every widget", "layout-grid", &motion.widgets), ("buttons", "every button", "circle-dot", &motion.buttons), ("text", "every text", "type", &motion.text), ("cover", "covers", "disc-3", &motion.cover), ("rows", "songs in lists", "list-music", &motion.rows), ("page", "pages", "layers", &motion.page),
         ("editor", "this editor", "brush", &motion.editor), ("menu", "right click menu", "mouse-pointer-click", &motion.menu), ("message", "messages", "message-circle", &motion.message), ("welcome", "first screen", "sparkles", &motion.welcome),
         ("overview", "overview", "layout-dashboard", &motion.overview), ("drawer", "drawers", "inbox", &motion.drawer), ("dots", "page dots", "ellipsis", &motion.dots),
     ];
@@ -827,15 +954,17 @@ pub fn ContextMenu() -> Element {
     let usual: Vec<(&str, &str)> = match widget {
         _ if !chrome.menuUsual => vec![],
         Some(_) => vec![("paintbrush", "customise this"), ("copy", "duplicate"), ("bring-to-front", "to the front"), ("trash-2", "remove")],
-        None => vec![("paintbrush", "customise"), ("bowl-chopsticks", "rice"), ("type", "text here"), ("circle-dot", "button here"), ("layout-grid", "overview"), ("undo-2", "undo")],
+        None => vec![("paintbrush", "customise"), ("type", "text here"), ("circle-dot", "button here"), ("layout-grid", "overview"), ("undo-2", "undo")],
     };
     let canvas = (studio.canvas)();
-    let top = if layout.window.frame == Frame::own { layout.window.height } else { 0.0 };
-    let high = (own.len() + usual.len()) as f64 * chrome.menu.size.map_or(38.0, |s| s * 1.35 + 18.0) + 16.0;
-    let (x, y) = (menu.at.0.min(canvas.w - 220.0).max(0.0), menu.at.1.min(canvas.h + top - high).max(0.0));
-    let at = (menu.at.0, menu.at.1 - top);
+    let (left, top) = studio.board_at();
+    let high = (own.len() + usual.len()) as f64 * chrome.menu.size.map_or(38.0, |s| s * 1.35 + 18.0) + if chrome.menuTitle.is_empty() { 16.0 } else { 48.0 };
+    let (x, y) = (menu.at.0.min(canvas.w + left - chrome.menuWidth - 30.0).max(0.0), menu.at.1.min(canvas.h + top - high).max(0.0));
+    let at = (menu.at.0 - left, menu.at.1 - top);
     let (class, look) = surface(&chrome.menu);
     let moves = anim::style(&layout, &[], &layout.motion.menu, 0);
+    let (mut state_class, mut state_style) = (String::new(), String::new());
+    super::dress::state('h', &chrome.menuHover, &mut state_class, &mut state_style);
     let pick = move |name: &str| {
         studio.menu.set(None);
         match (name, widget) {
@@ -843,7 +972,6 @@ pub fn ContextMenu() -> Element {
             ("duplicate", Some(id)) => { studio.customise(true); studio.duplicate(id) }
             ("to the front", Some(id)) => studio.raise(id),
             ("remove", Some(id)) => studio.remove(id),
-            ("rice", _) => { studio.tab.set(Tab::Rice); studio.customise(true) }
             ("text here", _) => studio.add(WidgetKind::text, Some(at)),
             ("button here", _) => studio.add(WidgetKind::button, Some(at)),
             ("overview", _) => studio.act(&Step::new(Action::overview)),
@@ -853,13 +981,14 @@ pub fn ContextMenu() -> Element {
     };
     rsx! {
         Veil { onclick: move |_| studio.menu.set(None) }
-        div { class: "menu moves {class}", style: "left: {x}px; top: {y}px; {look} {moves}", role: "menu",
+        div { class: "menu moves {class}", style: "left: {x}px; top: {y}px; min-width: {chrome.menuWidth}px; {look} {moves}", role: "menu",
+            if !chrome.menuTitle.is_empty() { div { class: "menu-title", "{chrome.menuTitle}" } }
             for (symbol , name) in usual {
-                button { key: "{name}", disabled: name == "undo" && !studio.can_undo(), onclick: { let mut pick = pick; move |_| pick(name) }, Symbol { name: symbol } {say(studio, name)} }
+                button { key: "{name}", class: state_class.clone(), style: state_style.clone(), disabled: name == "undo" && !studio.can_undo(), onclick: { let mut pick = pick; move |_| pick(name) }, if chrome.menuSymbols { Symbol { name: symbol } } {say(studio, name)} }
             }
             for (n , item) in own.into_iter().enumerate() {
-                button { key: "own-{n}", onclick: move |_| { studio.menu.set(None); studio.run(&item.steps) },
-                    Symbol { name: item.symbol.clone().filter(|s| !s.is_empty()).unwrap_or(item.steps.first().map_or("circle", |s| s.action.icon()).into()) }
+                button { key: "own-{n}", class: state_class.clone(), style: state_style.clone(), onclick: move |_| { studio.menu.set(None); studio.run(&item.steps) },
+                    if chrome.menuSymbols { Symbol { name: item.symbol.clone().filter(|s| !s.is_empty()).unwrap_or(item.steps.first().map_or("circle", |s| s.action.icon()).into()) } }
                     "{item.name}"
                 }
             }

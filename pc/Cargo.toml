@@ -1,6 +1,6 @@
 [package]
 name = "insomniac"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "A music player where you can customise everything"
 
@@ -14,7 +14,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 rfd = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
 tokio = { version = "1", features = ["time", "rt"] }
 
 [target.'cfg(windows)'.dependencies]

@@ -20,7 +20,6 @@ use tokio::time::sleep;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tab {
-    Rice,
     Add,
     Desktop,
     Theme,
@@ -90,6 +89,9 @@ pub struct Studio {
     /// Where the mouse holds the endless canvas.
     pub hold: Signal<Option<(f64, f64)>>,
     pub cover: Signal<Option<Color>>,
+    /// Which of the background's pictures is shown.
+    pub picture: Signal<usize>,
+    pictured: CopyValue<Instant>,
     /// The widget each page last moved to, for strips and pages that show one at a time.
     pub front: Signal<BTreeMap<u64, u64>>,
     called: Signal<BTreeSet<u64>>,
@@ -122,6 +124,8 @@ impl Studio {
             panning: Signal::default(),
             hold: Signal::default(),
             cover: Signal::default(),
+            picture: Signal::default(),
+            pictured: CopyValue::new(Instant::now()),
             front: Signal::default(),
             called: Signal::default(),
             css: Signal::new(std::fs::read_to_string(home::css()).unwrap_or_default()),
@@ -280,21 +284,25 @@ impl Studio {
         let (panels, pinned): (Vec<&Widget>, Vec<&Widget>) = all.partition(|w| w.edge != Edge::none);
         let shown: Vec<&Widget> = panels.into_iter().filter(|w| (self.arranging)() || !self.hidden(w)).collect();
         let rects = desk::panel_rects(&shown, canvas);
-        let room = self.room_beside(shown.iter().map(|w| w.edge).zip(rects.iter().copied()).collect());
-        let panels = shown.into_iter().zip(rects).map(|(w, rect)| Placed { widget: w.clone(), rect, place: Place::Edge });
-        panels.chain(pinned.into_iter().map(|w| Placed { widget: w.clone(), rect: w.rect_in(room, false), place: Place::Free })).collect()
+        let panels: Vec<Placed> = shown.into_iter().zip(rects).map(|(w, rect)| (layout.dressed(w), rect)).map(|(w, rect)| Placed { rect: desk::shorter(rect, &w), widget: w, place: Place::Edge }).collect();
+        let room = self.room_beside(Self::taken(&panels));
+        panels.into_iter().chain(pinned.into_iter().map(|w| Placed { widget: layout.dressed(w), rect: w.rect_in(room, false), place: Place::Free })).collect()
+    }
+    /// The sides that panels take away from everything else. One that hides takes nothing.
+    fn taken(panels: &[Placed]) -> Vec<(Edge, Rect)> {
+        panels.iter().filter(|p| p.place == Place::Edge && !p.widget.options.hides).map(|p| (p.widget.edge, p.rect)).collect()
     }
     fn room_beside(self, panels: Vec<(Edge, Rect)>) -> Rect {
         let canvas = (self.canvas)();
         if self.endless() || !self.layout.read().desk.room { Rect::new(0.0, 0.0, canvas.w, canvas.h) } else { desk::room(canvas, &panels) }
     }
     pub fn room(self) -> Rect {
-        self.room_beside(self.fixed().into_iter().filter(|p| p.place == Place::Edge).map(|p| (p.widget.edge, p.rect)).collect())
+        self.room_beside(Self::taken(&self.fixed()))
     }
     pub fn placed(self, at: usize) -> Vec<Placed> {
         let (layout, canvas) = (self.layout.read(), (self.canvas)());
         let Some(page) = layout.pages.get(at) else { return vec![] };
-        let panels: Vec<(Edge, Rect)> = self.fixed().into_iter().filter(|p| p.place == Place::Edge).map(|p| (p.widget.edge, p.rect)).collect();
+        let panels = Self::taken(&self.fixed());
         let arranging = (self.arranging)();
         let mut own: Vec<&Widget> = page.widgets.iter().filter(|w| !w.everywhere() && (arranging || !self.hidden(w))).collect();
         let endless = self.endless() && !page.drawer;
@@ -304,20 +312,65 @@ impl Studio {
         if tiles {
             let tiled: Vec<&Widget> = own.iter().copied().filter(|w| !w.floats).collect();
             own.retain(|w| w.floats);
-            let rects = desk::tile(&tiled, &page.tile, desk::area(&page.tile, canvas, &panels));
-            out.extend(tiled.into_iter().zip(rects).map(|(w, rect)| Placed { widget: w.clone(), rect, place: Place::Tiled }));
+            let mut tile = page.tile.clone();
+            if tile.smart && tiled.len() == 1 {
+                (tile.gap, tile.margin, tile.top, tile.bottom) = (0.0, 0.0, 0.0, 0.0);
+            }
+            let area = desk::area(&tile, canvas, &panels);
+            let mut rects = desk::tile(&tiled, &tile, area);
+            // The chosen one lies big in the middle, on top of the others.
+            if tile.kind == TileKind::zoom && tiled.len() > 1 {
+                let chosen = self.front.read().get(&page.id.0).and_then(|id| tiled.iter().position(|w| w.id.0 == *id)).unwrap_or(0);
+                let (w, h) = (area.w * tile.ratio.max(0.3), area.h * tile.ratio.max(0.3));
+                rects[chosen] = Rect::new(area.x + (area.w - w) / 2.0, area.y + (area.h - h) / 2.0, w, h);
+            }
+            out.extend(tiled.into_iter().zip(rects).map(|(w, rect)| Placed { widget: layout.dressed(w), rect, place: Place::Tiled }));
         }
-        out.extend(own.into_iter().map(|w| Placed { widget: w.clone(), rect: w.rect_in(room, endless), place: Place::Free }));
+        out.extend(own.into_iter().map(|w| Placed { widget: layout.dressed(w), rect: w.rect_in(room, endless), place: Place::Free }));
         out
     }
     /// The big widgets that take turns, or that a strip moves between.
-    fn turns(self, at: usize) -> Vec<u64> {
+    pub fn turns(self, at: usize) -> Vec<u64> {
         self.placed(at).iter().filter(|p| p.place == Place::Tiled && p.widget.tile_height().is_none()).map(|p| p.widget.id.0).collect()
     }
     pub fn in_front(self, at: usize) -> Option<u64> {
         let page = self.layout.read().pages.get(at)?.id.0;
         let turns = self.turns(at);
         self.front.read().get(&page).copied().filter(|id| turns.contains(id)).or(turns.first().copied())
+    }
+    /// Brings one widget of the open page to where it can be seen.
+    pub fn to_front(mut self, id: u64) {
+        let at = self.page.now();
+        let Some((page, tile)) = self.layout.peek().pages.get(at).map(|p| (p.id.0, p.tile.kind)) else { return };
+        match tile {
+            TileKind::free => self.raise(id),
+            TileKind::strip => self.page_order(serde_json::json!({ "show": format!("widget-{id}") })),
+            _ => drop(self.front.write().insert(page, id)),
+        }
+    }
+    /// Where the board starts inside the window, below the bar on top and inside the space around it.
+    pub fn board_at(self) -> (f64, f64) {
+        let look = &self.layout.peek().window;
+        let margin = look.margin.max(0.0);
+        (margin, margin + if look.frame == Frame::own && !look.bottom && !self.fullscreen.now() { look.height } else { 0.0 })
+    }
+    /// The next of the background's pictures, or any other one.
+    pub fn next_picture(mut self) {
+        self.pictured.set(Instant::now());
+        let layout = self.layout.peek();
+        let back = layout.pages.get(self.page.now()).and_then(|p| p.back.as_ref()).unwrap_or(&layout.back);
+        let (count, now, mixed) = (back.shots().len(), self.picture.now(), back.mixed);
+        drop(layout);
+        if count > 1 {
+            let by = if mixed { rand::random_range(1..count) } else { 1 };
+            self.picture.set((now + by) % count);
+        }
+    }
+    pub fn change_pictures(self) {
+        let every = self.layout.peek().back.every;
+        if every > 0.0 && self.pictured.peek().elapsed().as_secs_f64() > every * 60.0 {
+            self.next_picture();
+        }
     }
     /// The left top corner of a page on the endless canvas, in pixels.
     pub fn origin(self, at: usize) -> (f64, f64) {
@@ -388,8 +441,10 @@ impl Studio {
             return self.drawer.set(Some(to));
         }
         self.drawer.set(None);
+        let moved = self.page.now() != to;
         self.page.set(to);
         self.picked.set(None);
+        if moved { self.happened(Moment::page) }
         if self.endless() {
             self.camera.set(self.home_camera(to));
         }
@@ -866,6 +921,18 @@ impl Studio {
                 let on = !self.layout.peek().window.onTop;
                 self.set("window.onTop", if on { "on" } else { "off" });
             }
+            Action::set => {
+                let mut problems = vec![];
+                self.edit("", |layout| problems = setting::apply(&step.name, layout));
+                self.complain(&problems);
+            }
+            Action::swap => {
+                let mut wrong = None;
+                self.edit("", |layout| wrong = setting::swap(layout, &step.name).err());
+                if let Some(why) = wrong { music.say(Notice::badSwap, &[("why", &why)]) }
+            }
+            Action::picture => self.next_picture(),
+            Action::run => if !crate::command::start(&step.name) { music.say(Notice::askFirst, &[("command", &step.name)]) },
             Action::minimise => window().window.set_minimized(true),
             Action::close => {
                 self.save_now();
@@ -903,7 +970,8 @@ impl Studio {
     }
     pub fn happened(mut self, moment: Moment) {
         let (hour, minute) = crate::ui::widgets::time_now();
-        let is_now = |r: &Rule| r.when != Moment::clock || (r.hour as u32, r.minute as u32) == (hour, minute);
+        let song = self.music.queue.peek().current().map(|e| format!("{} {}", e.track.title, e.track.artist).to_lowercase()).unwrap_or_default();
+        let is_now = |r: &Rule| (r.when != Moment::clock || (r.hour as u32, r.minute as u32) == (hour, minute)) && (r.about.trim().is_empty() || song.contains(&r.about.trim().to_lowercase()));
         let steps: Vec<Step> = self.layout.peek().rules.iter().filter(|r| r.on && r.when == moment && is_now(r)).flat_map(|r| r.steps.clone()).collect();
         if steps.is_empty() {
             return;

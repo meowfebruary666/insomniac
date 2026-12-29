@@ -92,7 +92,23 @@ impl Ease {
             Ease::hurry => "cubic-bezier(.6,0,.9,.3)",
             Ease::even => "linear",
             Ease::jumps => "steps(3)",
+            Ease::own => "ease",
         }
+    }
+}
+/// Four numbers, the way Hyprland and every curve editor on the web write them.
+pub fn bezier(text: &str) -> String {
+    let all: Vec<f64> = text.trim().trim_start_matches("cubic-bezier").trim_matches(['(', ')', ' ', ';']).split(',').filter_map(|n| n.trim().parse().ok()).filter(|n: &f64| n.is_finite()).collect();
+    match all[..] {
+        [a, b, c, d] => format!("cubic-bezier({},{},{},{})", short(a.clamp(0.0, 1.0)), short(b), short(c.clamp(0.0, 1.0)), short(d)),
+        _ => "ease".into(),
+    }
+}
+fn eased(own: &[Animation], play: &Play) -> String {
+    match play.ease {
+        Some(Ease::own) => bezier(&play.bezier),
+        Some(ease) => ease.css().into(),
+        None => find(own, &play.play).map_or("ease".into(), |(_, a)| if a.ease == Ease::own { bezier(&a.bezier) } else { a.ease.css().into() }),
     }
 }
 impl Cue {
@@ -173,7 +189,7 @@ pub fn shorthand(own: &[Animation], play: &Play, speed: f64, wait: f64) -> Strin
     let times = if times <= 0.0 && (play.when.lasts() || play.when == Cue::shows) { "infinite".to_string() } else { short(times.max(1.0)) };
     let rest = format!(
         "{}s {} {}s {times} {} {} {}",
-        short(seconds), play.ease.unwrap_or(animation.ease).css(), short(play.delay / speed.max(0.05) + wait),
+        short(seconds), eased(own, play), short(play.delay / speed.max(0.05) + wait),
         if play.back { "alternate" } else { "normal" }, if play.stay { "both" } else { "backwards" },
         if play.when == Cue::playing { "var(--beat, running)" } else { "running" },
     );
@@ -213,7 +229,7 @@ pub const SETS: [(&str, &str, &str); 6] = [
 pub fn wear(layout: &mut Layout, name: &str) -> bool {
     let Some(set) = SETS.iter().find(|s| s.0 == name) else { return false };
     let old = std::mem::take(&mut layout.motion);
-    layout.motion = Motion { press: old.press, hover: old.hover, wobble: old.wobble, speed: old.speed, ..Motion::default() };
+    layout.motion = Motion { curve: old.curve, bezier: old.bezier, moveSeconds: old.moveSeconds, press: old.press, hover: old.hover, wobble: old.wobble, speed: old.speed, ..Motion::default() };
     crate::setting::apply(set.2, layout).is_empty()
 }
 

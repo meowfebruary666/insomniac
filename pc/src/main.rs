@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod anim;
 mod cli;
+mod command;
 mod desk;
 mod home;
 mod model;

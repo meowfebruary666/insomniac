@@ -43,6 +43,7 @@ const scrolls = (el, dx, dy) => {
 let resting
 addEventListener('wheel', (e) => {
   if (e.ctrlKey) e.preventDefault()
+  if (e.target.closest?.('[data-wheel]')) return e.preventDefault()
   if (!e.target.closest?.('#board')) return
   const strip = e.target.closest('.strip')
   if (strip && !e.ctrlKey && !scrolls(e.target, 0, e.deltaY)) {
@@ -133,6 +134,39 @@ addEventListener('mousemove', (e) => {
   const at = x && y ? y + x : ''
   if (at !== corner && (corner = at) && wants(board, at)) post({ touch: at, widget: null })
 })
+// Where the mouse is, for backgrounds that move with it, and the pieces of a dock that grow when it comes near.
+let near = false
+addEventListener('mousemove', (e) => {
+  if (near) return
+  near = true
+  requestAnimationFrame(() => {
+    near = false
+    for (const el of document.querySelectorAll('.scenery .whole[style*="--mouse-x"]')) {
+      el.parentElement.style.setProperty('--mouse-x', (mouse.x / innerWidth - 0.5).toFixed(3))
+      el.parentElement.style.setProperty('--mouse-y', (mouse.y / innerHeight - 0.5).toFixed(3))
+    }
+    for (const dock of document.querySelectorAll('.dock.grows')) {
+      const box = dock.getBoundingClientRect(), tall = dock.classList.contains('tall'), most = Number(dock.style.getPropertyValue('--grow'))
+      const inside = mouse.x > box.left - 4 && mouse.x < box.right + 4 && mouse.y > box.top - 4 && mouse.y < box.bottom + 4
+      for (const piece of dock.querySelectorAll('.piece:not(.gap)')) {
+        const own = piece.getBoundingClientRect(), far = tall ? mouse.y - (own.top + own.height / 2) : mouse.x - (own.left + own.width / 2), reach = Math.max(own.width, own.height, 40) * 2
+        piece.firstElementChild?.style.setProperty('scale', inside ? (1 + (most - 1) * Math.max(0, 1 - (far / reach) ** 2)).toFixed(3) : '')
+      }
+    }
+  })
+}, { passive: true })
+document.addEventListener('mouseleave', () => document.querySelectorAll('.dock.grows .piece > *').forEach((el) => el.style.removeProperty('scale')))
+
+// Words too long for their place go past, if they are asked to. Short ones stay still.
+setInterval(() => {
+  for (const el of document.querySelectorAll('.marquee > i')) {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const long = range.getBoundingClientRect().width, goes = long > el.parentElement.clientWidth + 1
+    if (goes) el.style.setProperty('--long', `${((long + 40) / Number(el.parentElement.dataset.speed || 40)).toFixed(2)}s`)
+    if ((el.dataset.goes === 'true') !== goes) el.dataset.goes = goes
+  }
+}, 700)
 addEventListener('focus', () => post({ focus: true }))
 addEventListener('blur', () => setTimeout(() => document.hasFocus() || post({ focus: false })))
 

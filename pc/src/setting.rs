@@ -158,6 +158,10 @@ pub trait Setting: Clone + PartialEq {
     fn plain(&self, normal: &Self) -> Self {
         normal.clone()
     }
+    /// What is set here, and for the rest what is said for all things of its sort.
+    fn over(&self, base: &Self, normal: &Self) -> Self {
+        if self == normal { base.clone() } else { self.clone() }
+    }
 }
 
 fn unknown(keys: &[&str]) -> Done {
@@ -321,6 +325,14 @@ impl<T: Setting + Default> Setting for BTreeMap<String, T> {
     fn plain(&self, _: &Self) -> Self {
         if T::LEAF { Self::new() } else { self.iter().map(|(key, item)| (key.clone(), item.plain(&T::default()))).collect() }
     }
+    fn over(&self, base: &Self, _: &Self) -> Self {
+        let mut all = base.clone();
+        for (key, item) in self {
+            let new = all.get(key).map_or_else(|| item.clone(), |old| item.over(old, &T::default()));
+            all.insert(key.clone(), new);
+        }
+        all
+    }
 }
 
 /// Tells widgets and pages apart while the app runs. It is not a setting, so it never shows up anywhere.
@@ -368,6 +380,9 @@ macro_rules! settings {
             fn plain(&self, normal: &Self) -> Self {
                 Self { $($field: $crate::setting::Setting::plain(&self.$field, &normal.$field),)* }
             }
+            fn over(&self, base: &Self, normal: &Self) -> Self {
+                Self { $($field: $crate::setting::Setting::over(&self.$field, &base.$field, &normal.$field),)* }
+            }
         }
     )*};
     (@range) => { None };
@@ -412,6 +427,26 @@ impl<T: Copy + 'static, S: dioxus::signals::ReadableExt<Target = T>> Now<T> for 
     fn now(&self) -> T {
         *self.peek()
     }
+}
+
+/// `chrome.dots` switches between on and off, `theme.radius = 0 | 12 | 30` goes on to the next of these.
+pub fn swap(all: &mut impl Setting, text: &str) -> Done {
+    let (path, values) = text.split_once('=').map_or((text.trim(), ""), |(p, v)| (p.trim(), v.trim()));
+    let path = crate::model::todays_name(path);
+    let now = entries(all).into_iter().find(|e| e.path() == path).ok_or_else(|| format!("there is no setting called {path}"))?.value;
+    let choices: Vec<String> = match (&now, values) {
+        (_, v) if !v.is_empty() => v.split('|').map(|v| v.trim().to_string()).collect(),
+        (Value::Flag(_), _) => vec!["on".into(), "off".into()],
+        (Value::Choice(_, all), _) => all.iter().map(|c| c.0.to_string()).collect(),
+        _ => return Err(format!("say between what, like {path} = 1 | 2")),
+    };
+    let same = |v: &str| v.trim_matches('"') == now.write().trim_matches('"');
+    let next = choices.iter().position(|c| same(c)).map_or(0, |at| (at + 1) % choices.len());
+    let mut copy = all.clone();
+    let wrong = apply(&format!("{path} = {}", choices[next]), &mut copy);
+    if let Some(first) = wrong.into_iter().next() { return Err(first.text) }
+    *all = copy;
+    Ok(())
 }
 
 // MARK: The whole setup as text

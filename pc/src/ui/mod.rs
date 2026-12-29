@@ -1,7 +1,9 @@
 pub mod board;
+pub mod dress;
 pub mod fields;
 pub mod panel;
 pub mod parts;
+pub mod toys;
 pub mod widgets;
 
 use crate::anim;
@@ -32,25 +34,27 @@ pub fn App() -> Element {
 
     let layout = studio.layout.read();
     let beat = if (music.state)() == State::Playing { "running" } else { "paused" };
-    let vars = format!("{} --beat: {beat};", root_vars(&layout, (studio.cover)()));
+    let vars = format!("{} --beat: {beat}; {}", root_vars(&layout, (studio.cover)()), over_everything(&layout.effects));
     let arranging = (studio.arranging)();
     let keys = layout.keys.iter().map(|k| tidy_keys(&k.keys)).collect::<Vec<_>>().join(" ");
     let binds = names(&layout.binds);
     let look = layout.window.clone();
     let full = (studio.fullscreen)();
-    let border = look.border.map(|c| format!("box-shadow: inset 0 0 0 {}px {};", look.borderWidth, css(c))).unwrap_or_default();
+    
     let corners = if full || look.frame == Frame::system { 0.0 } else { look.corners };
     let cursor = layout.cursor.clone();
+    let spins = if look.borderSpin > 0.0 { "running" } else { "paused" };
     rsx! {
         style { dangerous_inner_html: STYLE }
         style { dangerous_inner_html: anim::READY_CSS.as_str() }
+        style { dangerous_inner_html: dress::STATES.as_str() }
         style { dangerous_inner_html: anim::own_css(&layout.animations) }
         style { dangerous_inner_html: faces(&layout) }
         style { dangerous_inner_html: layout.effects.css.replace("</", "<\\/") }
         style { dangerous_inner_html: studio.css.read().replace("</", "<\\/") }
         div {
             id: "app",
-            class: format!("{}{}", if arranging { "arranging" } else { "" }, if layout.theme.others < 1.0 && !arranging { " focuses" } else { "" }),
+            class: format!("{}{}", if arranging { "arranging" } else { "" }, if !arranging { others(&layout.theme) } else { "" }),
             style: "{vars} border-radius: {corners}px;",
             "data-keys": keys,
             "data-arranging": arranging,
@@ -63,6 +67,7 @@ pub fn App() -> Element {
             if look.frame == Frame::own && !full { Titlebar {} }
             div {
                 id: "board",
+                style: if look.margin > 0.0 { "margin: {look.margin}px;" },
                 "data-binds": binds,
                 oncontextmenu: move |e| {
                     e.prevent_default();
@@ -79,7 +84,13 @@ pub fn App() -> Element {
             if cursor.pet {
                 div { id: "pet", "data-speed": cursor.petSpeed, style: "width: {cursor.petSize}px; height: {cursor.petSize}px;", Cat { fur: cursor.petFur, lines: Color::hex(0x1b1a1c, 1.0) } }
             }
-            div { class: "window-border", style: border }
+            if cursor.trail != Trail::none { canvas { id: "trail", style: "color: {css(cursor.trailColor)};", "data-kind": cursor.trail.id(), "data-size": cursor.trailSize, "data-long": cursor.trailLong } }
+            if let Some(color) = look.border {
+                match look.border2 {
+                    Some(second) => rsx! { div { class: "window-border rim", style: "padding: {look.borderWidth}px; --one: {css(color)}; --two: {css(second)}; animation-duration: {look.borderSpin.max(0.01)}s; animation-play-state: {spins};" } },
+                    None => rsx! { div { class: "window-border", style: "box-shadow: inset 0 0 0 {look.borderWidth}px {css(color)};" } },
+                }
+            }
             if look.frame != Frame::system && !full { Edges {} }
         }
     }
@@ -114,7 +125,18 @@ fn Titlebar() -> Element {
     if let Some(name) = &look.titleFont {
         style += &format!("font-family: {};", font(name));
     }
+    if look.bottom { style += "order: 2;" }
+    style += &dress::Dress::new(&look.trim, 0.0).whole(vec![]);
     style += &look.css;
+    if !look.modules.is_empty() {
+        // The same pieces a panel is made of.
+        let widget = Widget { kind: WidgetKind::panel, options: Options { modules: look.modules.clone(), ..Options::default() }, ..Widget::default() };
+        return rsx! {
+            div { class: "titlebar pieces", style, onmousedown: move |e| if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) { window().drag() },
+                widgets::Dock { widget, w: 0.0, h: look.height, tall: false }
+            }
+        };
+    }
     let align = match look.titleAlign { Align::leading => "left", Align::center => "center", Align::trailing => "right" };
     rsx! {
         div {
@@ -137,6 +159,15 @@ pub fn WindowButtons() -> Element {
     let studio = use_context::<Studio>();
     let look = studio.layout.read().window.clone();
     let press = move |action| move |_| studio.act(&Step::new(action));
+    if look.style == BarButtons::words {
+        return rsx! {
+            div { class: "window-buttons words", style: "zoom: {look.buttonSize}; gap: {look.buttonGap}px;", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
+                button { style: "--own: {css(look.minimiseColor)};", aria_label: "Minimise", onclick: press(Action::minimise), "[-]" }
+                button { style: "--own: {css(look.maximiseColor)};", aria_label: "Maximise", onclick: |_| window().toggle_maximized(), "[+]" }
+                button { style: "--own: {css(look.closeColor)};", aria_label: "Close", onclick: press(Action::close), "[x]" }
+            }
+        };
+    }
     rsx! {
         div { class: "window-buttons {look.style.id()}", style: "zoom: {look.buttonSize}; gap: {look.buttonGap}px;", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
             button { style: "--own: {css(look.minimiseColor)};", aria_label: "Minimise", onclick: press(Action::minimise), Symbol { name: "minus" } }
@@ -177,7 +208,7 @@ fn Pop() -> Element {
 /// Listens to the page for as long as the app runs.
 fn listen(studio: Studio) {
     let mut orders = studio.music.orders;
-    let eval = document::eval(include_str!("../../assets/page.js"));
+    let eval = document::eval(concat!(include_str!("../../assets/toys.js"), include_str!("../../assets/page.js")));
     orders.set(Some(eval));
     spawn(async move {
         let mut eval = eval;
@@ -211,6 +242,9 @@ fn listen(studio: Studio) {
                 _ = std::fs::write(reply, answer);
             }
             hear_sound(studio);
+            if ticks % 10 == 5 {
+                studio.change_pictures();
+            }
             if ticks % 10 == 0 {
                 crate::remember_window();
             }
@@ -230,7 +264,8 @@ fn listen(studio: Studio) {
 fn hear_sound(studio: Studio) {
     let layout = studio.layout.peek();
     let shows = |w: &Widget| w.options.soundListen && (w.kind == WidgetKind::bars || w.kind == WidgetKind::panel && w.options.modules.iter().any(|m| m.kind == ModuleKind::bars));
-    crate::sound::want(studio.music.state.now() == State::Playing && layout.pages.iter().flat_map(|p| &p.widgets).any(shows));
+    let bar = layout.window.modules.iter().any(|m| m.kind == ModuleKind::bars);
+    crate::sound::want(studio.music.state.now() == State::Playing && layout.pages.iter().flat_map(|p| &p.widgets).any(shows) || bar && studio.music.state.now() == State::Playing);
 }
 
 fn hear(mut studio: Studio, message: &Value) {
@@ -356,7 +391,7 @@ fn follow(studio: Studio) {
         // Only looked at when something moves with it, or the lyrics would be fetched for nothing.
         let wanted = |all: &[Play]| all.iter().any(|p| p.when == Cue::line);
         let layout = studio.layout.read();
-        let some = layout.pages.iter().flat_map(|p| &p.widgets).any(|w| wanted(&w.look.animate) || w.options.buttons.values().any(|b| wanted(&b.animate))) || [&layout.motion.widgets, &layout.motion.buttons, &layout.motion.page, &layout.motion.dots].into_iter().any(|all| wanted(all));
+        let some = layout.pages.iter().flat_map(|p| &p.widgets).any(|w| wanted(&w.look.animate) || w.options.buttons.values().any(|b| wanted(&b.animate))) || [&layout.motion.widgets, &layout.motion.buttons, &layout.motion.page, &layout.motion.dots, &layout.motion.text, &layout.motion.cover].into_iter().any(|all| wanted(all));
         if some { widgets::sung(studio, 0.0) } else { None }
     });
     use_effect(move || if line().is_some() { studio.page_order(serde_json::json!({ "cue": "line" })) });
@@ -456,27 +491,37 @@ fn faces(layout: &Layout) -> String {
     }
     out
 }
+/// What the mouse is not on steps back, like inactive windows.
+fn others(theme: &Theme) -> &'static str {
+    let filter = (theme.othersColor, theme.othersLight, theme.othersBlur) != (1.0, 1.0, 0.0);
+    if filter { " focuses filters" } else if theme.others < 1.0 || theme.othersSize != 1.0 { " focuses" } else { "" }
+}
 fn root_vars(layout: &Layout, cover: Option<Color>) -> String {
     let (theme, motion) = (&layout.theme, &layout.motion);
     let accent = if theme.accentFromCover { cover.unwrap_or(theme.accent) } else { theme.accent };
     let speed = motion.speed.max(0.05);
+    let own = anim::bezier(&motion.bezier);
     let (move_, curve) = match motion.curve {
         Curve::smooth => (0.45, "cubic-bezier(.3,.9,.3,1)"),
         Curve::snappy => (0.24, "cubic-bezier(.2,1,.3,1)"),
         Curve::bouncy => (0.6, "cubic-bezier(.3,1.5,.5,1)"),
         Curve::even => (0.35, "linear"),
         Curve::still => (0.0, "linear"),
+        Curve::own => (0.45, own.as_str()),
     };
     let mut out = format!(
         "--text: {}; --accent: {}; --on-accent: {}; --icon: {}; --button: {}; --glass: {}; --frost: {}px; --shine: {}; --radius: {}px; --title-font: {}; --font: {}; --scale: 1; --bold: 0; --pad: 1; --move: {}s; --curve: {curve}; --press: {}; --hover: {}; --scrollbar: {};",
         css(theme.text), css(accent), css(accent.ink()), css(theme.icon), css(theme.button), css(theme.glass), theme.frost, theme.shine, theme.radius,
-        font(&theme.titleFont), font(&theme.bodyFont), move_ / speed, motion.press, motion.hover,
+        font(&theme.titleFont), font(&theme.bodyFont), motion.moveSeconds.unwrap_or(move_) / speed, motion.press, motion.hover,
         css(layout.chrome.scrollbar.unwrap_or(theme.text.with(0.25))),
     );
     let chrome = &layout.chrome;
     let round = match chrome.handleShape { ButtonShape::circle => "50%", ButtonShape::rounded => "30%", ButtonShape::square => "0" };
     out += &format!("--scroll: {}px; --pick: {}; --handle: {}px; --handle-round: {round};", chrome.scrollbarSize, chrome.pickColor.map_or("var(--accent)".into(), css), chrome.handleSize);
     if let Some(fill) = chrome.handleFill { out += &format!("--handle-fill: {};", css(fill)) }
+    if theme.othersSize != 1.0 { out += &format!("--others-size: {};", theme.othersSize) }
+    if (theme.othersColor, theme.othersLight, theme.othersBlur) != (1.0, 1.0, 0.0) { out += &format!("--others-filter: saturate({}) brightness({}) blur({}px);", theme.othersColor, theme.othersLight, theme.othersBlur) }
+    out += &format!("--back: {};", css(layout.back.color.with(1.0)));
     out += &format!("--others: {}; --rim: {}; --rim-width: {}px;", theme.others, theme.border.map_or("transparent".into(), css), theme.borderWidth);
     if let Some(cursor) = cursor_css(&layout.cursor) {
         out += &format!("--cursor: {cursor};");

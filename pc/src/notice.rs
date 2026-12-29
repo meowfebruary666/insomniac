@@ -43,6 +43,9 @@ choices! {
         ruleLoop = "a rule kept starting itself, so it was switched off",
         badKey = "{keys} is not a key, or another app has it",
         badConfig = "line {line} of insomniac.conf: {why}",
+        badSwap = "that could not be switched: {why}",
+        askFirst = "say yes to this command first, in the editor: {command}",
+        waiting = "click to allow this command",
         reloaded = "insomniac.conf loaded",
     }
 }

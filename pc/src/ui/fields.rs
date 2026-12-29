@@ -24,21 +24,144 @@ fn quoted(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_default()
 }
 
+/// Long sets of settings are cut into chapters. A set is known by one setting only it has; what is in no chapter stays on top.
+type Chapter = (&'static str, &'static str, &'static [&'static str]);
+const CHAPTERS: [(&str, &[Chapter]); 12] = [
+    // Trim, the frame of anything
+    ("topLeft", &[
+        ("corners and shape", "square-dashed", &["corner", "topLeft", "topRight", "bottomRight", "bottomLeft", "shape"]),
+        ("more borders", "frame", &["line", "sides", "outer", "outerWidth", "outerGap", "inner", "innerWidth"]),
+        ("more shadow and glow", "sun", &["shadowX", "shadowY", "shadowSpread", "shadowSharp", "shadowIn", "shadowInSize", "glow", "glowSize"]),
+        ("gradient and pattern", "blend", &["fill2", "fillAngle", "pattern", "patternColor", "patternSize"]),
+        ("blur and colour filters", "sliders-horizontal", &["frost", "behindColor", "behindBright", "bright", "contrast", "colorful", "hue", "sepia", "blur", "blend"]),
+        ("space, place and tilt", "move", &["padTop", "padRight", "padBottom", "padLeft", "moveX", "moveY", "tiltX", "tiltY", "skew"]),
+    ]),
+    // TextLook
+    ("hollow", &[
+        ("gradient, outline and glow", "sparkles", &["color2", "angle", "shine", "outline", "outlineWidth", "hollow", "glow", "glowSize"]),
+        ("shadow, line and box behind it", "underline", &["shadow", "shadowX", "shadowY", "shadowBlur", "underline", "line", "lineColor", "fill", "fillCorners", "fillSpace"]),
+        ("letters, shape and long words", "case-sensitive", &["spacing", "letters", "tall", "wide", "turn", "before", "after", "most", "long", "scroll", "solid", "css"]),
+    ]),
+    // ButtonLook
+    ("solidSymbol", &[
+        ("symbol and words", "circle-dot", &["symbolSize", "thick", "solidSymbol", "words", "hint"]),
+        ("border, glow and shadow", "sun", &["border", "borderWidth", "glow", "shadow", "shadowSize", "css"]),
+    ]),
+    // BarLook
+    ("knobShape", &[
+        ("knob", "circle-dot", &["knob", "knobSize", "knobShape", "knobHover", "knobText", "border"]),
+        ("line, blocks and letters", "sliders-horizontal", &["fill2", "trackThickness", "round", "glow", "pieces", "gap", "letters"]),
+    ]),
+    // Theme
+    ("othersLight", &[
+        ("glass", "droplets", &["frost", "lens", "shine", "behindText"]),
+        ("buttons", "circle-dot", &["buttonMaterial", "buttonShape", "button", "icon"]),
+        ("border and shadow", "frame", &["border", "border2", "borderWidth", "borderSpin", "borderHover", "shadow", "shadowSize"]),
+        ("title bars", "app-window", &["frameTop", "frameFill", "frameText"]),
+        ("the widgets the mouse is not on", "mouse-pointer-2", &["others", "othersColor", "othersLight", "othersBlur", "othersSize"]),
+    ]),
+    // Look of a widget
+    ("frameFill", &[
+        ("border and shadow", "frame", &["border", "border2", "borderWidth", "borderSpin", "borderHover", "shadow", "shadowSize"]),
+        ("size, turn and your own CSS", "code", &["scale", "bold", "turn", "padding", "css"]),
+    ]),
+    // Backdrop
+    ("parallax", &[
+        ("how the picture lies", "crop", &["fit", "zoom", "placeX", "placeY", "flip"]),
+        ("light and colours", "sun", &["dim", "blur", "bright", "contrast", "colorful", "hue", "repaint", "tint", "tintHow"]),
+        ("pattern", "blend", &["patternColor", "patternSize", "patternAngle"]),
+        ("movement", "clapperboard", &["parallax", "drift", "pulse"]),
+        ("changing pictures", "images", &["every", "mixed", "swap", "swapSeconds"]),
+    ]),
+    // Effects
+    ("fallsWind", &[
+        ("weather, petals and leaves", "snowflake", &["snow", "rain", "weatherColor", "falls", "fallsText", "fallsColor", "fallsMany", "fallsSize", "fallsSpeed", "fallsWind", "fallsFront"]),
+        ("old screens", "tv", &["scanlines", "scanSize", "curve", "split", "flicker", "grain", "vignette"]),
+        ("light and colours of the whole app", "sun", &["warm", "bright", "contrast", "colorful", "hue", "sepia", "invert"]),
+        ("your own CSS", "code", &["css"]),
+    ]),
+    // WindowLook
+    ("titleAlign", &[
+        ("title", "type", &["title", "titleAlign", "titleColor", "titleFont", "titleSize"]),
+        ("window buttons", "circle-dot", &["buttons", "style", "minimiseColor", "maximiseColor", "closeColor", "buttonSize", "buttonGap"]),
+        ("border and see-through", "frame", &["corners", "border", "border2", "borderWidth", "borderSpin", "margin", "solid", "behind"]),
+        ("your own CSS", "code", &["css"]),
+    ]),
+    // Cursor
+    ("petFur", &[
+        ("behind the mouse", "sparkles", &["trail", "trailColor", "trailSize", "trailLong"]),
+        ("the cat that runs after it", "cat", &["pet", "petSize", "petSpeed", "petFur"]),
+    ]),
+    // Surface
+    ("finish", &[
+        ("border and shadow", "frame", &["border", "borderWidth", "shadow", "shadowSize"]),
+        ("solid, turned and your own CSS", "code", &["blur", "solid", "turn", "css"]),
+    ]),
+    // Head
+    ("buttonsLeft", &[("decoration", "circle-dot", &["buttons", "buttonsLeft", "color1", "color2", "color3"]), ("words", "type", &["says", "align", "font", "size", "letters"])]),
+];
+/// Sets inside of sets, and what they are about.
+const PARTS: [(&str, &str, &str); 23] = [
+    ("hover", "under the mouse", "mouse-pointer-2"), ("pressed", "while it is pressed", "mouse-pointer-click"), ("on", "while it is on", "toggle-right"), ("head", "title bar", "app-window"),
+    ("text", "every text", "type"), ("button", "every button", "circle-dot"), ("bar", "every progress and volume line", "sliders-horizontal"), ("surface", "its own box", "square"),
+    ("island", "the islands", "square"), ("betweenLook", "how that looks", "type"), ("rowBox", "every row or tab", "rows-3"), ("rowHover", "row under the mouse", "mouse-pointer-2"), ("rowOn", "row that is chosen or plays", "play"),
+    ("artEffect", "effects on the cover", "image"), ("menuHover", "entry under the mouse", "mouse-pointer-2"), ("overviewPage", "every page in it", "app-window"), ("look", "look", "palette"), ("options", "options", "sliders-horizontal"),
+    ("plusLook", "the button", "plus"), ("welcomeLook", "its big plus", "plus"), ("dotBox", "the box around them", "square"), ("trim", "frame", "frame"), ("back", "background", "image"),
+];
+
+/// Any settings, sorted by themselves: the usual ones first, then chapters, then what lies inside.
 #[component]
 pub fn Fields(entries: Vec<Entry>) -> Element {
+    let paths: Vec<Vec<String>> = entries.iter().map(|e| e.path().split('.').map(String::from).collect()).collect();
+    let Some(first) = paths.first() else { return rsx! {} };
+    let base = (0..first.len() - 1).take_while(|at| paths.iter().all(|p| p.len() > at + 1 && p[*at] == first[*at])).count();
+    let here = first[..base].join(".");
+    let (mut plain, mut inside, mut plays): (Vec<Entry>, Vec<(String, Vec<Entry>)>, Vec<Play>) = Default::default();
+    for (entry, path) in entries.into_iter().zip(paths) {
+        let rest = &path[base..];
+        if rest[0] == "animate" {
+            let Some(at) = rest.get(1).and_then(|n| n.parse::<usize>().ok()) else { continue };
+            if plays.len() < at { plays.resize(at, Play::default()) }
+            _ = plays[at - 1].change(&[entry.leaf()], &Change::Set(&entry.value.write()));
+        } else if rest.len() == 1 {
+            plain.push(entry);
+        } else if rest.iter().any(|part| part.parse::<usize>().is_ok()) {
+            // Lists have their own editors.
+        } else if let Some(found) = inside.iter_mut().find(|i| i.0 == rest[0]) {
+            found.1.push(entry);
+        } else {
+            inside.push((rest[0].clone(), vec![entry]));
+        }
+    }
+    let known = CHAPTERS.iter().find(|c| plain.iter().any(|e| e.leaf() == c.0));
+    let moves = known.is_some_and(|c| matches!(c.0, "hollow" | "solidSymbol"));
+    let chapters: Vec<(&str, &str, Vec<Entry>)> = known.map(|c| c.1).unwrap_or_default().iter().map(|c| (c.0, c.1, c.2.iter().filter_map(|key| plain.iter().find(|e| e.leaf() == *key).cloned()).collect::<Vec<_>>())).filter(|c| !c.2.is_empty()).collect();
+    let taken: Vec<&str> = known.map(|c| c.1).unwrap_or_default().iter().flat_map(|c| c.2.iter().copied()).collect();
+    plain.retain(|e| !taken.contains(&e.leaf()));
     rsx! {
-        for entry in entries {
+        for entry in plain {
             Field { key: "{entry.path()}", entry }
         }
+        for (title , symbol , entries) in chapters {
+            Group { key: "{here}.{title}", title, symbol, small: true, for entry in entries { Field { key: "{entry.path()}", entry } } }
+        }
+        for (name , entries) in inside {
+            if name == "trim" {
+                Fields { key: "{here}.trim", entries }
+            } else {
+                Group { key: "{here}.{name}", small: true, title: PARTS.iter().find(|p| p.0 == name).map_or(name.clone(), |p| p.1.into()), symbol: PARTS.iter().find(|p| p.0 == name).map(|p| p.2.to_string()), Fields { entries } }
+            }
+        }
+        if moves { Group { key: "{here}.animate", title: "its animations", symbol: "clapperboard", small: true, Plays { path: "{here}.animate", plays } } }
     }
 }
 #[component]
-pub fn Group(#[props(into)] title: String, #[props(default)] open: bool, #[props(default)] symbol: Option<String>, children: Element) -> Element {
+pub fn Group(#[props(into)] title: String, #[props(default)] open: bool, #[props(default, into)] symbol: Option<String>, #[props(default)] small: bool, children: Element) -> Element {
     let title = say(use_context::<Studio>(), &title);
     // The insides are only made once they are looked at.
     let mut shown = use_signal(|| open);
     rsx! {
-        section { class: if shown() { "group open" } else { "group" },
+        section { class: format!("group{}{}", if shown() { " open" } else { "" }, if small { " small" } else { "" }),
             button { class: "group-title", aria_expanded: shown(), onclick: move |_| shown.toggle(),
                 if let Some(name) = symbol { Symbol { name } }
                 span { "{title}" }
@@ -59,7 +182,7 @@ pub fn Field(entry: Entry) -> Element {
     };
     let unset = entry.optional && entry.value.write() == "same";
     let leaf = entry.leaf().to_string();
-    let wide = matches!(leaf.as_str(), "code" | "css" | "art" | "facts");
+    let wide = matches!(leaf.as_str(), "code" | "css" | "art" | "facts" | "command");
     let inside = match entry.value.clone() {
         Value::Color(color) => rsx! { ColorField { color, set } },
         Value::Number(number) => rsx! { NumberField { number, range: entry.range, set } },
@@ -76,6 +199,7 @@ pub fn Field(entry: Entry) -> Element {
                 "symbol" => rsx! { SymbolField { symbol: text, put } },
                 "keys" => rsx! { KeyField { keys: text, put } },
                 "code" | "css" => rsx! { TextBox { long: true, value: text, placeholder: if leaf == "css" { "box-shadow: 0 0 40px hotpink;" } else { "<b>hello</b>" }, put } },
+                "command" => rsx! { CommandField { command: text, put } },
                 "art" | "facts" => rsx! { TextBox { long: true, class: if leaf == "art" { "art-text" } else { "" }, value: text, label: entry.label.clone(), put } },
                 _ => rsx! { TextBox { value: text, label: entry.label.clone(), put } },
             }
@@ -309,7 +433,11 @@ fn OneStep(path: String, step: Step, at: usize, count: usize) -> Element {
                     }
                 }
             }
-            if step.action == Action::message {
+            if step.action == Action::run {
+                CommandField { command: step.name.clone(), put: move |text: String| name.call(quoted(&text)) }
+            } else if matches!(step.action, Action::set | Action::swap) {
+                SettingField { text: step.name.clone(), swaps: step.action == Action::swap, put: move |text: String| name.call(quoted(&text)) }
+            } else if step.action == Action::message {
                 TextBox { value: step.name.clone(), placeholder: "what it says", put: move |text: String| name.call(quoted(&text)) }
             } else if needs.contains(&"name") {
                 select { onchange: move |e| name.call(quoted(&e.value())),
@@ -354,14 +482,47 @@ fn BindTouch(path: String, touch: Touch, corners: bool) -> Element {
     rsx! { Choose { now: Some(touch.id()), choices, optional: false, set: move |v: String| studio.set(&path, &v) } }
 }
 
-/// A button's own look and its own animations.
+/// A command of the user's own. It does nothing before it was allowed in a window of the system.
 #[component]
-pub fn ButtonFields(path: String, look: ButtonLook) -> Element {
+pub fn CommandField(command: String, put: EventHandler<String>) -> Element {
+    let allowed = crate::command::allowed(&command);
+    let (yes, no) = (command.clone(), command.clone());
     rsx! {
-        Fields { entries: under(&path, &ButtonLook { animate: vec![], ..look.clone() }) }
-        Group { title: "its animations", symbol: "clapperboard", Plays { path: "{path}.animate", plays: look.animate } }
+        div { class: "command",
+            TextBox { value: command.clone(), placeholder: if cfg!(windows) { "like: ver" } else { "like: uname -r" }, label: "Command", put }
+            if command.trim().is_empty() {
+                p { class: "hint", "Anything a terminal can run. It never runs before you allow it, also not in a setup from somebody else." }
+            } else if allowed {
+                button { class: "wide", onclick: move |_| crate::command::forbid(&no), Symbol { name: "shield-check" } "it may run, click to forbid it" }
+            } else {
+                button { class: "wide add", onclick: move |_| crate::command::ask(yes.clone()), Symbol { name: "shield" } "allow this command" }
+            }
+        }
     }
 }
+/// Any setting and what it becomes. Nobody has to know its name: a few letters find it.
+#[component]
+fn SettingField(text: String, swaps: bool, put: EventHandler<String>) -> Element {
+    let studio = use_context::<Studio>();
+    let looked = text.clone();
+    let found = if text.contains('=') || text.trim().len() < 2 { vec![] } else {
+        let layout = studio.layout.read();
+        let words: Vec<String> = looked.to_lowercase().split_whitespace().map(String::from).collect();
+        crate::setting::entries(&*layout).into_iter().map(|e| (layout.title(&e.section), e)).filter(|(title, e)| { let all = format!("{title} {} {}", e.label, e.path()).to_lowercase(); words.iter().all(|w| all.contains(w.as_str())) }).take(12).collect::<Vec<_>>()
+    };
+    rsx! {
+        TextBox { value: text, placeholder: "find a setting, like: corners", put }
+        if !found.is_empty() {
+            div { class: "find-setting",
+                for (title , entry) in found {
+                    button { key: "{entry.path()}", onclick: { let (path, value) = (entry.path(), entry.value.write()); move |_| put.call(format!("{path} = {value}")) }, "{entry.label}" small { "{title}" } }
+                }
+            }
+        }
+        p { class: "hint", if swaps { "Write what it goes between: theme.radius = 0 | 24" } else { "What it becomes: theme.radius = 24" } }
+    }
+}
+
 /// Which animation something does, and when.
 #[component]
 pub fn Plays(path: String, plays: Vec<Play>, #[props(default)] lines: bool) -> Element {
