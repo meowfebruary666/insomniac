@@ -143,8 +143,12 @@ if part == "hands":
     where = lambda text: (text.split("[pages.1.widgets.1]") + [""])[1].split("[")[0]
     before = where(conf())
     drag(120, 500, 260, 560)
+    let_go, after = time.time(), before
+    while after == before and time.time() - let_go < 6:
+        after = where((home / "insomniac.conf").read_text(encoding="utf-8"))
+        time.sleep(0.05)
+    print(f"saved {time.time() - let_go:.1f} s after letting go")
     shot("dragged")
-    after = where(conf())
     check(before != after, "dragging moves a widget")
     key(0x11, 0x5A)
     check(where(conf()) == before, "ctrl+z puts it back")
@@ -191,6 +195,30 @@ if part == "hands":
     time.sleep(1)
     shot("maximised")
     check("nothing" in do("theme", "nothing") or app.poll() is None, "still running")
+
+if part == "speed":
+    from PIL import ImageChops, ImageStat
+
+    def settle(what, *order):
+        """When the picture of the editor last jumped after an order."""
+        grab = lambda: ImageGrab.grab((1070, 90, 1440, 880)).convert("L")
+        old, start = grab(), time.time()
+        do(*order)
+        told, last = time.time() - start, 0
+        while time.time() - start < 4:
+            new = grab()
+            if ImageStat.Stat(ImageChops.difference(old, new)).mean[0] > 1.2:
+                last = time.time() - start
+            old = new
+        print(f"{what}: answered {told:.2f} s, drawn {last:.2f} s", flush=True)
+
+    do("start"), do("customise")
+    time.sleep(3)
+    for theme, lens in [("night", 26), ("night", 0), ("dusk", 26), ("dusk", 0)]:
+        do("theme", theme), do("set", f"theme.lens = {lens}")
+        time.sleep(2)
+        for tab in ["desktop", "theme", "pages", "theme"]:
+            settle(f"{theme}, bend {lens}, {tab}", "tab", tab)
 
 if part == "sound":
     do("start")

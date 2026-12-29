@@ -85,8 +85,11 @@ fn Behind() -> Element {
     let studio = use_context::<Studio>();
     let layout = studio.layout.read();
     let back = layout.pages.get((studio.page)()).and_then(|p| p.back.clone()).unwrap_or_else(|| layout.back.clone()).painted((studio.cover)());
+    // A half see-through layer loses the window's round corners on Windows, so it gets its own.
+    let round = layout.window.solid < 1.0 && layout.window.frame != Frame::system && !(studio.fullscreen)();
+    let clip = if round { format!("clip-path: inset(0 round {}px);", layout.window.corners) } else { String::new() };
     rsx! {
-        div { class: "behind", style: "opacity: {layout.window.solid};", Scenery { back } }
+        div { class: "behind", style: "opacity: {layout.window.solid}; {clip}", Scenery { back } }
     }
 }
 
