@@ -275,6 +275,7 @@ pub fn wear(layout: &mut Layout, rice: &Rice, canvas: Size, cover: Option<Color>
     }
     // The last look goes completely, or a bit of every one tried would be left. Widgets, words, keys and own animations stay.
     let fresh = Layout::default();
+    layout.all = fresh.all;
     layout.pages[0].widgets.retain(|w| !(w.extra && w.kind == WidgetKind::panel));
     (layout.theme, layout.back, layout.effects, layout.window) = (fresh.theme, fresh.back, fresh.effects, WindowLook { behind: layout.window.behind, onTop: layout.window.onTop, ..fresh.window });
     let curve = layout.motion.curve;

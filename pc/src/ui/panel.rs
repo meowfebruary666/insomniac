@@ -199,11 +199,12 @@ fn ThemeTab() -> Element {
         }
         h4 { {say(studio, "every widget at once")} }
         p { class: "hint", "What a widget says itself counts first, then what is said for its sort, then this." }
-        Fields { entries: under("all.trim", &layout.all.trim) }
         Fields { entries: under("all", &Shared { trim: Trim::default(), ..layout.all.clone() }).into_iter().filter(|e| !e.key.starts_with("trim.")).collect::<Vec<_>>() }
-        h4 { {say(studio, "every widget of one sort")} }
-        for kind in WidgetKind::ALL.iter().copied() {
-            Group { key: "{kind.id()}", title: kind.name(), symbol: kind.icon(), small: true, OneKind { kind } }
+        Fields { entries: under("all.trim", &layout.all.trim) }
+        Group { title: "every widget of one sort", symbol: "layers",
+            for kind in WidgetKind::ALL.iter().copied() {
+                Group { key: "{kind.id()}", title: kind.name(), symbol: kind.icon(), small: true, OneKind { kind } }
+            }
         }
     }
 }

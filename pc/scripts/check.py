@@ -1,4 +1,4 @@
-"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|rices|hands|sound|speed"""
+"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|options|hands|sound|speed"""
 import ctypes, json, os, pathlib, subprocess, sys, time
 from PIL import ImageGrab
 
@@ -128,7 +128,7 @@ if part == "looks":
         time.sleep(1.2)
         shot(f"theme-{theme}")
     do("theme", "dusk"), do("page", "1")
-    for tab in ["rice", "add", "desktop", "theme", "background", "animations", "pages", "window", "mouse", "keys", "rules", "player", "app", "saved", "everything"]:
+    for tab in ["add", "desktop", "theme", "background", "animations", "pages", "window", "mouse", "keys", "rules", "player", "app", "saved", "everything"]:
         do("tab", tab)
         time.sleep(1.4)
         shot(f"tab-{tab}")
@@ -146,20 +146,27 @@ if part == "looks":
     time.sleep(1.5)
     shot("see-through-paper")
 
-if part == "rices":
+if part == "options":
     do("start"), do("play", "kino gruppa krovi")
     time.sleep(8)
     print(do("status"), flush=True)
-    for rice in ["panelki", "podyezd", "kovyor", "elektronika", "kosmos", "plakat", "doomer", "red orbit", "morning shift", "mocha", "gruvbox", "nord", "tokyo night", "rose pine", "everforest", "dracula", "just black", "old terminal", "ninety-five", "vapor", "material"]:
+    do("--all")
+    base = conf()
+    sets = Path(__file__).with_name("options.txt").read_text(encoding="utf-8").split("\n== ")
+    for text in sets[1:]:
+        name, _, lines = text.partition("\n")
+        (home / "base.conf").write_text(base, encoding="utf-8")
+        do("load", str(home / "base.conf"))
+        answer = do("set", lines)
+        check("no setting" not in answer and "=" not in answer, f"{name} can be set {answer}")
+        do("page", "3" if "pages.3" in lines else "1")
+        time.sleep(4 if "toy" in lines else 1.6)
+        shot(f"option-{name}")
+    do("load", str(home / "base.conf"))
+    for rice in ["panelki", "kovyor", "elektronika", "plakat", "doomer", "mocha", "ninety-five"]:
         do("rice", rice)
         time.sleep(1.6)
         shot(f"rice-{rice}")
-    for rice in ["panelki", "kovyor", "elektronika", "plakat"]:
-        do("rice", rice)
-        for page in "23":
-            do("page", page)
-            time.sleep(1.5)
-            shot(f"rice-{rice}-{page}")
     do("page", "1"), do("scheme", "nord")
     time.sleep(1)
     shot("scheme-nord")

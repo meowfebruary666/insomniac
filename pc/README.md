@@ -12,12 +12,16 @@ A music player for Windows where you can customise everything, written in Rust. 
 
 ## Customise
 
-- **Rices:** one click changes the whole look: bars, borders, colours, fonts, background and movement. The first nine are post-Soviet (panel blocks, a stairwell, a carpet, an old clock radio, the space age, a poster and more), then come looks known from Linux.
+- **Everything at once, everything of one sort, or just one:** the theme tab changes every widget, every text, every button and every line together. Below that, every song list or every clock can have its own rules, and a single widget has the last word.
+- **Frames:** each corner by itself, ten shapes, double, dashed, neon and bracket lines, three borders at once, hard or inner shadows, glow, gradients, patterns, blur and colour filters, tilt. The same again for "under the mouse", "while pressed" and "while on".
+- **Title bars** on any side of a widget, with buttons, or a window bar made of pieces like polybar and waybar: pages, tiling, song, clock, gauges, your own commands. Panels can fall apart into islands or powerline arrows, hide themselves and grow under the mouse.
+- **Backgrounds:** pictures that take turns with a transition, patterns, movement with the mouse or the music, or repainted in your colours. Petals, leaves, embers and more fall over it, and old screens bend.
+- **Ready-made looks** are in the saved tab, only as a place to start from.
 - **Colours:** 66 schemes, a base16 file of your own, or the colours of the cover. Change one colour and everything painted with it follows.
 - **Animations:** more than 40 ready-made, and your own from any number of moments. Every widget, button, song row, page, message and menu can have them, when it shows up, when you point at it, with every line of the lyrics and so on.
 - **The app itself:** the plus, the first screen, the editor and its tabs, the right click menu, messages, dots, the overview and every word.
-- **Widgets:** 19 kinds, dragged and resized anywhere. Each piece of text, button and bar in them has its own colours, font, size and symbol.
-- **Desktops:** one click makes the app behave like vxwm, Hyprland, niri, dwm, GNOME or KDE Plasma.
+- **Widgets:** 24 kinds, dragged and resized anywhere. Each piece of text, button and bar in them has its own colours, font, size and symbol.
+- **Desktops:** 13 ways to tile, and one click makes the app behave like vxwm, Hyprland, niri, dwm, GNOME or KDE Plasma.
 - **Keys, mouse and rules:** any key, click, flick or screen corner can run any list of actions. Keys can also work while another app is in front.
 - **Your own CSS:** for one widget, or for the whole app.
 
@@ -29,6 +33,8 @@ Everything is kept in `%APPDATA%\insomniac`:
 | `style.css` | your own CSS |
 | `setups/` | the looks you saved |
 | `files/` | your pictures, videos and fonts |
+
+A widget, a piece of a panel or a key can run a command of yours. It never runs before you allow it in a window of the system, also not in a setup you got from somebody else.
 
 ## Orders
 

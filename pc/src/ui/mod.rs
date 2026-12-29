@@ -408,6 +408,13 @@ fn follow(studio: Studio) {
             }
         });
     });
+    let mut liked = use_signal(|| music.liked.peek().len());
+    use_effect(move || {
+        let now = music.liked.read().len();
+        let more = now > *liked.peek();
+        liked.set(now);
+        if more { studio.happened(Moment::liked) }
+    });
     let on = use_memo(move || (music.state)() == State::Playing);
     let mut before = use_signal(|| false);
     use_effect(move || {
