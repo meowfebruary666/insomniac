@@ -17,7 +17,7 @@ p { margin: 0; }
 
 /* Background */
 .behind, .scenery, .whole { position: absolute; inset: 0; }
-.behind { z-index: -1; }
+.behind { z-index: -1; overflow: hidden; } .behind, .behind > .scenery { border-radius: inherit; }
 .scenery { overflow: hidden; transition: background .8s; }
 .scenery img.whole, .scenery video.whole { width: 100%; height: 100%; object-fit: cover; }
 .aurora { background: var(--a); }
