@@ -1,4 +1,4 @@
-"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|hands|sound"""
+"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|rices|hands|sound|speed"""
 import ctypes, json, os, pathlib, subprocess, sys, time
 from PIL import ImageGrab
 
@@ -116,7 +116,7 @@ if part == "looks":
         time.sleep(1.2)
         shot(f"theme-{theme}")
     do("theme", "dusk"), do("page", "1")
-    for tab in ["add", "desktop", "theme", "background", "pages", "window", "mouse", "keys", "rules", "player", "app", "saved", "everything"]:
+    for tab in ["rice", "add", "desktop", "theme", "background", "animations", "pages", "window", "mouse", "keys", "rules", "player", "app", "saved", "everything"]:
         do("tab", tab)
         time.sleep(1.4)
         shot(f"tab-{tab}")
@@ -133,6 +133,30 @@ if part == "looks":
     do("theme", "paper"), do("set", "window.solid = 0.4")
     time.sleep(1.5)
     shot("see-through-paper")
+
+if part == "rices":
+    do("start"), do("play", "kino gruppa krovi")
+    time.sleep(8)
+    print(do("status"), flush=True)
+    for rice in ["panelki", "podyezd", "kovyor", "elektronika", "kosmos", "plakat", "mocha", "gruvbox", "nord", "tokyo night", "rose pine", "everforest", "dracula", "just black", "old terminal", "ninety-five", "vapor", "material"]:
+        do("rice", rice)
+        time.sleep(1.6)
+        shot(f"rice-{rice}")
+    for rice in ["panelki", "kovyor", "elektronika", "plakat"]:
+        do("rice", rice)
+        for page in "23":
+            do("page", page)
+            time.sleep(1.5)
+            shot(f"rice-{rice}-{page}")
+    do("page", "1"), do("scheme", "nord")
+    time.sleep(1)
+    shot("scheme-nord")
+    check("nord" in conf(), "a scheme can be put on")
+    do("set", 'motion.widgets.1.play = "float"'), do("set", "motion.widgets.1.when = always"), do("set", "motion.widgets.1.times = 0")
+    before = [w for w in range(6) if not time.sleep(0.15) and not shot(f"moving-{w}")]
+    from PIL import Image, ImageChops
+    different = {ImageChops.difference(Image.open(shots / "moving-0.png"), Image.open(shots / f"moving-{w}.png")).getbbox() for w in before[1:]}
+    check(different != {None}, "widgets move")
 
 if part == "hands":
     click(700, 480, "right")
@@ -244,6 +268,21 @@ if part == "sound":
     do("page", "2")
     time.sleep(1.5)
     shot("playing")
+    # The line being sung has to change while the song goes on, and the lyrics have to move with it.
+    for song in ["rick astley never gonna give you up", "a-ha take on me"]:
+        do("set", "habits.soundcloud = on"), do("play", song)
+        listen(song.split()[0])
+        lines, start = [], time.time()
+        while time.time() - start < 45:
+            now = json.loads(do("status"))
+            if now["line"] and now["line"] not in lines:
+                lines.append(now["line"])
+                shot(f"lyrics-{song.split()[0]}-{len(lines)}")
+            if len(lines) > 3:
+                break
+            time.sleep(0.7)
+        print(now["lyrics"], round(now["time"]), lines, flush=True)
+        check(len(lines) > 2, f"the lyrics of {song} follow it")
     do("page", "1"), do("set", "habits.soundcloud = on")
     now = json.loads(do("status"))["url"]
     do("next")

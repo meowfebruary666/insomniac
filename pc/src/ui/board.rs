@@ -126,9 +126,11 @@ fn Frame(placed: Placed, page: usize, nth: usize) -> Element {
     let drag = (studio.drag)().filter(|d| d.id == id);
     let rect = drag.map_or(rect, |d| d.now);
     let finish = look.material.unwrap_or(theme.material);
-    // Loose words have nothing behind them, unless the theme says that all of them do.
-    let backed = finish == Finish::none && theme.behindText != Finish::none && matches!(widget.kind, WidgetKind::title | WidgetKind::lyrics | WidgetKind::text | WidgetKind::clock | WidgetKind::fetch);
-    let finish = if backed { theme.behindText } else { finish };
+    // Loose things have nothing behind them, unless the theme says that all of them do.
+    let words = matches!(widget.kind, WidgetKind::title | WidgetKind::lyrics | WidgetKind::text | WidgetKind::clock);
+    let loose = words || matches!(widget.kind, WidgetKind::controls | WidgetKind::seek | WidgetKind::volume);
+    let finish = if loose && finish == Finish::none { theme.behindText } else { finish };
+    let backed = words && finish != Finish::none;
     let radius = look.radius.unwrap_or(theme.radius).min(rect.w.min(rect.h) / 2.0).max(0.0);
 
     let mut style = format!("left: {}px; top: {}px; width: {}px; height: {}px; --radius: {radius}px;", rect.x, rect.y, rect.w, rect.h);
@@ -357,6 +359,7 @@ fn Sketch(at: usize) -> Element {
     let all = studio.placed(at).into_iter().chain(studio.fixed());
     rsx! {
         div { class: "sketch", style: "aspect-ratio: {canvas.w} / {canvas.h}; background: linear-gradient(135deg, {css(back.color)}, {css(second)}, {css(third)});",
+            if back.kind == BackKind::scene { Scenery { back: back.clone() } }
             for p in all {
                 div { class: "box", style: "left: {part(p.rect.x, canvas.w)}%; top: {part(p.rect.y, canvas.h)}%; width: {part(p.rect.w, canvas.w)}%; height: {part(p.rect.h, canvas.h)}%;", Symbol { name: p.widget.kind.icon() } }
             }

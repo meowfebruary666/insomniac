@@ -74,7 +74,7 @@ pub fn paint(layout: &mut Layout, name: &str, new: &Colors) {
     for page in layout.pages.iter_mut().filter_map(|p| p.back.as_mut()) {
         (page.color, page.color2, page.color3) = (new[0], new[2], theme.accent);
     }
-    for (part, fill, solid) in [(&mut chrome.editor, 0, 0.94), (&mut chrome.menu, 0, 0.96), (&mut chrome.message, 1, 0.92)] {
+    for (part, fill, solid) in [(&mut chrome.editor, 0, 0.98), (&mut chrome.menu, 0, 0.98), (&mut chrome.message, 1, 0.95)] {
         (part.fill, part.text, part.accent) = (Some(new[fill].with(solid)), Some(new[5]), None);
     }
 }
@@ -355,11 +355,11 @@ fn fetch_page(layout: &mut Layout, rice: &Rice) {
         widget.look.material = None;
         widget
     };
-    let mut fetch = widget(WidgetKind::fetch, 0.06, 0.12, 0.5, 0.42);
+    let mut fetch = widget(WidgetKind::fetch, 0.04, 0.05, 0.53, 0.52);
     fetch.options.art = rice.art.into();
-    let mut bars = widget(WidgetKind::bars, 0.06, 0.57, 0.5, 0.31);
+    let mut bars = widget(WidgetKind::bars, 0.04, 0.6, 0.53, 0.35);
     bars.look.material = None;
-    let (clock, mut cover, title) = (widget(WidgetKind::clock, 0.585, 0.12, 0.355, 0.2), widget(WidgetKind::cover, 0.585, 0.35, 0.355, 0.39), widget(WidgetKind::title, 0.585, 0.77, 0.355, 0.11));
+    let (clock, mut cover, title) = (widget(WidgetKind::clock, 0.59, 0.05, 0.37, 0.24), widget(WidgetKind::cover, 0.59, 0.32, 0.37, 0.45), widget(WidgetKind::title, 0.59, 0.8, 0.37, 0.15));
     cover.options.spin = false;
     let kind = layout.pages[0].tile.kind;
     // A strip or one big window at a time would hide most of it.
