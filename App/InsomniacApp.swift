@@ -22,6 +22,13 @@ struct InsomniacApp: App {
             try? await Task.sleep(for: .seconds(1))
             studio.clear()
             studio.fill()
+            if wish.bool(forKey: "more") {
+                // Four pages, to see one with neighbours on both sides.
+                let first = studio.layout.pages
+                studio.clear()
+                studio.fill()
+                studio.layout.pages += first
+            }
             studio.apply(preset)
             if let desktop = Desktop.all.first(where: { $0.id == wish.string(forKey: "desktop") }) { studio.use(desktop) }
             try? await Task.sleep(for: .seconds(0.5))

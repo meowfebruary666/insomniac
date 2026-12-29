@@ -14,7 +14,7 @@ struct Board: View {
             let desk = studio.layout.desk
             ZStack(alignment: .topLeading) {
                 if studio.arranging { Dots(color: studio.layout.chrome.gridColor?.color, step: desk.grid, camera: studio.endless ? studio.camera : nil).allowsHitTesting(false) }
-                if studio.endless { Endless(canvas: size) } else { Pages(canvas: size, bars: geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom).id(desk.flow) }
+                if studio.endless { Endless(canvas: size) } else { Pages(canvas: size, bars: geometry.safeAreaInsets).id(desk.flow) }
 
                 ForEach(studio.everywhere.filter { studio.arranging || !studio.hiddenNow.contains($0.id) }) {
                     WidgetFrame(widget: $0, canvas: size, rect: $0.rect(in: size), place: $0.edge == .none ? .page : .edge)
@@ -42,26 +42,29 @@ struct Board: View {
 private struct Pages: View {
     let canvas: CGSize
     /// How much of the screen lies above and below the canvas, where the page before or after would otherwise peek in.
-    let bars: CGFloat
+    let bars: EdgeInsets
     @Environment(Studio.self) private var studio
 
     var body: some View {
         @Bindable var studio = studio
         let down = studio.layout.desk.flow == .upDown
         ScrollView(down ? .vertical : .horizontal) {
-            (down ? AnyLayout(VStackLayout(spacing: bars)) : AnyLayout(HStackLayout(spacing: 0))) {
+            (down ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
                 ForEach(studio.deskPages) { page in
                     PageView(page: page, canvas: canvas)
                         .modifier(Leaving(turn: studio.layout.motion.pages, down: down))
+                        // Up and down, every page is as tall as the whole screen.
+                        .padding(.top, down ? bars.top : 0).padding(.bottom, down ? bars.bottom : 0)
                 }
             }
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(down ? AnyScrollTargetBehavior(.viewAligned(limitBehavior: .always)) : AnyScrollTargetBehavior(.paging))
+        .scrollTargetBehavior(.paging)
         .scrollPosition(id: $studio.pageID)
         .scrollIndicators(.hidden)
         .scrollDisabled(studio.arranging || studio.deskPages.count < 2)
         .scrollClipDisabled()
+        .ignoresSafeArea(edges: down ? .vertical : [])
     }
 
     private struct Leaving: ViewModifier {

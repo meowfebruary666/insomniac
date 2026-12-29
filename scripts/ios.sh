@@ -53,6 +53,8 @@ screens)
         shot "desk-$desktop-find" 14 -demo dusk -page 0 -desktop $desktop
         shot "desk-$desktop-playing" 9 -demo tide -page 1 -desktop $desktop
     done
+    shot desk-strip-between 9 -demo tide -more YES -page 1 -desktop strip
+    shot desk-strip-last 9 -demo dusk -more YES -page 3 -desktop strip
     shot desk-endless-overview 9 -demo cherry -desktop endless -do overview
     shot desk-tiles-drawer 9 -demo dusk -desktop tiles -do drawer
     shot desk-bar-overview 9 -demo moss -desktop bar -do overview
