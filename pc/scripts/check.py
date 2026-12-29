@@ -152,7 +152,7 @@ if part == "options":
     print(do("status"), flush=True)
     do("--all")
     base = conf()
-    sets = Path(__file__).with_name("options.txt").read_text(encoding="utf-8").split("\n== ")
+    sets = pathlib.Path(__file__).with_name("options.txt").read_text(encoding="utf-8").split("\n== ")
     for text in sets[1:]:
         name, _, lines = text.partition("\n")
         (home / "base.conf").write_text(base, encoding="utf-8")
