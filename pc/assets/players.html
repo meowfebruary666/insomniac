@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>players</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+#yt{position:absolute;inset:0;overflow:hidden}
+/* Song videos are a square cover in a 16:9 frame, so the sides are cropped away on a square. */
+#yt iframe{position:absolute;top:50%;left:50%;width:max(100vw,177.8vh);height:100vh;transform:translate(-50%,-50%);border:0}
+#sc{position:absolute;left:-400px;bottom:0;width:300px;height:166px;border:0}
+</style>
+<div id="yt"><div id="yt-frame"></div></div>
+<iframe id="sc" title="SoundCloud player" allow="autoplay"></iframe>
+<script>
+// One interface over the two official embedded players. Every message carries the number of the song it is about.
+let now = { n: 0, source: '', ref: '' }
+let state = 'paused'
+let volume = 100
+const ready = {}
+const starting = {}
+const tell = (source, message) => {
+  if (now.source !== source) return
+  if (message.state) state = message.state
+  parent.postMessage({ player: true, n: now.n, ...message }, '*')
+}
+const script = (src) => new Promise((resolve, reject) => {
+  const s = Object.assign(document.createElement('script'), { src, onload: resolve })
+  s.onerror = () => { s.remove(); reject(new Error(src)) }
+  document.head.append(s)
+})
+const engine = (source, ref) =>
+  (starting[source] ??= (source === 'yt' ? youTube() : soundCloud(ref)).catch((e) => { starting[source] = null; throw e }))
+
+async function youTube() {
+  const api = new Promise((resolve) => (window.onYouTubeIframeAPIReady = resolve))
+  if (!window.YT?.Player) { await script('https://www.youtube.com/iframe_api'); await api }
+  const player = await new Promise((resolve) => {
+    const p = new YT.Player('yt-frame', {
+      width: '100%', height: '100%',
+      playerVars: { autoplay: 1, controls: 0, disablekb: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin },
+      events: {
+        onReady: () => resolve(p),
+        onStateChange: ({ data }) => {
+          if (data === 1) tell('yt', { state: 'playing' })
+          else if (data === 2) tell('yt', { state: 'paused' })
+          else if (data === 0) tell('yt', { ended: true })
+        },
+        onError: ({ data }) => tell('yt', data === 101 || data === 150 ? { refused: data } : { failed: `gave error ${data}` }),
+        onAutoplayBlocked: () => tell('yt', { state: 'paused', blocked: true }),
+      },
+    })
+  })
+  setInterval(() => {
+    if (now.source === 'yt' && state === 'playing') tell('yt', { time: player.getCurrentTime(), duration: player.getDuration() })
+  }, 250)
+  return (ready.yt = {
+    load: (ref) => { player.setVolume(volume); player.loadVideoById(ref) },
+    play: () => player.playVideo(),
+    pause: () => player.pauseVideo(),
+    seek: (s) => player.seekTo(s, true),
+    volume: () => player.setVolume(volume),
+  })
+}
+
+async function soundCloud(first) {
+  if (!window.SC?.Widget) await script('https://w.soundcloud.com/player/api.js')
+  const frame = document.getElementById('sc')
+  const address = (ref) => `https://api.soundcloud.com/tracks/${ref}`
+  frame.src = `https://w.soundcloud.com/player/?${new URLSearchParams({ url: address(first), auto_play: false })}`
+  const widget = SC.Widget(frame)
+  const { READY, PLAY, PAUSE, FINISH, ERROR, PLAY_PROGRESS } = SC.Widget.Events
+  await new Promise((resolve, reject) => {
+    widget.bind(READY, resolve)
+    setTimeout(() => reject(new Error('SoundCloud player did not start')), 15000)
+  })
+  // Loading the next song makes the widget announce events for the old one.
+  let loading = false
+  widget.bind(PLAY, () => !loading && tell('sc', { state: 'playing' }))
+  widget.bind(PAUSE, () => !loading && state !== 'loading' && tell('sc', { state: 'paused' }))
+  widget.bind(FINISH, () => !loading && tell('sc', { ended: true }))
+  widget.bind(ERROR, () => tell('sc', { failed: 'could not be loaded' }))
+  widget.bind(PLAY_PROGRESS, (e) => !loading && tell('sc', { time: e.currentPosition / 1000 }))
+  return (ready.sc = {
+    load(ref) {
+      const n = now.n
+      loading = true
+      widget.load(address(ref), {
+        auto_play: true,
+        callback() {
+          if (now.n !== n) {
+            // Switched to YouTube meanwhile: do not play over it.
+            if (now.source !== 'sc') widget.pause()
+            return
+          }
+          loading = false
+          widget.setVolume(volume)
+          widget.play()
+        },
+      })
+    },
+    play: () => widget.play(),
+    pause: () => widget.pause(),
+    seek: (s) => widget.seekTo(s * 1000),
+    volume: () => widget.setVolume(volume),
+  })
+}
+
+const orders = {
+  async load({ n, source, ref }) {
+    now = { n, source, ref }
+    state = 'loading'
+    ready[source === 'yt' ? 'sc' : 'yt']?.pause()
+    try {
+      const e = await engine(source, ref)
+      // A newer song may have been picked while the player was starting.
+      if (now.n === n) e.load(ref)
+    } catch { if (now.n === n) tell(source, { failed: 'could not be reached' }) }
+  },
+  // Starts a player before its first song, so the first click does not wait for it.
+  warm: ({ source, ref }) => { engine(source, ref).catch(() => {}) },
+  play: () => ready[now.source]?.play(),
+  pause: () => ready[now.source]?.pause(),
+  seek: ({ to }) => ready[now.source]?.seek(to),
+  volume: ({ to }) => { volume = to; ready[now.source]?.volume() },
+}
+addEventListener('message', (e) => { if (e.source === parent && orders[e.data?.order]) orders[e.data.order](e.data) })
+parent.postMessage({ player: true, n: 0, open: true }, '*')
+</script>

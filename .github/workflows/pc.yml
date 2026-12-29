@@ -1,0 +1,70 @@
+name: Build insomniac for Windows
+on:
+  push:
+    paths: ['pc/**', '!**.md', '.github/workflows/pc.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: insomniac-pc-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: pc
+env:
+  # Nothing has to be installed to run it.
+  RUSTFLAGS: -C target-feature=+crt-static
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            pc/target
+          key: test-${{ hashFiles('pc/Cargo.lock') }}
+      - run: cargo test --locked
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            pc/target
+          key: build-${{ hashFiles('pc/Cargo.lock') }}
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: insomniac-Windows
+          path: pc/target/release/insomniac.exe
+          if-no-files-found: error
+  check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [looks, hands, sound]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: insomniac-Windows
+          path: pc/exe
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: pwsh
+      - run: pip install -q pillow
+      - run: python scripts/check.py ${{ matrix.part }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Windows-${{ matrix.part }}
+          path: pc/shots

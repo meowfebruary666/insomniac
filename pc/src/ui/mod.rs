@@ -1,0 +1,456 @@
+pub mod board;
+pub mod fields;
+pub mod panel;
+pub mod parts;
+pub mod widgets;
+
+use crate::home;
+use crate::model::*;
+use crate::model::Action;
+use crate::player::{Music, State};
+use crate::search::{Source, cover_color};
+use crate::setting::{Color, Value as Setting, entries};
+use crate::studio::{Studio, tidy_keys};
+use dioxus::desktop::{HotKeyState, tao::window::ResizeDirection, window};
+use dioxus::html::HasFileData;
+use crate::setting::Now;
+use dioxus::prelude::*;
+use parts::*;
+use serde_json::Value;
+use std::time::Duration;
+use tokio::time::sleep;
+
+const STYLE: &str = include_str!("../../assets/style.css");
+
+#[component]
+pub fn App() -> Element {
+    let music = use_context_provider(Music::new);
+    let studio = use_context_provider(|| Studio::new(music));
+    use_hook(|| listen(studio));
+    follow(studio);
+
+    let layout = studio.layout.read();
+    let vars = root_vars(&layout, (studio.cover)());
+    let arranging = (studio.arranging)();
+    let keys = layout.keys.iter().map(|k| tidy_keys(&k.keys)).collect::<Vec<_>>().join(" ");
+    let binds = names(&layout.binds);
+    let look = layout.window.clone();
+    let full = (studio.fullscreen)();
+    let border = look.border.map(|c| format!("box-shadow: inset 0 0 0 {}px {};", look.borderWidth, css(c))).unwrap_or_default();
+    let corners = if full || look.frame == Frame::system { 0.0 } else { look.corners };
+    let cursor = layout.cursor.clone();
+    rsx! {
+        style { dangerous_inner_html: STYLE }
+        style { dangerous_inner_html: faces(&layout) }
+        style { dangerous_inner_html: studio.css.read().replace("</", "<\\/") }
+        div {
+            id: "app",
+            class: if arranging { "arranging" },
+            style: "{vars} border-radius: {corners}px;",
+            "data-keys": keys,
+            "data-arranging": arranging,
+            ondragover: |e| e.prevent_default(),
+            ondrop: move |e| {
+                e.prevent_default();
+                e.files().iter().for_each(|f| dropped(studio, &f.path()));
+            },
+            Behind {}
+            if look.frame == Frame::own && !full { Titlebar {} }
+            div {
+                id: "board",
+                "data-binds": binds,
+                oncontextmenu: move |e| {
+                    e.prevent_default();
+                    let (at, mut menu) = (point(&e), studio.menu);
+                    menu.set(Some(crate::studio::Menu { at, widget: None }));
+                },
+                board::Board {}
+            }
+            if arranging { panel::Panel {} }
+            board::Toast {}
+            if (studio.menu)().is_some() { panel::ContextMenu {} }
+            div { id: "pop", hidden: true, Pop {} }
+            if cursor.pet {
+                div { id: "pet", "data-speed": cursor.petSpeed, style: "width: {cursor.petSize}px; height: {cursor.petSize}px;", Cat { fur: cursor.petFur, lines: Color::hex(0x1b1a1c, 1.0) } }
+            }
+            div { class: "window-border", style: border }
+            if look.frame != Frame::system && !full { Edges {} }
+        }
+    }
+}
+
+/// The pages' own background, seen through as much as the user wants.
+#[component]
+fn Behind() -> Element {
+    let studio = use_context::<Studio>();
+    let layout = studio.layout.read();
+    let back = layout.pages.get((studio.page)()).and_then(|p| p.back.clone()).unwrap_or_else(|| layout.back.clone()).painted((studio.cover)());
+    rsx! {
+        div { class: "behind", style: "opacity: {layout.window.solid};", Scenery { back } }
+    }
+}
+
+#[component]
+fn Titlebar() -> Element {
+    let studio = use_context::<Studio>();
+    let layout = studio.layout.read();
+    let look = &layout.window;
+    let mut style = format!("height: {}px; font-size: {}px;", look.height, look.titleSize);
+    if let Some(fill) = look.fill {
+        style += &format!("background: {};", css(fill));
+    }
+    if let Some(color) = look.titleColor {
+        style += &format!("color: {};", css(color));
+    }
+    if let Some(name) = &look.titleFont {
+        style += &format!("font-family: {};", font(name));
+    }
+    let align = match look.titleAlign { Align::leading => "left", Align::center => "center", Align::trailing => "right" };
+    rsx! {
+        div {
+            class: "titlebar side-{look.buttons.id()}",
+            style,
+            onmousedown: move |e| if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) { window().drag() },
+            ondoubleclick: |_| window().toggle_maximized(),
+            span { class: "title", style: "text-align: {align};", "{look.title}" }
+            if look.buttons != Side::hidden { WindowButtons {} }
+            if layout.chrome.plus && layout.chrome.plusInBar && !(studio.arranging)() && !layout.is_empty() {
+                div { class: "bar-plus", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
+                    Press { look: layout.chrome.plusLook.clone(), symbol: "plus", label: "Customise", size: (look.height - 10.0).min(38.0), onclick: move |_| studio.customise(true) }
+                }
+            }
+        }
+    }
+}
+#[component]
+pub fn WindowButtons() -> Element {
+    let studio = use_context::<Studio>();
+    let look = studio.layout.read().window.clone();
+    let press = move |action| move |_| studio.act(&Step::new(action));
+    rsx! {
+        div { class: "window-buttons {look.style.id()}", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
+            button { style: "--own: {css(look.minimiseColor)};", aria_label: "Minimise", onclick: press(Action::minimise), Symbol { name: "minus" } }
+            button { style: "--own: {css(look.maximiseColor)};", aria_label: "Maximise", onclick: |_| window().toggle_maximized(), Symbol { name: "square" } }
+            button { style: "--own: {css(look.closeColor)};", aria_label: "Close", onclick: press(Action::close), Symbol { name: "x" } }
+        }
+    }
+}
+/// Without the system's frame the window needs its own edges to pull on.
+#[component]
+fn Edges() -> Element {
+    use ResizeDirection::*;
+    let edges = [("n", North), ("s", South), ("e", East), ("w", West), ("ne", NorthEast), ("nw", NorthWest), ("se", SouthEast), ("sw", SouthWest)];
+    rsx! {
+        for (name , way) in edges {
+            div { class: "edge edge-{name}", onmousedown: move |_| _ = window().window.drag_resize_window(way) }
+        }
+    }
+}
+/// What pops up where you click. The page makes copies of it.
+#[component]
+fn Pop() -> Element {
+    let studio = use_context::<Studio>();
+    let touch = studio.layout.read().touch.clone();
+    let style = format!("--size: {}px; color: {};", touch.size, css(touch.color));
+    let symbol = match touch.kind {
+        TouchKind::none => return rsx! {},
+        TouchKind::ripple => return rsx! { div { class: "pop ripple", style } },
+        TouchKind::paw => "paw-print",
+        TouchKind::note => "music-2",
+        TouchKind::heart => "heart",
+        TouchKind::star => "star",
+        TouchKind::own => return rsx! { div { class: "pop", style, "{touch.text}" } },
+    };
+    rsx! { div { class: "pop filled", style, Symbol { name: symbol } } }
+}
+
+/// Listens to the page for as long as the app runs.
+fn listen(studio: Studio) {
+    let mut orders = studio.music.orders;
+    let eval = document::eval(include_str!("../../assets/page.js"));
+    orders.set(Some(eval));
+    spawn(async move {
+        let mut eval = eval;
+        while let Ok(message) = eval.recv::<Value>().await {
+            hear(studio, &message);
+        }
+    });
+    // The clock for rules, the files, and orders from the command line.
+    spawn(async move {
+        let mut minute = widgets::time_now().1;
+        let mut ticks = 0u32;
+        loop {
+            sleep(Duration::from_millis(300)).await;
+            ticks += 1;
+            studio.watch();
+            for (words, reply) in crate::cli::inbox() {
+                let answer = studio.ordered(words).await;
+                _ = std::fs::write(reply, answer);
+            }
+            if ticks % 10 == 0 {
+                crate::remember_window();
+            }
+            if ticks == 17 {
+                home::opened();
+            }
+            if widgets::time_now().1 != minute {
+                minute = widgets::time_now().1;
+                studio.happened(Moment::clock);
+            }
+        }
+    });
+    studio.happened(Moment::opens);
+}
+
+fn hear(mut studio: Studio, message: &Value) {
+    let pair = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?));
+    let widget = message["widget"].as_u64();
+    if !message["heard"].is_null() {
+        studio.music.heard(&message["heard"]);
+    } else if let Some((w, h)) = pair(&message["size"]) {
+        studio.resized(crate::desk::Size { w, h });
+    } else if let Some(keys) = message["keys"].as_str() {
+        let arranging = studio.arranging.now();
+        match keys {
+            "escape" => {
+                if studio.menu.peek().is_some() {
+                    studio.menu.set(None);
+                } else if studio.overview.now() || studio.drawer.peek().is_some() {
+                    studio.overview.set(false);
+                    studio.drawer.set(None);
+                } else if message["typing"] == false {
+                    if studio.picked.peek().is_some() { studio.picked.set(None) } else { studio.customise(false) }
+                }
+            }
+            "delete" | "backspace" if arranging => {
+                let picked = studio.picked.now();
+                picked.into_iter().for_each(|id| studio.remove(id));
+            }
+            "left" | "right" | "up" | "down" | "shift+left" | "shift+right" | "shift+up" | "shift+down" if arranging => {
+                let far = if keys.starts_with("shift") { 16.0 } else { 1.0 };
+                let (x, y) = match keys.trim_start_matches("shift+") { "left" => (-far, 0.0), "right" => (far, 0.0), "up" => (0.0, -far), _ => (0.0, far) };
+                studio.nudge(x, y);
+            }
+            _ => studio.typed(keys),
+        }
+    } else if let (Some((dx, dy)), Some((x, y))) = (pair(&message["wheel"]), pair(&message["at"])) {
+        wheel(studio, dx, dy, x, y, message["ctrl"] == true, widget);
+    } else if message["rested"] == true {
+        studio.settle();
+    } else if let Some(touch) = message["touch"].as_str().and_then(Touch::from_id) {
+        studio.touched(touch, widget);
+    } else if let Some(focus) = message["focus"].as_bool() {
+        studio.happened(if focus { Moment::focus } else { Moment::away });
+    }
+}
+fn wheel(mut studio: Studio, dx: f64, dy: f64, x: f64, y: f64, ctrl: bool, widget: Option<u64>) {
+    use std::cell::Cell;
+    use std::time::Instant;
+    thread_local!(static LAST: Cell<Option<Instant>> = const { Cell::new(None) });
+    if studio.overview.now() {
+        return;
+    }
+    let endless = studio.endless() && studio.drawer.peek().is_none();
+    let touch = if dy < 0.0 { Touch::wheelUp } else { Touch::wheelDown };
+    let bound = |binds: &[Bind]| binds.iter().any(|b| b.touch == touch);
+    let on_widget = widget.is_some_and(|id| studio.layout.peek().widget(id).is_some_and(|w| bound(&w.binds)));
+    let on_empty = bound(&studio.layout.peek().binds);
+    if endless && ctrl {
+        studio.panning.set(true);
+        return studio.zoom((-dy / 400.0).exp(), x, y);
+    }
+    let soon = LAST.get().is_some_and(|t| t.elapsed() < Duration::from_millis(if on_widget || on_empty { 60 } else { 350 }));
+    if on_widget || on_empty {
+        if !soon {
+            LAST.set(Some(Instant::now()));
+            studio.touched(touch, if on_widget { widget } else { None });
+        }
+    } else if endless {
+        studio.panning.set(true);
+        studio.pan(-dx, -dy);
+    } else if !soon && dx.abs().max(dy.abs()) > 8.0 && studio.drawer.peek().is_none() {
+        LAST.set(Some(Instant::now()));
+        studio.act(&Step::new(if dx + dy > 0.0 { Action::nextPage } else { Action::previousPage }));
+    }
+}
+
+/// Things that follow from the setup or the music changing.
+fn follow(studio: Studio) {
+    let music = studio.music;
+    use_effect(move || {
+        let layout = studio.layout.read();
+        let (mut habits, mut words) = (music.habits, music.words);
+        if *habits.peek() != layout.habits {
+            habits.set(layout.habits.clone());
+        }
+        if *words.peek() != layout.chrome.words {
+            words.set(layout.chrome.words.clone());
+        }
+    });
+    let window_look = use_memo(move || {
+        let look = studio.layout.read().window.clone();
+        (look.frame, look.onTop, look.behind, look.title)
+    });
+    use_effect(move || {
+        let (frame, on_top, behind, title) = window_look();
+        let it = window();
+        it.window.set_decorations(frame == Frame::system);
+        it.window.set_always_on_top(on_top);
+        it.window.set_title(&title);
+        crate::blur_behind(behind);
+    });
+    // Keys that also work while another app is in front.
+    let everywhere = use_memo(move || studio.layout.read().keys.iter().filter(|k| k.everywhere && !k.keys.is_empty()).map(|k| tidy_keys(&k.keys)).collect::<Vec<_>>());
+    use_effect(move || {
+        let keys = everywhere();
+        window().remove_all_shortcuts();
+        for key in keys {
+            let system = system_keys(&key);
+            let mine = key.clone();
+            let run = move |state| if state == HotKeyState::Pressed { studio.typed(&mine) };
+            let made = system.parse().ok().and_then(|hot| window().create_shortcut(hot, run).ok());
+            if made.is_none() {
+                music.say(crate::notice::Notice::badKey, &[("keys", &key)]);
+            }
+        }
+    });
+    let song = use_memo(move || music.queue.read().current().map(|e| (e.id, e.track.clone())));
+    use_effect(move || {
+        let Some((_, track)) = song() else { return };
+        studio.happened(Moment::starts);
+        studio.happened(if track.source == Source::YouTube { Moment::youtube } else { Moment::soundcloud });
+        spawn(async move {
+            if let Some(color) = cover_color(track.thumb.clone()).await {
+                let mut cover = studio.cover;
+                cover.set(Some(color));
+            }
+        });
+    });
+    let on = use_memo(move || (music.state)() == State::Playing);
+    let mut before = use_signal(|| false);
+    use_effect(move || {
+        let now = on();
+        if before.now() != now {
+            before.set(now);
+            studio.happened(if now { Moment::plays } else { Moment::pauses });
+        }
+    });
+}
+/// The names the system knows keys by.
+fn system_keys(keys: &str) -> String {
+    let part = |p: &str| match p {
+        "meta" => "Super".to_string(),
+        "left" | "right" | "up" | "down" => format!("Arrow{}{}", p[..1].to_uppercase(), &p[1..]),
+        "pageup" => "PageUp".into(),
+        "pagedown" => "PageDown".into(),
+        "plus" => "Equal".into(),
+        "mediaplaypause" => "MediaPlayPause".into(),
+        "mediatracknext" => "MediaTrackNext".into(),
+        "mediatrackprevious" => "MediaTrackPrevious".into(),
+        p => p[..p.chars().next().map_or(0, char::len_utf8)].to_uppercase() + &p[p.chars().next().map_or(0, char::len_utf8)..],
+    };
+    keys.split('+').map(part).collect::<Vec<_>>().join("+")
+}
+
+/// A picture or video becomes a widget, a font can be used, and a setup is put on.
+fn dropped(studio: Studio, path: &std::path::Path) {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
+    if name.ends_with(".conf") {
+        return studio.use_setup(path, &name);
+    }
+    let Some(kept) = home::keep(path) else { return studio.music.say(crate::notice::Notice::badFile, &[]) };
+    if [".ttf", ".otf", ".woff2"].iter().any(|end| name.ends_with(end)) {
+        return studio.set("theme.titleFont", &format!("file:{kept}"));
+    }
+    studio.add(WidgetKind::picture, None);
+    let id = studio.picked.now();
+    studio.edit("", |layout| {
+        if let Some(widget) = id.and_then(|id| layout.widget_mut(id)) {
+            widget.options.file = Some(kept);
+        }
+    });
+}
+
+// MARK: Looks as CSS
+
+pub fn css(color: Color) -> String {
+    color.to_string()
+}
+/// A font by the name the user knows it by.
+pub fn font(name: &str) -> String {
+    match name {
+        "rounded" => "'Nunito', ui-rounded, sans-serif".into(),
+        "system" => "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif".into(),
+        "serif" => "'Iowan Old Style', Georgia, 'Noto Serif', serif".into(),
+        "mono" => "'Cascadia Code', 'JetBrains Mono', Consolas, monospace".into(),
+        own => format!("'{}', system-ui, sans-serif", own.replace(['\'', '"', '\\', ';', '{', '}', '<'], "")),
+    }
+}
+fn faces(layout: &Layout) -> String {
+    let mut out = format!(
+        "@font-face {{ font-family: Nunito; font-weight: 200 1000; src: url({0}/nunito.woff2); }} @font-face {{ font-family: Nunito; font-weight: 200 1000; src: url({0}/nunito-ext.woff2); unicode-range: U+100-2BA, U+1E00-1E9F, U+20A0-20C0; }}",
+        home::SITE
+    );
+    let mut names: Vec<String> = entries(layout).into_iter().filter_map(|e| if let Setting::Text(Some(text)) = e.value { text.strip_prefix("file:").map(String::from) } else { None }).collect();
+    names.sort();
+    names.dedup();
+    for name in names {
+        out += &format!("@font-face {{ font-family: {}; src: url({}); }}", font(&format!("file:{name}")).split(',').next().unwrap_or_default(), home::address(&name));
+    }
+    out
+}
+fn root_vars(layout: &Layout, cover: Option<Color>) -> String {
+    let (theme, motion) = (&layout.theme, &layout.motion);
+    let accent = if theme.accentFromCover { cover.unwrap_or(theme.accent) } else { theme.accent };
+    let speed = motion.speed.max(0.05);
+    let (move_, curve) = match motion.curve {
+        Curve::smooth => (0.45, "cubic-bezier(.3,.9,.3,1)"),
+        Curve::snappy => (0.24, "cubic-bezier(.2,1,.3,1)"),
+        Curve::bouncy => (0.6, "cubic-bezier(.3,1.5,.5,1)"),
+        Curve::even => (0.35, "linear"),
+        Curve::still => (0.0, "linear"),
+    };
+    let mut out = format!(
+        "--text: {}; --accent: {}; --on-accent: {}; --icon: {}; --button: {}; --glass: {}; --frost: {}px; --shine: {}; --radius: {}px; --title-font: {}; --font: {}; --scale: 1; --bold: 0; --pad: 1; --move: {}s; --curve: {curve}; --press: {}; --hover: {}; --scrollbar: {};",
+        css(theme.text), css(accent), css(accent.ink()), css(theme.icon), css(theme.button), css(theme.glass), theme.frost, theme.shine, theme.radius,
+        font(&theme.titleFont), font(&theme.bodyFont), move_ / speed, motion.press, motion.hover,
+        css(layout.chrome.scrollbar.unwrap_or(theme.text.with(0.25))),
+    );
+    if let Some(cursor) = cursor_css(&layout.cursor) {
+        out += &format!("--cursor: {cursor};");
+    }
+    out
+}
+fn cursor_css(cursor: &Cursor) -> Option<String> {
+    let size = cursor.size.clamp(8.0, 128.0).round();
+    let color = cursor.color.solid();
+    let drawn = |shape: &str, x: f64, y: f64| {
+        let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{size}' height='{size}' viewBox='0 0 24 24' fill='{color}' stroke='#1b1a1c' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'>{shape}</svg>");
+        Some(format!("url(\"data:image/svg+xml,{}\") {} {}, auto", encode(&svg), (x * size).round(), (y * size).round()))
+    };
+    let symbol = |name: &str| icon(name).map(|i| i.replace('"', "'"));
+    match cursor.kind {
+        CursorKind::normal => None,
+        CursorKind::cat => drawn("<path d='M4 21V7l1-5 5 4h4l5-4 1 5v8a6 6 0 0 1-6 6z'/><path d='M8.5 11v1.5M15.500 11v1.500M10.500 16q1.500 1.500 3 0' fill='none'/>", 0.2, 0.1),
+        CursorKind::paw => drawn(&symbol("paw-print")?, 0.5, 0.2),
+        CursorKind::note => drawn(&symbol("music-2")?, 0.3, 0.75),
+        CursorKind::heart => drawn(&symbol("heart")?, 0.5, 0.2),
+        CursorKind::dot => drawn("<circle cx='12' cy='12' r='8'/>", 0.5, 0.5),
+        CursorKind::own => {
+            let text = cursor.text.replace('&', "&amp;").replace('<', "&lt;");
+            drawn(&format!("<text x='12' y='19' text-anchor='middle' font-size='19' stroke='none'>{text}</text>"), 0.5, 0.2)
+        }
+        CursorKind::file => cursor.file.as_ref().map(|f| format!("url(\"{}\"), auto", home::address(f))),
+    }
+}
+pub fn encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b" -_.!~*'()=/:;,".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+pub fn names(binds: &[Bind]) -> String {
+    binds.iter().map(|b| b.touch.id()).collect::<Vec<_>>().join(" ")
+}
+/// Where the mouse is, counted from the corner of the board.
+pub fn point(e: &Event<MouseData>) -> (f64, f64) {
+    let at = e.client_coordinates();
+    (at.x, at.y)
+}

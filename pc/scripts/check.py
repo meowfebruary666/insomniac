@@ -1,0 +1,227 @@
+"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|hands|sound"""
+import ctypes, json, os, pathlib, subprocess, sys, time
+from PIL import ImageGrab
+
+here = pathlib.Path(__file__).parent.parent
+exe, shots, home = here / "exe/insomniac.exe", here / "shots", here / "home"
+shots.mkdir(exist_ok=True)
+os.environ["INSOMNIAC_HOME"] = str(home)
+user = ctypes.windll.user32
+user.SetProcessDPIAware()
+wrong = []
+
+
+def check(ok, what):
+    print("ok   " if ok else "WRONG", what, flush=True)
+    if not ok:
+        wrong.append(what)
+
+
+def do(*words):
+    out = subprocess.run([exe, *words], capture_output=True, text=True, encoding="utf-8", timeout=40)
+    return out.stdout.strip() + out.stderr.strip()
+
+
+def shot(name):
+    ImageGrab.grab((0, 0, 1500, 960)).save(shots / f"{name}.png")
+
+
+def conf():
+    time.sleep(0.9)
+    return (home / "insomniac.conf").read_text(encoding="utf-8")
+
+
+def spot():
+    w, h, x, y = json.loads((home / "window.json").read_text())
+    return x, y
+
+
+def at(x, y):
+    left, top = spot()
+    user.SetCursorPos(int(left + x), int(top + y))
+    time.sleep(0.08)
+
+
+def click(x, y, kind="left", times=1):
+    at(x, y)
+    down, up = {"left": (2, 4), "right": (8, 16)}[kind]
+    for _ in range(times):
+        user.mouse_event(down, 0, 0, 0, 0)
+        user.mouse_event(up, 0, 0, 0, 0)
+    time.sleep(0.4)
+
+
+def drag(x, y, to_x, to_y, hold=None):
+    at(x, y)
+    if hold:
+        user.keybd_event(hold, 0, 0, 0)
+    user.mouse_event(2, 0, 0, 0, 0)
+    for n in range(1, 11):
+        at(x + (to_x - x) * n / 10, y + (to_y - y) * n / 10)
+    user.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.2)
+    if hold:
+        user.keybd_event(hold, 0, 2, 0)
+    time.sleep(0.4)
+
+
+def key(*codes):
+    for code in codes:
+        user.keybd_event(code, 0, 0, 0)
+    for code in reversed(codes):
+        user.keybd_event(code, 0, 2, 0)
+    time.sleep(0.5)
+
+
+def write(text):
+    for letter in text:
+        code = user.VkKeyScanW(ord(letter)) & 0xFF
+        user.keybd_event(code, 0, 0, 0)
+        user.keybd_event(code, 0, 2, 0)
+        time.sleep(0.02)
+
+
+home.mkdir(exist_ok=True)
+(home / "window.json").write_text("[1400.0, 860.0, 40.0, 30.0]")
+started = time.time()
+app = subprocess.Popen([exe], stderr=open(shots / "errors.txt", "w"))
+while time.time() - started < 40 and "state" not in (answer := do("status")):
+    time.sleep(0.3)
+print(f"answered after {time.time() - started:.1f} s: {answer}", flush=True)
+time.sleep(2)
+shot("first")
+part = sys.argv[1]
+
+if part == "looks":
+    do("start"), do("play", "nujabes feather"), do("pause")
+    time.sleep(4)
+    shot("night")
+    do("theme", "dusk")
+    for desktop in ["pages", "endless", "tiles", "strip", "one", "bar", "taskbar"]:
+        do("desktop", desktop)
+        time.sleep(1.5)
+        shot(f"desktop-{desktop}")
+    do("desktop", "endless"), do("overview")
+    time.sleep(1)
+    shot("endless-out")
+    do("desktop", "tiles"), do("drawer")
+    time.sleep(1)
+    shot("drawer")
+    do("drawer"), do("overview")
+    time.sleep(1)
+    shot("overview")
+    do("overview"), do("desktop", "pages")
+    for theme in ["tide", "cherry", "moss", "paper", "terminal", "night"]:
+        do("theme", theme), do("page", "2" if theme in ("tide", "paper") else "1")
+        time.sleep(1.2)
+        shot(f"theme-{theme}")
+    do("theme", "dusk"), do("page", "1")
+    for tab in ["add", "desktop", "theme", "background", "pages", "window", "mouse", "keys", "rules", "player", "app", "saved", "everything"]:
+        do("tab", tab)
+        time.sleep(0.6)
+        shot(f"tab-{tab}")
+    do("pick", "mini player")
+    time.sleep(0.6)
+    shot("tab-widget")
+    do("customise")
+    do("set", "window.solid = 0.4"), do("set", "window.behind = blur")
+    time.sleep(1)
+    shot("see-through")
+
+if part == "hands":
+    click(700, 480, "right")
+    shot("menu")
+    key(0x1B)
+    do("start")
+    do("customise")
+    where = lambda text: text.split("[pages.1.widgets.1]")[1].split("[")[0]
+    before = where(conf())
+    drag(120, 500, 260, 560)
+    shot("dragged")
+    after = where(conf())
+    check(before != after, "dragging moves a widget")
+    key(0x11, 0x5A)
+    check(where(conf()) == before, "ctrl+z puts it back")
+    key(0x1B), key(0x1B)
+    click(600, 80)
+    write("aphex twin windowlicker")
+    shot("typed")
+    key(0x0D)
+    time.sleep(3)
+    shot("searched")
+    check(json.loads(do("status"))["found"] > 0, "searching by typing finds songs")
+    at(600, 500)
+    user.mouse_event(0x800, 0, 0, -480 & 0xFFFFFFFF, 0)
+    time.sleep(0.6)
+    shot("scrolled")
+    click(600, 500, "right")
+    shot("widget-menu")
+    key(0x1B)
+    key(0x22)
+    time.sleep(1)
+    shot("page-2")
+    key(0x21)
+    do("desktop", "tiles"), do("customise")
+    time.sleep(0.8)
+    order = [line for line in conf().splitlines() if line.startswith("kind")]
+    drag(500, 500, 900, 300)
+    shot("swapped")
+    check([line for line in conf().splitlines() if line.startswith("kind")] != order, "dragging a tile onto another swaps them")
+    do("customise"), do("desktop", "endless")
+    drag(700, 850, 300, 500)
+    time.sleep(0.5)
+    shot("looked-around")
+    do("home")
+    text = conf().replace("[theme]", "[theme]\nradius = 3", 1) if "[theme]" in conf() else "[theme]\nradius = 3\n\n" + conf()
+    (home / "insomniac.conf").write_text(text, encoding="utf-8")
+    time.sleep(1.5)
+    shot("edited-file")
+    check("radius = 3" in do("--all"), "the file is followed")
+    before = spot()
+    drag(500, 18, 620, 90)
+    time.sleep(3.5)
+    check(spot() != before, "the bar on top moves the window")
+    click(1400 - 60, 19)
+    time.sleep(1)
+    shot("maximised")
+    check("nothing" in do("theme", "nothing") or app.poll() is None, "still running")
+
+if part == "sound":
+    do("start")
+
+    def listen(name, seconds=45):
+        start, last = time.time(), {}
+        while time.time() - start < seconds:
+            last = json.loads(do("status"))
+            if last["time"] > 5:
+                break
+            time.sleep(1)
+        shot(name)
+        print(json.dumps(last), flush=True)
+        return last
+
+    for source in ["soundcloud", "youtube"]:
+        do("set", f"habits.soundcloud = {'on' if source == 'soundcloud' else 'off'}")
+        do("set", f"habits.youtube = {'on' if source == 'youtube' else 'off'}")
+        for song in ["petit biscuit sunset lover", "kevin macleod monkeys spinning monkeys"]:
+            print(do("play", song))
+            last = listen(f"{source}-{song.split()[0]}")
+            check(last.get("time", 0) > 5, f"{song} plays from {source} (really {last.get('source')})")
+    do("page", "2")
+    time.sleep(1.5)
+    shot("playing")
+    do("page", "1")
+    now = json.loads(do("status"))["title"]
+    do("next")
+    time.sleep(3)
+    check(json.loads(do("status"))["title"] != now, "next goes on")
+    do("set", "habits.otherUploads = off")
+    print(do("play", "daft punk something about us"))
+    listen("youtube-alone", 25)
+
+check(app.poll() is None, "it never crashed")
+print(open(shots / "errors.txt").read())
+do("close")
+time.sleep(1.5)
+check(app.poll() is not None, "it closes")
+sys.exit(bool(wrong))
