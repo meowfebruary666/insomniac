@@ -500,6 +500,11 @@ pub fn CommandField(command: String, put: EventHandler<String>) -> Element {
         }
     }
 }
+/// The sets a setting lies in, in words: " · every button · under the mouse".
+pub fn inside_of(key: &str) -> String {
+    let parts: Vec<&str> = key.split('.').collect();
+    parts[..parts.len() - 1].iter().filter(|p| **p != "trim").map(|p| format!(" · {}", PARTS.iter().find(|q| q.0 == *p).map_or(*p, |q| q.1))).collect()
+}
 /// Any setting and what it becomes. Nobody has to know its name: a few letters find it.
 #[component]
 fn SettingField(text: String, swaps: bool, put: EventHandler<String>) -> Element {
@@ -515,7 +520,7 @@ fn SettingField(text: String, swaps: bool, put: EventHandler<String>) -> Element
         if !found.is_empty() {
             div { class: "find-setting",
                 for (title , entry) in found {
-                    button { key: "{entry.path()}", onclick: { let (path, value) = (entry.path(), entry.value.write()); move |_| put.call(format!("{path} = {value}")) }, "{entry.label}" small { "{title}" } }
+                    button { key: "{entry.path()}", onclick: { let (path, value) = (entry.path(), entry.value.write()); move |_| put.call(format!("{path} = {value}")) }, "{entry.label}" small { "{title}{inside_of(&entry.key)}" } }
                 }
             }
         }

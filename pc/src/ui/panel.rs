@@ -520,7 +520,7 @@ fn AllTab() -> Element {
         let words: Vec<String> = find.read().to_lowercase().split_whitespace().map(String::from).collect();
         let all: Vec<(String, Entry)> = entries(&*layout)
             .into_iter()
-            .map(|e| (layout.title(&e.section), e))
+            .map(|e| (format!("{}{}", layout.title(&e.section), inside_of(&e.key)), e))
             .filter(|(title, e)| { let all = format!("{title} {} {}", e.label, e.path()).to_lowercase(); words.iter().all(|w| all.contains(w.as_str())) })
             .collect();
         (all.len(), all.into_iter().take(120).collect::<Vec<_>>())
