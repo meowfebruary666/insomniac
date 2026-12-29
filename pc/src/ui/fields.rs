@@ -129,7 +129,8 @@ fn Choose(now: Option<&'static str>, choices: Choices, optional: bool, set: Even
 fn FontField(font: String, put: EventHandler<String>) -> Element {
     let studio = use_context::<Studio>();
     let own = font.strip_prefix("file:").map(String::from);
-    let known = ["", "rounded", "system", "serif", "mono"].contains(&font.as_str()) || own.is_some() || FONTS.contains(&font);
+    let fonts = FONTS.read();
+    let known = fonts.is_empty() || ["", "rounded", "system", "serif", "mono"].contains(&font.as_str()) || own.is_some() || fonts.contains(&font);
     rsx! {
         select {
             onchange: move |e| match e.value().as_str() {
@@ -141,9 +142,10 @@ fn FontField(font: String, put: EventHandler<String>) -> Element {
                 option { value: name, selected: font == name, "{name}" }
             }
             if let Some(own) = own { option { value: font.clone(), selected: true, "{own}" } }
+            if fonts.is_empty() && !["", "rounded", "system", "serif", "mono"].contains(&font.as_str()) && !font.starts_with("file:") { option { value: font.clone(), selected: true, "{font}" } }
             if !known { option { value: font.clone(), selected: true, "{font} (not on this computer)" } }
             option { value: "+", "my own font file…" }
-            for name in FONTS.iter() {
+            for name in fonts.iter() {
                 option { key: "{name}", value: name.clone(), selected: font == *name, "{name}" }
             }
         }

@@ -262,12 +262,13 @@ pub fn Cat(fur: Color, lines: Color) -> Element {
 }
 const CAT: &str = "<path class='tail' d='M150 150c34 2 42-24 30-44-6-10-20-4-14 6 8 14-2 22-22 18z'/><g class='body'><path d='M42 150c0-34 22-52 56-52s56 18 56 52c0 14-20 20-56 20s-56-6-56-20z'/></g><g class='head'><path d='M44 92c-4-22-4-44 0-62l26 18c16-6 40-6 56 0l26-18c4 18 4 40 0 62-4 24-26 36-54 36s-50-12-54-36z'/><g class='face'><path class='shut' d='M66 86q8 8 16 0M114 86q8 8 16 0'/><g class='open'><circle cx='74' cy='84' r='6'/><circle cx='122' cy='84' r='6'/></g><path d='M88 100q5 6 10 0q5 6 10 0M98 96v4'/><path d='M94 94h8l-4 4z' class='nose'/><path d='M36 92l-18-4M36 100l-18 4M160 92l18-4M160 100l18 4' class='whiskers'/></g></g><g class='paws'><path d='M66 168c0-10 18-10 18 0M112 168c0-10 18-10 18 0'/></g>";
 
-/// Every font on this computer, looked up once.
-pub static FONTS: LazyLock<Vec<String>> = LazyLock::new(|| {
+/// Every font on this computer. Reading them can take seconds, so it happens on the side as the app starts.
+pub static FONTS: GlobalSignal<Vec<String>> = Signal::global(Vec::new);
+pub fn system_fonts() -> Vec<String> {
     let mut all = fontdb::Database::new();
     all.load_system_fonts();
     let mut names: Vec<String> = all.faces().filter_map(|f| f.families.first().map(|n| n.0.clone())).filter(|n| !n.starts_with('.')).collect();
     names.sort_by_key(|n| n.to_lowercase());
     names.dedup();
     names
-});
+}

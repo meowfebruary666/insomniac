@@ -178,6 +178,11 @@ fn listen(studio: Studio) {
             hear(studio, &message);
         }
     });
+    spawn(async {
+        if let Ok(names) = tokio::task::spawn_blocking(system_fonts).await {
+            *FONTS.write() = names;
+        }
+    });
     // The clock for rules, the files, and orders from the command line.
     spawn(async move {
         let mut minute = widgets::time_now().1;
