@@ -44,27 +44,81 @@ private struct Pages: View {
     /// How much of the screen lies above and below the canvas, where the page before or after would otherwise peek in.
     let bars: EdgeInsets
     @Environment(Studio.self) private var studio
+    @State private var now = Now()
+
+    /// Where the pages are at this moment. Nothing is drawn from it, so changing it does not redraw anything.
+    private final class Now {
+        var offset: CGFloat = 0
+        var phase = ScrollPhase.idle
+        var tries = 0
+        var placed = false
+        var held: Bool { [.tracking, .interacting, .decelerating].contains(phase) }
+    }
+    private var down: Bool { studio.layout.desk.flow == .upDown }
+    private var length: CGFloat { max(1, down ? canvas.height + bars.top + bars.bottom : canvas.width) }
 
     var body: some View {
-        @Bindable var studio = studio
-        let down = studio.layout.desk.flow == .upDown
-        ScrollView(down ? .vertical : .horizontal) {
-            (down ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
-                ForEach(studio.deskPages) { page in
-                    PageView(page: page, canvas: canvas)
-                        .modifier(Leaving(turn: studio.layout.motion.pages, down: down))
-                        // Up and down, every page is as tall as the whole screen.
-                        .padding(.top, down ? bars.top : 0).padding(.bottom, down ? bars.bottom : 0)
+        let down = self.down, length = self.length, pages = studio.deskPages
+        ScrollViewReader { reader in
+            ScrollView(down ? .vertical : .horizontal) {
+                (down ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
+                    ForEach(pages) { page in
+                        PageView(page: page, canvas: canvas)
+                            .modifier(Leaving(turn: studio.layout.motion.pages, down: down))
+                            // Up and down, every page is as tall as the whole screen.
+                            .padding(.top, down ? bars.top : 0).padding(.bottom, down ? bars.bottom : 0)
+                            .id(page.id)
+                            // Holding the pages still must not hold the lists inside them.
+                            .environment(\.isScrollEnabled, !studio.arranging)
+                    }
                 }
             }
-            .scrollTargetLayout()
+            .scrollTargetBehavior(.paging)
+            .scrollIndicators(.hidden)
+            .scrollDisabled(studio.arranging || pages.count < 2)
+            .scrollClipDisabled()
+            .onScrollGeometryChange(for: CGFloat.self) { down ? $0.contentOffset.y + $0.contentInsets.top : $0.contentOffset.x + $0.contentInsets.leading } action: { _, offset in
+                now.offset = offset
+                if now.held { follow() }
+            }
+            .onScrollPhaseChange { old, new in
+                now.phase = new
+                guard new == .idle else { return }
+                if old != .animating { follow() }
+                settle(reader)
+            }
+            .onChange(of: studio.pageID) {
+                now.tries = 0
+                if !now.held { settle(reader) }
+            }
+            // A change of layout can stop the pages halfway, so look again once everything has calmed down.
+            .task(id: [studio.pageID?.uuidString ?? "", "\(length)"] + pages.map(\.id.uuidString)) {
+                now.tries = 0
+                if !now.placed {
+                    now.placed = true
+                    settle(reader, animated: false)
+                }
+                for wait in [0.7, 1.0] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    if Task.isCancelled { return }
+                    if now.phase == .idle { settle(reader) }
+                }
+            }
+            .ignoresSafeArea(edges: down ? .vertical : [])
         }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $studio.pageID)
-        .scrollIndicators(.hidden)
-        .scrollDisabled(studio.arranging || studio.deskPages.count < 2)
-        .scrollClipDisabled()
-        .ignoresSafeArea(edges: down ? .vertical : [])
+    }
+
+    /// The fingers moved the pages: the one that fills most of the screen is the open one.
+    private func follow() {
+        let pages = studio.deskPages, at = Int((now.offset / length).rounded())
+        if pages.indices.contains(at), studio.pageID != pages[at].id { studio.pageID = pages[at].id }
+    }
+    /// Brings the open page exactly onto the screen.
+    private func settle(_ reader: ScrollViewProxy, animated: Bool = true) {
+        guard let at = studio.deskPages.firstIndex(where: { $0.id == studio.pageID }), abs(now.offset - CGFloat(at) * length) > 1, now.tries < 5 else { return }
+        now.tries += 1
+        let id = studio.deskPages[at].id
+        if animated { withAnimation(studio.animation) { reader.scrollTo(id, anchor: .topLeading) } } else { reader.scrollTo(id, anchor: .topLeading) }
     }
 
     private struct Leaving: ViewModifier {
@@ -197,6 +251,7 @@ private struct PageWidgets: View {
         ForEach(page.widgets.filter { !$0.onEveryPage && places[$0.id] != nil && (studio.arranging || !studio.hiddenNow.contains($0.id)) }) { widget in
             WidgetFrame(widget: widget, canvas: canvas, rect: places[widget.id] ?? .zero,
                         place: page.tile.kind != .free && !widget.floats ? .tile : endless ? .endless : .page)
+                .environment(\.isScrollEnabled, true)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
         }
     }

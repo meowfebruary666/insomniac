@@ -121,6 +121,8 @@ private struct SongsWidget: View {
                     .padding(.horizontal, pad - 6).padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
+            // A list that fits lets the swipe through to the pages.
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(.top, 14 * widget.look.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

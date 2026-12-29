@@ -71,6 +71,6 @@ sound)
     report yt-indie
     shot bar-list 45 -demo tide -page 0 -desktop taskbar -find "daft punk" -from sc
     report bar-list
-    xcodebuild test "${simulator[@]}" ;;
+    TEST_RUNNER_SHOTS="$PWD/build/Screenshots" xcodebuild test "${simulator[@]}" ;;
 esac
 exit $crashed

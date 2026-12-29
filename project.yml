@@ -20,10 +20,10 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         SWIFT_VERSION: "5.0"
-        CURRENT_PROJECT_VERSION: 5
+        CURRENT_PROJECT_VERSION: 6
         MARKETING_VERSION: 0.2.0
     scheme:
-      testTargets: [InsomniacTests]
+      testTargets: [InsomniacTests, Swipes]
   InsomniacTests:
     type: bundle.unit-test
     platform: iOS
@@ -33,5 +33,16 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.insomniac.player.Tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+  Swipes:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Swipes]
+    dependencies:
+      - target: Insomniac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.insomniac.player.Swipes
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
