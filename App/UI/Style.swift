@@ -25,6 +25,11 @@ struct Style {
     var radius = 26.0
     var scale = 1.0
     var bold = 0.0
+    /// What is said for all text, buttons and progress bars of this sort of widget.
+    var words = TextLook()
+    var keys = ButtonLook()
+    /// Never stands still, so nothing can sit on it.
+    var restless = false
 
     init() {}
     init(_ theme: Theme, _ look: Look = Look(), cover: RGBA? = nil) {
@@ -52,45 +57,6 @@ struct Style {
 extension EnvironmentValues {
     @Entry var style = Style()
     @Entry var motion = Motion()
-}
-
-extension Motion {
-    /// Nil means things jump into place.
-    var animation: Animation? {
-        guard !UIAccessibility.isReduceMotionEnabled else { return nil }
-        let length = 0.45 / min(10, max(0.1, speed))
-        return switch curve {
-        case .smooth: .smooth(duration: length)
-        case .snappy: .snappy(duration: length * 0.7)
-        case .bouncy: .bouncy(duration: length * 1.1, extraBounce: 0.15)
-        case .even: .linear(duration: length * 0.7)
-        case .still: nil
-        }
-    }
-}
-
-/// A border of one colour, or a gradient that can travel around its widget.
-struct Rim: View {
-    let shape: AnyShape
-    let color: RGBA
-    let color2: RGBA?
-    let width: Double
-    /// Seconds for one round. Zero stands still.
-    let spin: Double
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    var body: some View {
-        if let color2 {
-            let moves = spin > 0.2 && !still
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !moves)) { context in
-                let turn = moves ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: spin) / spin * 360 : 45
-                shape.stroke(AngularGradient(colors: [color.color, color2.color, color.color], center: .center, angle: .degrees(turn)), lineWidth: width)
-            }
-            .allowsHitTesting(false)
-        } else {
-            shape.stroke(color.color, lineWidth: width).allowsHitTesting(false)
-        }
-    }
 }
 
 @MainActor
@@ -151,12 +117,21 @@ struct Press: ButtonStyle {
 struct Glyph: View {
     let name: String
     let size: Double
+    var thick = 0.0
+    var solid = false
     var body: some View {
+        let weight = Font.Weight.near(0.3 + thick)
         if UIImage(systemName: name) != nil {
-            Image(systemName: name).font(.system(size: size, weight: .semibold)).contentTransition(.symbolEffect(.replace))
+            Image(systemName: name).font(.system(size: size, weight: weight)).symbolVariant(solid ? .fill : .none).contentTransition(.symbolEffect(.replace))
         } else {
-            Text(name).font(.system(size: size, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.4)
+            Text(name).font(.system(size: size, weight: weight)).lineLimit(1).minimumScaleFactor(0.4)
         }
+    }
+}
+extension Font.Weight {
+    static func near(_ value: Double) -> Font.Weight {
+        let all: [(Double, Font.Weight)] = [(-0.8, .ultraLight), (-0.6, .thin), (-0.4, .light), (0, .regular), (0.23, .medium), (0.3, .semibold), (0.4, .bold), (0.56, .heavy), (0.62, .black)]
+        return all.min { abs($0.0 - value) < abs($1.0 - value) }?.1 ?? .regular
     }
 }
 
@@ -169,28 +144,125 @@ struct Words: View {
     var titled = false
     var color: Color?
     var lines: Int? = 1
+    /// How much of it has been sung.
+    var sung: Double?
     @Environment(\.style) private var style
+    @Environment(\.motion) private var motion
+    @Environment(\.accessibilityReduceMotion) private var still
 
-    init(own: TextLook, text: String, size: Double = 15, weight: Double = 0, titled: Bool = false, color: Color? = nil, lines: Int? = 1) {
-        (self.own, self.text, self.size, self.weight, self.titled, self.color, self.lines) = (own, text, size, weight, titled, color, lines)
+    init(own: TextLook, text: String, size: Double = 15, weight: Double = 0, titled: Bool = false, color: Color? = nil, lines: Int? = 1, sung: Double? = nil) {
+        (self.own, self.text, self.size, self.weight, self.titled, self.color, self.lines, self.sung) = (own, text, size, weight, titled, color, lines, sung)
     }
-    init(widget: Widget, part: String, text: String, size: Double = 15, weight: Double = 0, titled: Bool = false, color: Color? = nil, lines: Int? = 1) {
-        self.init(own: widget.options.texts[part] ?? TextLook(), text: text, size: size, weight: weight, titled: titled, color: color, lines: lines)
+    init(widget: Widget, part: String, text: String, size: Double = 15, weight: Double = 0, titled: Bool = false, color: Color? = nil, lines: Int? = 1, sung: Double? = nil) {
+        self.init(own: widget.options.texts[part] ?? TextLook(), text: text, size: size, weight: weight, titled: titled, color: color, lines: lines, sung: sung)
     }
 
     var body: some View {
-        if !own.hidden {
-            let shown = switch own.letters {
-            case .normal: text
-            case .lowercase: text.lowercased()
-            case .uppercase: text.uppercased()
+        let look = own.over(style.words)
+        if !look.hidden {
+            let room = lines == 1 && look.long == .scroll && look.scroll > 0 && !still
+            Group {
+                if room { Marquee(speed: look.scroll) { painted(look, 1) } } else { painted(look, look.long == .wrap ? nil : lines) }
             }
-            Text(shown)
-                .font(Fonts.make(own.font ?? (titled ? style.titleFont : style.bodyFont), size * style.scale * own.size, weight + style.bold + own.bold))
-                .italic(own.italic).underline(own.underline).kerning(own.spacing)
-                .foregroundStyle(own.color?.color ?? color ?? style.text)
-                .lineLimit(lines)
-                .shadow(color: own.glow?.color ?? .clear, radius: own.glow == nil ? 0 : 8)
+            .modifier(Plate(look: look))
+            .modifier(Moves(plays: look.animate.over(motion.forText)))
+        }
+    }
+    private func said(_ look: TextLook) -> String {
+        var shown = look.most > 0 && text.count > look.most ? String(text.prefix(look.most)) + "…" : text
+        if !shown.isEmpty { shown = look.before + shown + look.after }
+        return switch look.letters {
+        case .normal: shown
+        case .lowercase: shown.lowercased()
+        case .uppercase: shown.uppercased()
+        }
+    }
+    private func plain(_ look: TextLook) -> Text {
+        let shown = said(look)
+        var words = Text(shown)
+        if let sung {
+            var parts = AttributedString(shown)
+            let end = parts.index(parts.startIndex, offsetByCharacters: Int((Double(shown.count) * min(1, max(0, sung))).rounded()))
+            parts[parts.startIndex..<end].foregroundColor = style.accent.color
+            words = Text(parts)
+        }
+        words = words.font(Fonts.make(look.font ?? (titled ? style.titleFont : style.bodyFont), size * style.scale * look.size, weight + style.bold + look.bold))
+            .italic(look.italic).kerning(look.spacing)
+        let ink = look.lineColor?.color
+        switch look.line {
+        case .none: return words.underline(look.underline)
+        case .under: return words.underline(true, color: ink)
+        case .dotted: return words.underline(true, pattern: .dot, color: ink)
+        case .dashed: return words.underline(true, pattern: .dash, color: ink)
+        case .through: return words.strikethrough(true, color: ink)
+        }
+    }
+    @ViewBuilder private func painted(_ look: TextLook, _ lines: Int?) -> some View {
+        let words = plain(look).lineLimit(lines).lineSpacing(max(0, look.tall)).minimumScaleFactor(look.long == .shrink ? 0.3 : 1)
+        let first = look.color?.color ?? color ?? style.text
+        let filled = Group {
+            if let second = look.color2 {
+                let moves = look.shine > 0.2 && !still
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: !moves)) { context in
+                    let part = moves ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: look.shine) / look.shine : 0
+                    let turn = look.angle * Double.pi / 180, x = cos(turn), y = sin(turn)
+                    // Twice as long as the words and the same at both ends, so it can go round without a jump.
+                    words.foregroundStyle(LinearGradient(colors: moves ? [first, second.color, first, second.color, first] : [first, second.color],
+                                                         startPoint: UnitPoint(x: moves ? -x * part * 1 : 0.5 - x / 2, y: moves ? -y * part : 0.5 - y / 2),
+                                                         endPoint: UnitPoint(x: moves ? x * (2 - part) : 0.5 + x / 2, y: moves ? y * (2 - part) : 0.5 + y / 2)))
+                }
+            } else { words.foregroundStyle(first) }
+        }
+        Group {
+            if let outline = look.outline ?? (look.hollow ? RGBA(first) : nil) {
+                let w = max(0.3, look.outlineWidth)
+                ZStack {
+                    words.foregroundStyle(outline.color)
+                        .shadow(color: outline.color, radius: 0.3, x: w).shadow(color: outline.color, radius: 0.3, x: -w)
+                        .shadow(color: outline.color, radius: 0.3, y: w).shadow(color: outline.color, radius: 0.3, y: -w)
+                        .accessibilityHidden(true)
+                    if look.hollow { words.blendMode(.destinationOut) } else { filled }
+                }
+                .compositingGroup()
+            } else { filled }
+        }
+        .shadow(color: look.shadow?.color ?? .clear, radius: look.shadow == nil ? 0 : max(0, look.shadowBlur), x: look.shadow == nil ? 0 : look.shadowX, y: look.shadow == nil ? 0 : look.shadowY)
+        .shadow(color: look.glow?.color ?? .clear, radius: look.glow == nil ? 0 : 8 * max(0, look.glowSize))
+    }
+
+    /// The colour behind the words, and how the whole thing sits.
+    private struct Plate: ViewModifier {
+        let look: TextLook
+        func body(content: Content) -> some View {
+            if look.fill == nil, look.solid == 1, look.wide == 1, look.turn == 0 { content } else {
+                content
+                    .padding(.horizontal, look.fill == nil ? 0 : look.fillSpace).padding(.vertical, look.fill == nil ? 0 : look.fillSpace / 2)
+                    .background { if let fill = look.fill { RoundedRectangle(cornerRadius: max(0, look.fillCorners)).fill(fill.color) } }
+                    .scaleEffect(x: max(0.05, look.wide)).rotationEffect(.degrees(look.turn)).opacity(look.solid)
+            }
+        }
+    }
+}
+
+/// Goes past when it is too long for its place.
+struct Marquee<Inside: View>: View {
+    let speed: Double
+    @ViewBuilder let inside: () -> Inside
+    @State private var length = 0.0
+    var body: some View {
+        inside().hidden().overlay {
+            GeometryReader { room in
+                let over = length > Double(room.size.width) + 1, gap = 36.0
+                TimelineView(.animation(minimumInterval: 1 / 60, paused: !over)) { context in
+                    let away = over ? (context.date.timeIntervalSinceReferenceDate * speed).truncatingRemainder(dividingBy: length + gap) : 0
+                    HStack(spacing: gap) {
+                        inside().fixedSize().onGeometryChange(for: Double.self) { Double($0.size.width) } action: { length = $0 }
+                        if over { inside().fixedSize().accessibilityHidden(true) }
+                    }
+                    .offset(x: -away)
+                }
+            }
+            .clipped()
         }
     }
 }
@@ -203,9 +275,10 @@ extension ButtonShape {
         case .square: AnyShape(.rect(cornerRadius: 3))
         }
     }
+    func radius(_ side: Double) -> Double { self == .circle ? side / 2 : self == .rounded ? side * 0.3 : 3 }
 }
 
-/// A button whose symbol, colours, shape, border and size the user can all change.
+/// A button whose every part the user can change.
 struct Key: View {
     let own: ButtonLook
     let symbol: String
@@ -214,22 +287,60 @@ struct Key: View {
     var primary = false
     var size = 44.0
     let action: () -> Void
+    var hold: (() -> Void)?
     @Environment(\.style) private var style
+    @Environment(\.motion) private var motion
+    @State private var taps = 0
 
     var body: some View {
-        if !own.hidden {
-            let side = size * own.size
-            let shape = (own.shape ?? style.buttonShape).shape(side)
-            let ink = own.color?.color ?? (primary ? (own.fill ?? style.accent).ink.color : active ? style.accent.color : style.icon)
-            let finish = own.finish ?? (primary && style.buttonMaterial == .none ? .solid : style.buttonMaterial)
-            Button(action: action) {
-                Glyph(name: symbol, size: side * 0.4).foregroundStyle(ink).frame(width: side, height: side).contentShape(shape)
-            }
-            .buttonStyle(Press())
-            .modifier(Backing(material: finish, tint: own.fill?.color ?? (primary ? style.accent.color : style.button), shape: shape, interactive: true))
-            .overlay { if let border = own.border { shape.stroke(border.color, lineWidth: own.borderWidth).allowsHitTesting(false) } }
+        let look = own.over(style.keys)
+        if !look.hidden {
+            Button {
+                taps += 1
+                action()
+            } label: { Color.clear.frame(width: size * look.size * look.wide, height: size * look.size) }
+            .buttonStyle(Face(look: look, symbol: symbol, active: active, primary: primary, side: size * look.size, style: style))
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in hold?() }, isEnabled: hold != nil)
+            .modifier(Moves(plays: look.animate.over(motion.forButtons), taps: taps))
             .accessibilityLabel(label)
             .accessibilityAddTraits(active ? .isSelected : [])
+        }
+    }
+
+    private struct Face: ButtonStyle {
+        let look: ButtonLook
+        let symbol: String
+        let active: Bool
+        let primary: Bool
+        let side: Double
+        let style: Style
+        @Environment(\.motion) private var motion
+
+        func makeBody(configuration: Configuration) -> some View {
+            let down = configuration.isPressed
+            let calm = active ? look.on : Feel(), feel = down ? look.pressed.over(calm) : calm
+            let fill = feel.fill ?? look.fill
+            let base = look.shape ?? style.buttonShape
+            let shape = look.trim.cuts || feel.corners != nil ? look.trim.outline(feel.corners ?? base.radius(side)) : look.wide != 1 && base == .circle ? AnyShape(.capsule) : base.shape(side)
+            let ink = (feel.text ?? look.color)?.color ?? (primary ? (fill ?? style.accent).ink.color : active ? style.accent.color : style.icon)
+            let finish = look.finish ?? (primary && style.buttonMaterial == .none ? .solid : style.buttonMaterial)
+            var trim = look.trim
+            trim.glow = feel.glow ?? look.glow ?? trim.glow
+            trim.glowSize = feel.glowSize ?? trim.glowSize
+            return configuration.label
+                .overlay {
+                    HStack(spacing: side * 0.14) {
+                        Glyph(name: symbol, size: side * 0.4 * look.symbolSize, thick: look.thick, solid: look.solidSymbol)
+                        if !look.words.isEmpty { Text(look.words).font(Fonts.make(style.bodyFont, side * 0.3, 0.23)).lineLimit(1).minimumScaleFactor(0.4) }
+                    }
+                    .foregroundStyle(ink).padding(.horizontal, look.words.isEmpty ? 0 : side * 0.2)
+                }
+                .contentShape(shape)
+                .modifier(Dressed(shape: shape, trim: trim, material: finish, tint: fill?.color ?? (primary ? style.accent.color : style.button),
+                                  border: feel.border ?? look.border, borderWidth: feel.borderWidth ?? look.borderWidth, shadow: look.shadow, shadowSize: look.shadowSize, interactive: true))
+                .scaleEffect(feel.size ?? (down ? motion.press : 1))
+                .rotationEffect(.degrees(feel.turn ?? 0)).offset(y: -(feel.lift ?? 0)).opacity(feel.solid ?? 1)
+                .animation(.spring(duration: 0.25, bounce: 0.4), value: down)
         }
     }
 }

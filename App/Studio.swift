@@ -10,11 +10,11 @@ final class Studio {
     }
 
     enum Tab: String, CaseIterable, Identifiable {
-        case add, desk, theme, back, pages, touch, rules, app, all, setups
+        case add, theme, back, moves, desk, pages, touch, rules, app, all, setups
         var id: Self { self }
-        var name: String { ["desk": "desktop", "back": "background", "touch": "gestures", "all": "every setting", "setups": "saved"][rawValue] ?? rawValue }
+        var name: String { ["desk": "desktop", "moves": "animations", "back": "background", "touch": "gestures", "all": "every setting", "setups": "saved"][rawValue] ?? rawValue }
         var icon: String {
-            ["add": "plus", "desk": "macwindow.on.rectangle", "rules": "wand.and.rays", "all": "terminal", "theme": "paintpalette", "back": "photo.on.rectangle", "pages": "rectangle.on.rectangle", "app": "iphone", "touch": "hand.tap", "setups": "bookmark"][rawValue]!
+            ["add": "plus", "desk": "macwindow.on.rectangle", "rules": "wand.and.rays", "moves": "wand.and.stars", "all": "terminal", "theme": "paintpalette", "back": "photo.on.rectangle", "pages": "rectangle.on.rectangle", "app": "iphone", "touch": "hand.tap", "setups": "bookmark"][rawValue]!
         }
     }
 
@@ -23,7 +23,7 @@ final class Studio {
         didSet {
             guard arranging != oldValue else { return }
             picked = nil
-            detent = .medium
+            detent = layout.chrome.editorOpens == .small ? Self.small : layout.chrome.editorOpens == .full ? .large : .medium
         }
     }
     var picked: UUID?
@@ -45,6 +45,8 @@ final class Studio {
     /// Widgets a button or gesture switched to the other of shown and hidden.
     var called: Set<UUID> = []
     var overview = false
+    /// How often a button asked for the next background picture.
+    var pictureStep = 0
 
     @ObservationIgnored var canvas = CGSize(width: 390, height: 760)
     /// The board's top left corner on the screen.
@@ -235,8 +237,8 @@ final class Studio {
         guard page.tile.kind != .free else { return out }
         let tiled = items.filter { !$0.floats && (arranging || !hiddenNow.contains($0.id)) }
         let area = Tiler.area(page.tile, canvas: canvas, panels: endless || page.drawer ? [] : everywhere)
-        out.merge(Tiler.rects(tiled, page.tile, in: area)) { $1 }
-        if page.tile.kind == .single {
+        out.merge(Tiler.rects(tiled, page.tile, in: area, front: front[page.id], whole: CGRect(origin: .zero, size: canvas))) { $1 }
+        if [.single, .tabs].contains(page.tile.kind) {
             let big = tiled.filter { $0.tileHeight == nil }.map(\.id)
             let turn = big.first { $0 == self.front[page.id] } ?? big.first
             for id in big where id != turn { out[id] = nil }
@@ -273,7 +275,7 @@ final class Studio {
             return
         }
         let big = page.widgets.filter { !$0.onEveryPage && !$0.floats && $0.tileHeight == nil }.map(\.id)
-        guard [.single, .strip].contains(page.tile.kind), big.count > 1 else { return step(by) }
+        guard [.single, .strip, .tabs, .deck, .zoom].contains(page.tile.kind), big.count > 1 else { return step(by) }
         let now = big.firstIndex { $0 == front[page.id] } ?? 0
         withAnimation(animation) { front[page.id] = big[(now + by + big.count) % big.count] }
     }
@@ -324,6 +326,25 @@ final class Studio {
             guard let target = step.target else { return }
             called.formSymmetricDifference([target])
             hide(playing: music.playing)
+        case .scheme:
+            let all = Schemes.all, now = all.firstIndex { $0.name == layout.palette.name } ?? -1
+            if let new = step.name.isEmpty ? all[(now + 1) % all.count] : all.first(where: { $0.name == step.name }) { withAnimation(animation) { layout.wear(new) } }
+        case .paint: if let coverColor { withAnimation(animation) { layout.wear(Palette(from: coverColor)) } }
+        case .desktop:
+            let all = Desktop.all
+            if let new = step.name.isEmpty ? all.randomElement() : all.first(where: { $0.id == step.name }) { use(new) }
+        case .moves:
+            if step.name.isEmpty { layout.motion.off.toggle() } else { _ = layout.motion.wear(step.name) }
+        case .picture: withAnimation(animation) { pictureStep += 1 }
+        case .set, .swap:
+            // "theme.radius = 12", or "theme.radius = 12 | 40" to go back and forth.
+            let parts = step.name.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2 else { return }
+            let values = parts[1].components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            let now = Config.entries(layout).first { $0.path == parts[0] }.map { Config.write($0.value) }
+            let at = values.firstIndex { $0 == now } ?? -1
+            let next = values[(at + 1) % values.count]
+            do { let new = try Config.set(parts[0], next, in: layout); withAnimation(animation) { layout = new } } catch { music.say((error as? Config.Problem)?.text ?? step.name) }
         case .undo: undo()
         case .message: music.say(step.name)
         case .customise: arranging = true

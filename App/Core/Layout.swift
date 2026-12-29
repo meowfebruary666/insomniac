@@ -55,10 +55,10 @@ struct Theme: Codable, Equatable {
 
 struct Backdrop: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case color, gradient, aurora, cover, file
+        case color, gradient, aurora, cover, file, scene, pattern
         var id: Self { self }
         var name: String {
-            ["color": "one colour", "gradient": "gradient", "aurora": "moving aurora", "cover": "the song's cover", "file": "my photo or video"][rawValue]!
+            ["color": "one colour", "gradient": "gradient", "aurora": "moving aurora", "cover": "the song's cover", "file": "my photo or video", "scene": "a drawn place", "pattern": "a pattern"][rawValue]!
         }
     }
     var kind = Kind.color
@@ -71,6 +71,39 @@ struct Backdrop: Codable, Equatable {
     var blur = 0.0
     /// Mixes its three colours from the cover of the song that is on.
     var fromCover = false
+    /// How fast the aurora moves.
+    var speed = 1.0
+    enum Scene: String, Choice {
+        case blocks, stairwell, carpet, space, poster
+        static let said = ["blocks": "panel blocks in winter", "stairwell": "a stairwell", "carpet": "a carpet on the wall", "space": "space, as promised", "poster": "a poster"]
+    }
+    var scene = Scene.blocks
+    /// Every number is another place of the same sort.
+    var seed = 1.0
+    var lights = 0.25
+    var zoom = 1.0
+    var placeX = 0.5, placeY = 0.5
+    var flip = false
+    var bright = 1.0, contrast = 1.0, colorful = 1.0, hue = 0.0
+    var tint: RGBA?
+    var tintHow = Mix.normal
+    var pattern = Pattern.none
+    var patternColor = RGBA(0xffffff, 0.1)
+    var patternSize = 24.0, patternAngle = 0.0
+    /// Follows the way the phone is tilted.
+    var parallax = 0.0
+    var drift = 0.0
+    var pulse = 0.0
+    var pictures: [Shot] = []
+    /// Minutes until the next picture. Zero never changes it.
+    var every = 10.0
+    var mixed = false
+    var swapSeconds = 1.2
+}
+/// One picture of many that take turns.
+struct Shot: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var file: String?
 }
 
 extension Backdrop {
@@ -95,14 +128,20 @@ struct TouchEffect: Codable, Equatable {
     var color = RGBA(0xf2b59a)
     var size = 34.0
     var text = "🐈"
+    /// How many at once, and how far they fly.
+    var many = 1.0, spread = 0.0
+    var seconds = 0.7
+    var turns = true
+    var rises = 18.0
 }
 
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case search, songs, player, cover, title, lyrics, controls, button, seek, volume, shelf
     case text, picture, clock, cat, panel, code
+    case bars, fetch, shape, calendar, gauge, toy
     var id: Self { self }
 
-    var isMusic: Bool { ![.text, .picture, .clock, .cat, .panel, .code].contains(self) }
+    var isMusic: Bool { ![.text, .picture, .clock, .cat, .panel, .code, .fetch, .shape, .calendar, .gauge, .toy].contains(self) }
     var name: String {
         switch self {
         case .search: "search bar"
@@ -116,6 +155,9 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .picture: "picture or video"
         case .code: "your own code"
         case .panel: "panel or dock"
+        case .bars: "dancing bars"
+        case .shape: "empty box"
+        case .toy: "terminal toy"
         default: rawValue
         }
     }
@@ -138,6 +180,12 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .cat: "cat"
         case .panel: "menubar.rectangle"
         case .code: "chevron.left.forwardslash.chevron.right"
+        case .bars: "waveform"
+        case .fetch: "terminal"
+        case .shape: "square.dashed"
+        case .calendar: "calendar"
+        case .gauge: "gauge.with.needle"
+        case .toy: "sparkles.tv"
         }
     }
     /// Size in points when first added.
@@ -160,6 +208,12 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .cat: CGSize(width: 144, height: 144)
         case .panel: CGSize(width: 344, height: 52)
         case .code: CGSize(width: 280, height: 200)
+        case .bars: CGSize(width: 344, height: 96)
+        case .fetch: CGSize(width: 344, height: 232)
+        case .shape: CGSize(width: 240, height: 160)
+        case .calendar: CGSize(width: 280, height: 256)
+        case .gauge: CGSize(width: 120, height: 120)
+        case .toy: CGSize(width: 344, height: 240)
         }
     }
     /// Bars keep their height in a tiling, everything else stretches.
@@ -174,7 +228,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     /// Bars and lists sit on glass; pictures, words and single buttons float on the background.
-    var material: Finish? { [.search, .songs, .player, .shelf, .panel].contains(self) ? nil : Finish.none }
+    var material: Finish? { [.search, .songs, .player, .shelf, .panel, .fetch, .shape, .calendar, .gauge, .toy].contains(self) ? nil : Finish.none }
 
     struct Piece: Identifiable {
         let id, name, symbol: String
@@ -212,6 +266,9 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .shelf: [("on", "chosen tab"), ("off", "other tabs")]
         case .text: [("text", "text")]
         case .clock: [("time", "time"), ("date", "date")]
+        case .fetch: [("art", "drawing"), ("name", "first words"), ("fact", "the rest")]
+        case .calendar: [("month", "month"), ("week", "weekdays"), ("day", "days"), ("today", "today"), ("away", "days of other months")]
+        case .gauge: [("text", "text")]
         default: []
         }
     }
@@ -254,6 +311,39 @@ struct TextLook: Codable, Equatable {
     var spacing = 0.0
     var letters = Letters.normal
     var glow: RGBA?
+    var glowSize = 1.0
+    /// Makes a gradient together with the first colour, which can travel.
+    var color2: RGBA?
+    var angle = 0.0
+    var shine = 0.0
+    var outline: RGBA?
+    var outlineWidth = 1.0
+    var hollow = false
+    var shadow: RGBA?
+    var shadowX = 2.0, shadowY = 2.0, shadowBlur = 0.0
+    enum Line: String, Choice {
+        case none, under, dotted, dashed, through
+        static let said = ["under": "below", "through": "through it"]
+    }
+    var line = Line.none
+    var lineColor: RGBA?
+    var fill: RGBA?
+    var fillCorners = 6.0, fillSpace = 6.0
+    var solid = 1.0
+    /// Extra space between lines.
+    var tall = 0.0
+    var wide = 1.0
+    var turn = 0.0
+    var before = "", after = ""
+    /// Zero is any number of letters.
+    var most = 0
+    enum Long: String, Choice {
+        case cut, scroll, shrink, wrap
+        static let said = ["cut": "are cut off", "scroll": "scroll past", "shrink": "get smaller", "wrap": "go on in the next line"]
+    }
+    var long = Long.cut
+    var scroll = 40.0
+    var animate: [Play] = []
 }
 
 /// The progress, volume and mini player bars.
@@ -263,6 +353,22 @@ struct BarLook: Codable, Equatable {
     var knob: RGBA?
     var thickness = 5.0
     var knobSize = 16.0
+    enum Style: String, Choice {
+        case line, wave, blocks, dashes, dots, steps, letters
+        static let said = ["line": "a line", "wave": "a wave", "steps": "rising steps", "letters": "letters, like in a terminal"]
+    }
+    var style = Style.line
+    var fill2: RGBA?
+    var trackThickness: Double?
+    var round = 1.0
+    var knobShape = ButtonShape.circle
+    /// A text or emoji instead of a knob.
+    var knobText = ""
+    var border: RGBA?
+    var glow: RGBA?
+    var pieces = 24, gap = 0.3
+    /// Filled, end and empty.
+    var letters = "━╸─"
 }
 
 /// The parts of the app that are not widgets.
@@ -271,28 +377,75 @@ struct Chrome: Codable, Equatable {
     /// Fractions of the canvas, like a widget.
     var plusX = 0.93, plusY = 0.035
     var plusLook = ButtonLook()
+    /// Nothing means it opens the editor.
+    var plusSteps: [Step] = []
+    /// The first screen.
+    var welcomeX = 0.5, welcomeY = 0.5
+    var welcomeLook = ButtonLook()
+    var welcomeText = TextLook()
+    var starter = true
     var dots = true
     var dotOn: RGBA?
     var dotOff: RGBA?
     var dotSize = 7.0
     var dotsY = 0.985
+    var dotsX = 0.5
+    var dotGap = 7.0, dotLong = 2.6
+    enum DotStyle: String, Choice {
+        case dots, squares, lines, numbers, roman, names
+        static let said = ["roman": "I II III", "names": "their names"]
+    }
+    var dotStyle = DotStyle.dots
+    var dotsDown = false
+    var dotBox = Surface()
     var messageText: RGBA?
     var messageFill: RGBA?
     var messageFinish = Finish.regular
     var messageAtBottom = false
     var messageSize = 15.0
     var messageCorners = 22.0
+    var messageX = 0.5, messageY = 10.0
+    var messageBox = Surface()
     /// The editor you change all this with.
     var editorText: RGBA?
     var editorAccent: RGBA?
     var editorFill: RGBA?
     var editorFont = "rounded"
+    /// The rows of the editor.
+    var editorRow: RGBA?
+    var editorSize = 16.0
+    var editorCorners: Double?
+    enum Opens: String, Choice {
+        case small, half, full
+        static let said = ["small": "just peeking in", "half": "half the screen", "full": "all of it"]
+    }
+    var editorOpens = Opens.half
+    enum TabStyle: String, Choice {
+        case both, symbols, words
+        static let said = ["both": "symbols and words", "symbols": "only symbols", "words": "only words"]
+    }
+    var editorTabs = TabStyle.both
+    var tabs: [String: TabLook] = [:]
     var gridColor: RGBA?
+    /// Around the widget being moved.
+    var pickColor: RGBA?
+    var pickLine = 2.0
+    var handleFill: RGBA?
+    var handleSize = 26.0
+    var overviewSize = 140.0, overviewCorners = 20.0, overviewNames = true
+    var overviewFill: RGBA?
     var statusBar = true
     /// Reworded app messages, by Notice.
     var words: [String: String] = [:]
     var haptics = true
     var wholeScreen = false
+}
+
+struct TabLook: Codable, Equatable {
+    var hidden = false
+    var name = ""
+    var symbol: String?
+    var place: Double?
 }
 
 struct ButtonLook: Codable, Equatable {
@@ -306,6 +459,20 @@ struct ButtonLook: Codable, Equatable {
     var color: RGBA?
     var fill: RGBA?
     var size = 1.0
+    /// Wider than it is tall.
+    var wide = 1.0
+    var glow: RGBA?
+    var shadow: RGBA?
+    var shadowSize = 12.0
+    /// Next to the symbol.
+    var words = ""
+    var symbolSize = 1.0
+    var thick = 0.0
+    var solidSymbol = false
+    var trim = Trim()
+    var pressed = Feel()
+    var on = Feel()
+    var animate: [Play] = []
 }
 
 /// Anything left nil follows the theme.
@@ -329,6 +496,11 @@ struct Look: Codable, Equatable {
     var borderSpin: Double?
     var shadow: RGBA?
     var shadowSize: Double?
+    var trim = Trim()
+    var head = Head()
+    /// While music plays.
+    var playing = Feel()
+    var animate: [Play] = []
 }
 
 struct Options: Codable, Equatable {
@@ -362,7 +534,103 @@ struct Options: Codable, Equatable {
     var seconds = false
     var date = true
     var fur = RGBA(0xe9a15b)
+    enum LineMove: String, Choice {
+        case lines, flow, still
+        static let said = ["lines": "line by line", "flow": "all the time, slowly", "still": "not at all"]
+    }
+    var lyricsMove = LineMove.lines
+    var lyricsSeconds = 0.5
+    /// Seconds later, for lyrics that run ahead of the song.
+    var lyricsShift = 0.0
+    var lyricsGuess = true
+    /// Words take the accent colour as they are sung.
+    var lyricsFill = false
+    var lyricsAt = 0.45
+    var lyricsGap = 12.0, lyricsBig = 1.0, lyricsShow = 0.4, lyricsBlur = 0.0, lyricsTilt = 0.0
+    var lyricsFade = true
+    var islands = Islands.none
+    enum Islands: String, Choice {
+        case none, pieces, groups
+        static let said = ["none": "one whole bar", "pieces": "every piece on its own", "groups": "split where it stretches"]
+    }
+    var island = Surface()
+    var between = ""
+    var betweenLook = TextLook()
+    /// How much of its side a panel takes, and where it sits there.
+    var long = 1.0
+    var sits = Align.center
+    enum SoundStyle: String, Choice {
+        case bars, mirror, blocks, dots, wave, ring
+        static let said = ["mirror": "bars, up and down", "wave": "a wave", "ring": "a ring"]
+    }
+    var soundStyle = SoundStyle.bars
+    var soundCount = 28, soundGap = 0.35, soundRound = 1.0, soundHigh = 1.0, soundSpeed = 1.0
+    var soundColor: RGBA?, soundColor2: RGBA?
+    var art = Options.catArt
+    var facts = Options.usualFacts
+    var swatches = true
+    enum RowStyle: String, Choice {
+        case list, cards, covers
+        static let said = ["list": "a list", "covers": "only covers"]
+    }
+    var rows = RowStyle.list
+    var columns = 3
+    var rowBox = Surface()
+    var rowOn = Feel()
+    var stripe: RGBA?
+    var rowLine: RGBA?
+    enum Mark: String, Choice {
+        case none, bar, arrow, dot, under, frame, dance
+        static let said = ["none": "only its colour", "bar": "a line beside it", "arrow": "an arrow", "dot": "a dot", "under": "a line below", "frame": "a frame", "dance": "dancing bars"]
+    }
+    var mark = Mark.none
+    var markColor: RGBA?
+    var numbers = false, artRight = false, heading = true
+    var spinSeconds = 20.0, hole = 0.0, grooves = 0.0, arm = false
+    var pileUp = 0, reflect = 0.0, beat = 0.0
+    enum ClockStyle: String, Choice {
+        case digits, stacked, hands, words, binary, rings
+        static let said = ["stacked": "hours above minutes", "words": "in words"]
+    }
+    var clockStyle = ClockStyle.digits
+    /// Like HH:mm or EEEE d MMMM. Empty is the usual way.
+    var timeFormat = "", dateFormat = ""
+    var handColor: RGBA?, secondColor: RGBA?, faceColor: RGBA?
+    var ticks = 12, handWidth = 1.0
+    var weekStarts = true, weekNumbers = false
+    var gaugeOf = GaugeOf.battery
+    var gauge = GaugeStyle.ring
+    var gaugeWidth = 10.0
+    var gaugeColor: RGBA?, gaugeColor2: RGBA?, gaugeTrack: RGBA?
+    var gaugeText = "{name}\n{value}"
+    enum ToyKind: String, Choice {
+        case letters, pipes, bonsai, stars, fire, life, fish, donut, maze
+        static let said = ["letters": "falling letters", "stars": "flying through stars", "life": "game of life", "fish": "fish tank", "donut": "spinning donut"]
+    }
+    var toy = ToyKind.letters
+    var toyColor: RGBA?, toyColor2: RGBA?
+    var toySize = 14.0, toySpeed = 1.0
+    var toyText = "アイウエオカキクケコサシスセソ0123456789"
+    /// Stands still without music.
+    var toyMusic = false
     var code = "<h1 style=\"font:600 32px ui-rounded;color:white\">hello</h1>"
+
+    static let catArt = #"""
+     /\_/\
+    ( o.o )
+     > ^ <
+    /|   |\
+    (_|   |_)
+    """#
+    static let usualFacts = "insomniac\n---------\ncolours  {colours}\ntiling   {tiling}\nfont     {font}\nsong     {song}\nartist   {artist}\nliked    {liked} songs\nbattery  {battery}\ntime     {time}"
+}
+enum GaugeOf: String, Choice {
+    case battery, song, volume, light, disk, day, week, year
+    static let said = ["song": "how far the song is", "light": "screen brightness", "disk": "storage", "day": "how far the day is", "week": "how far the week is", "year": "how far the year is"]
+}
+enum GaugeStyle: String, Choice {
+    case ring, arc, line, column, blocks, pie, number
+    static let said = ["arc": "speedometer", "number": "only the number"]
 }
 
 /// Position and size are fractions of the canvas, so a layout fits any iPhone.
@@ -420,11 +688,15 @@ struct Widget: Codable, Equatable, Identifiable {
         let gap = min(60, max(0, edgeGap))
         let wide = Double(canvas.width) - gap * 2, tall = Double(canvas.height) - gap * 2
         let across = min(wide, max(24, (w * canvas.width).rounded())), down = min(tall, max(24, (h * canvas.height).rounded()))
+        // A dock can be shorter than its side.
+        let part = min(1, max(0.1, options.long)), sits = options.sits == .leading ? 0 : options.sits == .center ? 0.5 : 1.0
+        let long = (wide * part).rounded(), high = (tall * part).rounded()
+        let left = gap + ((wide - long) * sits).rounded(), up = gap + ((tall - high) * sits).rounded()
         switch edge {
-        case .none, .top: return CGRect(x: gap, y: gap, width: wide, height: down)
-        case .bottom: return CGRect(x: gap, y: Double(canvas.height) - gap - down, width: wide, height: down)
-        case .left: return CGRect(x: gap, y: gap, width: across, height: tall)
-        case .right: return CGRect(x: Double(canvas.width) - gap - across, y: gap, width: across, height: tall)
+        case .none, .top: return CGRect(x: left, y: gap, width: long, height: down)
+        case .bottom: return CGRect(x: left, y: Double(canvas.height) - gap - down, width: long, height: down)
+        case .left: return CGRect(x: gap, y: up, width: across, height: high)
+        case .right: return CGRect(x: Double(canvas.width) - gap - across, y: up, width: across, height: high)
         }
     }
     mutating func set(_ rect: CGRect, in canvas: CGSize) {
@@ -450,13 +722,20 @@ struct Page: Codable, Equatable, Identifiable {
 }
 
 struct Layout: Codable, Equatable {
+    var palette = Palette()
     var theme = Theme()
+    /// Said for every widget, and for every widget of one sort.
+    var all = Sort()
+    var kinds: [String: Sort] = [:]
+    var effects = Effects()
     var back = Backdrop()
     var touch = TouchEffect()
     var pages = [Page()]
     var chrome = Chrome()
     var desk = Desk()
     var motion = Motion()
+    /// The animations the user made.
+    var animations: [Clip] = []
     var habits = Habits()
     var binds = [Bind(touch: .hold, steps: [Step(action: .customise)])]
     var rules: [Rule] = []
@@ -466,9 +745,12 @@ struct Layout: Codable, Equatable {
     /// Names of the user's own files this layout needs.
     var files: Set<String> {
         var names = Set(widgets.compactMap(\.options.file))
-        for file in ([back] + pages.compactMap(\.back)).compactMap(\.file) { names.insert(file) }
-        let fonts = [theme.titleFont, theme.bodyFont, chrome.editorFont] + widgets.compactMap(\.look.font)
-            + widgets.flatMap { $0.options.texts.values.compactMap(\.font) }
+        let backs = [back] + pages.compactMap(\.back)
+        for file in backs.compactMap(\.file) + backs.flatMap({ $0.pictures.compactMap(\.file) }) { names.insert(file) }
+        let sorts = [all] + kinds.values
+        var fonts = [theme.titleFont, theme.bodyFont, chrome.editorFont] + widgets.compactMap(\.look.font) + sorts.compactMap(\.look.font) + sorts.compactMap(\.text.font)
+        fonts += widgets.flatMap { $0.options.texts.values.compactMap(\.font) } + widgets.compactMap(\.look.head.font) + sorts.compactMap(\.look.head.font)
+        fonts += widgets.flatMap { $0.options.modules.compactMap(\.look.font) } + widgets.compactMap(\.options.betweenLook.font) + [chrome.welcomeText.font].compactMap { $0 }
         for font in fonts where font.hasPrefix("file:") {
             names.insert(String(font.dropFirst(5)))
         }

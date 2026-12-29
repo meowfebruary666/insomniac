@@ -6,7 +6,10 @@ struct ColorField: View {
     @Binding var value: RGBA
     init(_ label: String, _ value: Binding<RGBA>) { (self.label, _value) = (label, value) }
     var body: some View {
-        ColorPicker(label, selection: Binding(get: { value.color }, set: { value = RGBA($0) }), supportsOpacity: true)
+        HStack {
+            ColorPicker(label, selection: Binding(get: { value.color }, set: { value = RGBA($0) }), supportsOpacity: true)
+            SchemeMenu { value = RGBA($0.r, $0.g, $0.b, value.a == 0 ? 1 : value.a) }
+        }
     }
 }
 
@@ -14,16 +17,43 @@ struct ColorField: View {
 struct OwnColorField: View {
     let label: String
     @Binding var value: RGBA?
-    let normal: RGBA
-    init(_ label: String, _ value: Binding<RGBA?>, normal: RGBA) { (self.label, _value, self.normal) = (label, value, normal) }
+    init(_ label: String, _ value: Binding<RGBA?>) { (self.label, _value) = (label, value) }
     var body: some View {
         HStack {
-            ColorPicker(label, selection: Binding(get: { (value ?? normal).color }, set: { value = RGBA($0) }), supportsOpacity: true)
+            ColorPicker(label, selection: Binding(get: { (value ?? RGBA(0x808080, 0)).color }, set: { new in
+                var color = RGBA(new)
+                // Nothing chosen yet is see-through, and the first colour should not be.
+                if value == nil, color.a < 0.02 { color.a = 1 }
+                value = color
+            }), supportsOpacity: true)
+            SchemeMenu { value = RGBA($0.r, $0.g, $0.b, value.map { $0.a == 0 ? 1 : $0.a } ?? 1) }
             if value != nil {
                 Button("Reset \(label)", systemImage: "arrow.uturn.backward.circle.fill") { value = nil }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// The colours of the scheme, so things that belong together stay together.
+private struct SchemeMenu: View {
+    let pick: (RGBA) -> Void
+    @Environment(Studio.self) private var studio
+    var body: some View {
+        Menu {
+            ForEach(Palette.slots, id: \.name) { slot in
+                let color = studio.layout.palette[keyPath: slot.path]
+                Button { pick(color) } label: { Label { Text(slot.name) } icon: { Image(uiImage: Self.dot(color)) } }
+            }
+        } label: { Image(systemName: "swatchpalette").frame(width: 30, height: 30).contentShape(.rect) }
+        .buttonStyle(.borderless).accessibilityLabel("From the colour scheme")
+    }
+    private static func dot(_ color: RGBA) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { _ in
+            UIColor(color.color).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 20, height: 20)).fill()
+        }
+        .withRenderingMode(.alwaysOriginal)
     }
 }
 
@@ -56,19 +86,6 @@ struct ChoiceField<Value: Hashable & Identifiable & CaseIterable>: View where Va
     }
 }
 
-/// The same, with "follow the theme" on top.
-struct OwnChoiceField<Value: Hashable & Identifiable & CaseIterable>: View where Value.AllCases: RandomAccessCollection {
-    let label: String
-    @Binding var value: Value?
-    let name: (Value) -> String
-    var body: some View {
-        Picker(label, selection: $value) {
-            Text("same as theme").tag(Value?.none)
-            ForEach(Value.allCases) { Text(name($0)).tag(Value?.some($0)) }
-        }
-    }
-}
-
 struct FontField: View {
     let label: String
     @Binding var value: String?
@@ -83,7 +100,7 @@ struct FontField: View {
         NavigationLink {
             FontList(value: $value, optional: optional).navigationTitle(label)
         } label: {
-            LabeledContent(label) { Text(value.map(Fonts.label) ?? "same as theme").font(value.map { Fonts.make($0, 16, 0) } ?? .body) }
+            LabeledContent(label) { Text(value.map(Fonts.label) ?? "as usual").font(value.map { Fonts.make($0, 16, 0) } ?? .body) }
         }
     }
 }
@@ -97,7 +114,7 @@ private struct FontList: View {
 
     var body: some View {
         List {
-            if optional { row(nil, "same as theme") }
+            if optional { row(nil, "as usual") }
             Button("Use my own font file", systemImage: "square.and.arrow.down") { importing = true }
             if let value, value.hasPrefix("file:") { row(value, Fonts.label(value)) }
             ForEach((Fonts.designs + Fonts.families).filter { find.isEmpty || $0.localizedCaseInsensitiveContains(find) }, id: \.self) { row($0, $0) }

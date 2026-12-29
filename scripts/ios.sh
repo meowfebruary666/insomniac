@@ -7,7 +7,7 @@ args=(-project Insomniac.xcodeproj -scheme Insomniac -derivedDataPath "$PWD/buil
 if [[ "$1" == build ]]; then
     xcodebuild build "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
     app=build/DerivedData/Build/Products/Release-iphoneos/Insomniac.app
-    test -s "$app/players.html"
+    test -s "$app/players.html" && test -s "$app/toys.js"
     mkdir -p build/ipa/Payload
     ditto "$app" build/ipa/Payload/Insomniac.app
     ditto -c -k --keepParent build/ipa/Payload build/insomniac-unsigned.ipa
@@ -59,8 +59,20 @@ screens)
     shot desk-tiles-drawer 9 -demo dusk -desktop tiles -do drawer
     shot desk-bar-overview 9 -demo moss -desktop bar -do overview
     shot desk-tiles-arrange 9 -demo dusk -desktop tiles -arrange YES -pick songs
-    for tab in add desk theme back pages touch rules app all setups; do shot "tab-$tab" 9 -demo dusk -arrange YES -tab $tab; done
+    for tab in add desk theme back moves pages touch rules app all setups; do shot "tab-$tab" 9 -demo dusk -arrange YES -tab $tab; done
     for kind in songs player; do shot "edit-$kind" 9 -demo tide -arrange YES -pick $kind; done
+    # Things no ready-made look uses, set the way the user would write them down.
+    look() { shot "look-$1" 10 -demo dusk -page "$2" -scheme "$3" -config "$4"; }
+    look blocks 1 panelki 'back.kind=scene;back.scene=blocks;effects.snow=0.6;theme.material=solid;theme.radius=4;theme.border=#e09a4a'
+    look carpet 1 kovyor 'back.kind=scene;back.scene=carpet;theme.titleFont=serif;all.look.trim.line=double;all.look.trim.outer=#f2c46d;theme.border=#f2c46d'
+    look stairwell 0 podyezd 'back.kind=scene;back.scene=stairwell;effects.vignette=0.7;effects.flicker=0.5;all.look.head.kind=bar;all.look.head.buttons=dots;all.look.head.fill=#38564c'
+    look space 1 kosmos 'back.kind=scene;back.scene=space;effects.falls=dust;all.look.trim.corner=bevel;theme.border=#8fb4f0;all.look.trim.line=neon'
+    look poster 0 plakat 'back.kind=scene;back.scene=poster;all.look.trim.shape=slant;theme.material=solid;all.look.trim.shadowSharp=on;theme.shadow=#000000;all.look.trim.shadowX=6;all.look.trim.shadowY=6'
+    look screen 1 elektronika 'effects.scanlines=0.7;effects.grain=0.4;effects.vignette=0.6;all.text.glow=#8ccfc4;all.bar.style=blocks;theme.titleFont=monospaced;all.button.trim.shape=hexagon'
+    for tiling in centre rows whirl deck tabs zoom; do shot "tiling-$tiling" 8 -demo tide -widgets clock,calendar,gauge,fetch -config "pages.1.tile.kind=$tiling"; done
+    shot widgets-new 12 -demo dusk -scheme nord -widgets bars,fetch,toy,calendar,gauge -config 'pages.1.tile.kind=grid;pages.1.widgets.3.options.toy=pipes'
+    shot widgets-clocks 9 -demo dusk -scheme gruvbox-dark-hard -widgets clock,clock,clock,clock,clock,shape -config 'pages.1.tile.kind=grid;pages.1.widgets.1.options.clockStyle=hands;pages.1.widgets.2.options.clockStyle=rings;pages.1.widgets.3.options.clockStyle=binary;pages.1.widgets.4.options.clockStyle=words;pages.1.widgets.5.options.clockStyle=stacked;pages.1.widgets.6.look.trim.pattern=tiles'
+    shot edit-gauge 8 -demo dusk -widgets gauge -arrange YES -pick gauge
     shot edit-panel 9 -demo tide -desktop bar -arrange YES -pick panel ;;
 sound)
     for from in sc yt; do
@@ -69,6 +81,11 @@ sound)
     done
     shot yt-indie 45 -demo cherry -page 1 -find "kevin macleod monkeys spinning monkeys" -from yt
     report yt-indie
+    # The lyrics, twice, to see that they moved.
+    shot lyrics-early 45 -demo tide -widgets title,seek,lyrics -config 'pages.1.tile.kind=stack' -find "rick astley never gonna give you up" -from sc
+    sleep 25
+    xcrun simctl io "$device" screenshot build/Screenshots/lyrics-later.png
+    report lyrics
     shot bar-list 45 -demo tide -page 0 -desktop taskbar -find "daft punk" -from sc
     report bar-list
     TEST_RUNNER_SHOTS="$PWD/build/Screenshots" xcodebuild test "${simulator[@]}" ;;

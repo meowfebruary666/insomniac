@@ -22,11 +22,17 @@ struct WidgetBody: View {
         case .cat: CatWidget(widget: widget)
         case .panel: PanelWidget(widget: widget)
         case .code: CodeWidget(code: widget.options.code).id(widget.options.code)
+        case .bars: SoundBars(options: widget.options).padding(10 * widget.look.padding)
+        case .fetch: FetchWidget(widget: widget)
+        case .shape: Color.clear
+        case .calendar: CalendarWidget(widget: widget)
+        case .gauge: GaugeWidget(widget: widget)
+        case .toy: ToyWidget(widget: widget)
         }
     }
 }
 
-private extension Options {
+extension Options {
     var alignment: Alignment { align == .leading ? .leading : align == .center ? .center : .trailing }
     var side: HorizontalAlignment { align == .leading ? .leading : align == .center ? .center : .trailing }
     var lines: TextAlignment { align == .leading ? .leading : align == .center ? .center : .trailing }
@@ -107,18 +113,27 @@ private struct SongsWidget: View {
         let rows = music.rows(in: list)
         let pad = 14 * widget.look.padding
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Words(widget: widget, part: "heading", text: widget.word(list.rawValue), size: 20, weight: 0.3, titled: true)
-                Spacer(minLength: 8)
-                if list == .search, widget.options.showFilter, !music.found.isEmpty { filter }
+            if widget.options.heading {
+                HStack {
+                    Words(widget: widget, part: "heading", text: widget.word(list.rawValue), size: 20, weight: 0.3, titled: true)
+                    Spacer(minLength: 8)
+                    if list == .search, widget.options.showFilter, !music.found.isEmpty { filter }
+                }
+                .padding(.horizontal, pad + 4)
             }
-            .padding(.horizontal, pad + 4)
             if let note = note(list, empty: rows.isEmpty) {
                 Words(widget: widget, part: "note", text: note, color: style.dim, lines: nil).padding(.horizontal, pad + 4)
             }
             ScrollView {
-                LazyVStack(spacing: widget.options.rowGap) { ForEach(rows) { SongRow(widget: widget, row: $0, list: list) } }
-                    .padding(.horizontal, pad - 6).padding(.bottom, 12)
+                Group {
+                    if widget.options.rows == .list {
+                        LazyVStack(spacing: widget.options.rowGap) { ForEach(Array(rows.enumerated()), id: \.element.id) { SongRow(widget: widget, row: $1, list: list, place: $0) } }
+                    } else {
+                        let columns = Array(repeating: GridItem(.flexible(), spacing: widget.options.rowGap + 6), count: min(8, max(1, widget.options.columns)))
+                        LazyVGrid(columns: columns, spacing: widget.options.rowGap + 6) { ForEach(Array(rows.enumerated()), id: \.element.id) { SongCard(widget: widget, row: $1, list: list, place: $0) } }
+                    }
+                }
+                .padding(.horizontal, max(0, pad - 6)).padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
             // A list that fits lets the swipe through to the pages.
@@ -156,8 +171,10 @@ private struct SongRow: View {
     let widget: Widget
     let row: Music.Row
     let list: Library
+    let place: Int
     @Environment(Music.self) private var music
     @Environment(\.style) private var style
+    @Environment(\.motion) private var motion
 
     var body: some View {
         let options = widget.options
@@ -165,16 +182,20 @@ private struct SongRow: View {
         let on = music.track?.id == track.id && list != .queue
         let side = 46 * options.rowSize * style.scale
         let liked = music.isLiked(track)
+        let color = on ? options.rowOn.text?.color ?? style.accent.color : nil
         HStack(spacing: 4) {
             Button { music.play(row, in: list) } label: {
                 HStack(spacing: 12) {
-                    if options.showArt { Art(address: track.thumb).frame(width: side, height: side).clipShape(.rect(cornerRadius: options.artRadius ?? 10)) }
+                    if options.numbers { Text(String(place + 1)).font(style.body(13)).foregroundStyle(style.dim).monospacedDigit().frame(minWidth: 18, alignment: .trailing) }
+                    if on { Sign(options: options) }
+                    if options.showArt, !options.artRight { art(side) }
                     VStack(alignment: .leading, spacing: 2) {
-                        Words(widget: widget, part: "title", text: track.title, size: 16, weight: 0.23, titled: true, color: on ? style.accent.color : nil)
+                        Words(widget: widget, part: "title", text: track.title, size: 16, weight: 0.23, titled: true, color: color)
                         Words(widget: widget, part: "artist", text: track.artist, size: 14, color: style.dim)
                     }
                     Spacer(minLength: 0)
                     Words(widget: widget, part: "time", text: track.preview ? "preview" : clock(track.duration), size: 13, color: style.dim).monospacedDigit()
+                    if options.showArt, options.artRight { art(side) }
                 }
                 .padding(6 * options.rowSize).contentShape(.rect)
             }
@@ -183,13 +204,92 @@ private struct SongRow: View {
             Key(widget, "like", normal: liked ? "heart.fill" : "heart", active: liked, size: 34) { music.toggleLike(track) }
         }
         .padding(.trailing, 6)
-        .background { if on { RoundedRectangle(cornerRadius: max(0, options.rowCorners)).fill(options.highlight?.color ?? style.text.opacity(0.1)) } }
-        .contextMenu {
+        .modifier(RowBack(options: options, on: on, place: place))
+        .modifier(SongMenu(row: row, track: track, liked: liked))
+        .modifier(Moves(plays: motion.forRows, place: place))
+    }
+    private func art(_ side: Double) -> some View { Art(address: row.track.thumb).frame(width: side, height: side).clipShape(.rect(cornerRadius: widget.options.artRadius ?? 10)) }
+}
+
+/// What a row or card stands on.
+private struct RowBack: ViewModifier {
+    let options: Options
+    let on: Bool
+    let place: Int
+    @Environment(\.style) private var style
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: max(0, options.rowOn.corners.flatMap { on ? $0 : nil } ?? options.rowCorners))
+        content
+            .modifier(Boxed(box: options.rowBox, padding: 0, radius: options.rowCorners))
+            .background {
+                if on { shape.fill((options.rowOn.fill ?? options.highlight)?.color ?? style.text.opacity(0.1)) } else if let stripe = options.stripe, place % 2 == 1 { shape.fill(stripe.color) }
+            }
+            .overlay {
+                if on, let border = options.rowOn.border ?? (options.mark == .frame ? options.markColor ?? style.accent : nil) { shape.stroke(border.color, lineWidth: options.rowOn.borderWidth ?? 1.5) }
+            }
+            .overlay(alignment: .bottom) {
+                if on, options.mark == .under { Capsule().fill((options.markColor ?? style.accent).color).frame(height: 2) } else if let line = options.rowLine { Rectangle().fill(line.color).frame(height: 1).offset(y: options.rowGap / 2) }
+            }
+            .shadow(color: on ? options.rowOn.glow?.color ?? .clear : .clear, radius: on && options.rowOn.glow != nil ? options.rowOn.glowSize ?? 10 : 0)
+            .scaleEffect(on ? options.rowOn.size ?? 1 : 1).rotationEffect(.degrees(on ? options.rowOn.turn ?? 0 : 0)).offset(y: on ? -(options.rowOn.lift ?? 0) : 0).opacity(on ? options.rowOn.solid ?? 1 : 1)
+    }
+}
+/// Points out the song that is on.
+private struct Sign: View {
+    let options: Options
+    @Environment(\.style) private var style
+    var body: some View {
+        let color = (options.markColor ?? style.accent).color
+        switch options.mark {
+        case .bar: Capsule().fill(color).frame(width: 3, height: 30 * options.rowSize)
+        case .arrow: Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(color)
+        case .dot: Circle().fill(color).frame(width: 7, height: 7)
+        case .dance: SoundBars(options: Options(soundCount: 3, soundColor: options.markColor ?? style.accent)).frame(width: 16, height: 16)
+        case .none, .under, .frame: EmptyView()
+        }
+    }
+}
+private struct SongMenu: ViewModifier {
+    let row: Music.Row
+    let track: Track
+    let liked: Bool
+    @Environment(Music.self) private var music
+    func body(content: Content) -> some View {
+        content.contextMenu {
             Button("Add to up next", systemImage: "text.append") { music.add(track) }
             Button(liked ? "Remove from liked" : "Like", systemImage: liked ? "heart.slash" : "heart") { music.toggleLike(track) }
             if let entry = row.entry { Button("Remove from up next", systemImage: "trash", role: .destructive) { music.remove(entry) } }
             if let url = URL(string: track.url) { ShareLink(item: url) }
         }
+    }
+}
+/// A song as a card, or only its cover.
+private struct SongCard: View {
+    let widget: Widget
+    let row: Music.Row
+    let list: Library
+    let place: Int
+    @Environment(Music.self) private var music
+    @Environment(\.style) private var style
+    @Environment(\.motion) private var motion
+    var body: some View {
+        let options = widget.options, track = row.track
+        let on = music.track?.id == track.id && list != .queue
+        Button { music.play(row, in: list) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Art(address: track.art).aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: options.artRadius ?? 10))
+                if options.rows == .cards {
+                    Words(widget: widget, part: "title", text: track.title, size: 14, weight: 0.23, titled: true, color: on ? style.accent.color : nil)
+                    Words(widget: widget, part: "artist", text: track.artist, size: 12, color: style.dim)
+                }
+            }
+            .padding(options.rows == .cards || on ? 5 : 0).contentShape(.rect)
+        }
+        .buttonStyle(Press())
+        .accessibilityLabel("\(track.title), \(track.artist)")
+        .modifier(RowBack(options: options, on: on, place: place))
+        .modifier(SongMenu(row: row, track: track, liked: music.isLiked(track)))
+        .modifier(Moves(plays: motion.forRows, place: place))
     }
 }
 
@@ -281,14 +381,15 @@ private struct PlayKey: View {
 private struct ControlsWidget: View {
     let widget: Widget
     @Environment(Music.self) private var music
+    @Environment(\.style) private var style
 
     var body: some View {
         GeometryReader { geometry in
             let looks = widget.options.buttons
             // Sized so every button that shows fits, whatever shape the widget is dragged to.
             let parts = ["shuffle", "back", "play", "next", "repeat"].filter { looks[$0]?.hidden != true }
-            let widths = parts.reduce(0.0) { $0 + ($1 == "play" ? 1.35 : 1) * (looks[$1]?.size ?? 1) }
-            let tallest = parts.map { ($0 == "play" ? 1.35 : 1) * (looks[$0]?.size ?? 1) }.max() ?? 1
+            let widths = parts.reduce(0.0) { $0 + ($1 == "play" ? 1.35 : 1) * (looks[$1]?.size ?? 1) * (looks[$1]?.wide ?? 1) * style.keys.size * style.keys.wide }
+            let tallest = parts.map { ($0 == "play" ? 1.35 : 1) * (looks[$0]?.size ?? 1) * style.keys.size }.max() ?? 1
             let gaps = Double(max(0, parts.count - 1)) * 8
             let size = max(12, min((geometry.size.width - gaps - 8) / max(1, widths), (geometry.size.height - 4) / tallest, 56 * widget.look.scale))
             let repeating = music.queue.repeating
@@ -315,6 +416,7 @@ private struct StepKey: View {
     let own: ButtonLook
     let steps: [Step]
     let size: Double
+    var held: [Step] = []
     @Environment(Music.self) private var music
     @Environment(Studio.self) private var studio
 
@@ -335,7 +437,7 @@ private struct StepKey: View {
         case .repeat: music.queue.repeating == .one ? "repeat.1" : "repeat"
         default: action.icon
         }
-        Key(own: own, symbol: own.symbol ?? symbol, label: action.name, active: on, primary: action == .play, size: size) { studio.run(steps, music) }
+        Key(own: own, symbol: own.symbol ?? symbol, label: action.name, active: on, primary: action == .play, size: size, action: { studio.run(steps, music) }, hold: held.isEmpty ? nil : { studio.run(held, music) })
     }
 }
 
@@ -353,15 +455,17 @@ private struct ButtonWidget: View {
 private struct PanelWidget: View {
     let widget: Widget
     @Environment(Music.self) private var music
+    @Environment(\.style) private var style
     var body: some View {
         GeometryReader { geometry in
             let upright = geometry.size.height > geometry.size.width
             let short = Double(min(geometry.size.width, geometry.size.height)), long = Double(max(geometry.size.width, geometry.size.height))
             let thick = min(max(8, short - 12), 60, fitting(long))
-            (upright ? AnyLayout(VStackLayout(spacing: widget.options.moduleGap)) : AnyLayout(HStackLayout(spacing: widget.options.moduleGap))) {
-                ForEach(widget.options.modules) { ModuleView(widget: widget, module: $0, thick: thick, upright: upright) }
+            let options = widget.options
+            (upright ? AnyLayout(VStackLayout(spacing: options.moduleGap)) : AnyLayout(HStackLayout(spacing: options.moduleGap))) {
+                if options.islands == .groups { groups(options, thick, upright) } else { pieces(options.modules, options, thick, upright) }
             }
-            .padding(upright ? .vertical : .horizontal, 12 * widget.look.padding)
+            .padding(upright ? .vertical : .horizontal, options.islands == .none ? 12 * widget.look.padding : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: music.queue.current?.id) { if widget.options.modules.contains(where: { $0.kind == .lyric }) { await music.wantLyrics() } }
@@ -369,6 +473,35 @@ private struct PanelWidget: View {
 }
 
 private extension PanelWidget {
+    @ViewBuilder func pieces(_ modules: [Module], _ options: Options, _ thick: Double, _ upright: Bool) -> some View {
+        ForEach(Array(modules.enumerated()), id: \.element.id) { index, module in
+            if index > 0, !options.between.isEmpty, module.kind != .gap, modules[index - 1].kind != .gap { Words(own: options.betweenLook, text: options.between, color: style.dim).fixedSize() }
+            let one = ModuleView(widget: widget, module: module, thick: thick, upright: upright).modifier(Boxed(box: module.surface, padding: 6, radius: 10))
+            if options.islands == .pieces, module.kind != .gap { one.padding(.horizontal, upright ? 0 : 10).frame(minWidth: upright ? thick + 8 : 0, minHeight: upright ? 0 : thick + 8).modifier(Island(box: options.island)) } else { one }
+        }
+    }
+    /// Every stretch between two gaps on ground of its own.
+    @ViewBuilder func groups(_ options: Options, _ thick: Double, _ upright: Bool) -> some View {
+        let parts = options.modules.split(omittingEmptySubsequences: false) { $0.kind == .gap }
+        ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+            if index > 0 { Spacer(minLength: 0).layoutPriority(-2) }
+            if !part.isEmpty {
+                (upright ? AnyLayout(VStackLayout(spacing: options.moduleGap)) : AnyLayout(HStackLayout(spacing: options.moduleGap))) { pieces(Array(part), options, thick, upright) }
+                    .padding(upright ? .vertical : .horizontal, 10)
+                    .frame(minWidth: upright ? thick + 8 : 0, minHeight: upright ? 0 : thick + 8).modifier(Island(box: options.island))
+            }
+        }
+    }
+    struct Island: ViewModifier {
+        let box: Surface
+        @Environment(\.style) private var style
+        func body(content: Content) -> some View {
+            if box.isPlain { content.modifier(Backing(material: style.material == .none ? .regular : style.material, tint: style.glass, shape: AnyShape(.rect(cornerRadius: max(0, style.radius))))) } else {
+                content.modifier(Boxed(box: box, padding: 0, radius: style.radius))
+            }
+        }
+    }
+
     /// How thick the pieces may be before the buttons no longer fit side by side.
     func fitting(_ length: Double) -> Double {
         let modules = widget.options.modules
@@ -399,7 +532,7 @@ private struct ModuleView: View {
     var body: some View {
         switch module.kind {
         case .gap: Spacer(minLength: 0).layoutPriority(-2)
-        case .button: StepKey(own: module.button, steps: module.steps, size: thick * 0.82)
+        case .button: StepKey(own: module.button, steps: module.steps, size: thick * 0.82, held: module.holdSteps)
         case .pages: press { pages }
         case .progress:
             let part = music.duration > 0 ? min(1, max(0, music.time / music.duration)) : 0, long = min(400, max(10, module.width)), wide = 4 * module.look.size
@@ -410,29 +543,52 @@ private struct ModuleView: View {
             .frame(width: upright ? wide : long, height: upright ? long : wide)
         case .clock, .date, .battery:
             TimelineView(.periodic(from: .now, by: 1)) { now in press { words(text(now.date)) } }
+        case .cover: press { Art(address: music.track?.thumb).frame(width: thick * 0.82 * module.look.size, height: thick * 0.82 * module.look.size).clipShape(.rect(cornerRadius: widget.options.artRadius ?? 8)) }
+        case .bars: press { SoundBars(options: Options(soundStyle: widget.options.soundStyle, soundCount: 12, soundColor: module.look.color, soundColor2: module.look.color2)).frame(width: min(400, max(10, module.width)), height: thick * 0.6) }
+        case .gauge:
+            press {
+                let wide = [.line, .blocks].contains(module.gauge)
+                GaugeView(of: module.of, style: module.gauge, width: 4, color: module.look.color, color2: module.look.color2, track: nil, text: module.format, look: module.look)
+                    .frame(width: wide ? min(400, max(10, module.width)) : thick, height: thick * 0.8)
+            }
+        case .line:
+            Rectangle().fill(module.look.color?.color ?? style.text.opacity(0.25)).frame(width: upright ? thick * 0.6 : max(1, module.look.size), height: upright ? max(1, module.look.size) : thick * 0.6)
         default: press { words(text(.now)) }
         }
     }
     @ViewBuilder private func press<Inside: View>(@ViewBuilder _ content: () -> Inside) -> some View {
-        if module.steps.isEmpty { content() } else {
+        if module.steps.isEmpty, module.holdSteps.isEmpty { content() } else {
             Button { studio.run(module.steps, music) } label: { content().frame(minHeight: 32).contentShape(.rect) }.buttonStyle(Press())
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in studio.run(module.holdSteps, music) }, isEnabled: !module.holdSteps.isEmpty)
         }
     }
     private func words(_ text: String) -> some View {
-        let long = [.song, .artist, .lyric].contains(module.kind)
+        let long = [.song, .artist, .lyric, .upNext].contains(module.kind)
         return Words(own: module.look, text: text, size: 15, weight: 0.23).monospacedDigit().minimumScaleFactor(long ? 1 : 0.6)
             // Long titles give way to the buttons, and empty space gives way to both.
             .layoutPriority(long ? -1 : 0)
     }
     private func text(_ date: Date) -> String {
+        let format = module.format
+        switch module.kind {
+        case .clock:
+            let usual = date.formatted(widget.options.day24 ? Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "en_GB")) : Date.FormatStyle().hour().minute().locale(Locale(identifier: "en_US")))
+            return Facts.write(date, format, usual: usual)
+        case .date: return Facts.write(date, format, usual: date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+        default:
+            let said = plain
+            return format.contains("{}") && !said.isEmpty ? format.replacingOccurrences(of: "{}", with: said) : said
+        }
+    }
+    private var plain: String {
         switch module.kind {
         case .song: music.track?.title ?? widget.word("empty")
         case .artist: music.track?.artist ?? ""
-        case .lyric: music.lyrics.flatMap { lyrics in lyrics.line(at: music.time).map { lyrics.synced[$0].text } } ?? ""
+        case .lyric: music.line.map { music.lines[$0].text } ?? ""
         case .played: clock(music.time)
         case .left: "-" + clock(music.duration - music.time)
-        case .clock: date.formatted(widget.options.day24 ? Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "en_GB")) : Date.FormatStyle().hour().minute().locale(Locale(identifier: "en_US")))
-        case .date: date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        case .upNext: music.queue.upcoming.first?.track.title ?? ""
+        case .tiling: studio.layout.pages[studio.deskIndex].tile.kind.name
         case .battery: UIDevice.current.batteryLevel < 0 ? "–%" : "\(Int(UIDevice.current.batteryLevel * 100))%"
         default: module.text
         }
@@ -443,11 +599,27 @@ private struct ModuleView: View {
             ForEach(shown, id: \.element.id) { index, page in
                 let on = index == studio.deskIndex
                 Button { studio.go(to: index) } label: {
-                    Words(own: module.look, text: String((shown.firstIndex { $0.offset == index } ?? 0) + 1), size: 14, weight: 0.3, color: on ? style.accent.ink.color : style.text)
-                        .frame(width: 28, height: 28).background { if on { Circle().fill(style.accent.color) } }.contentShape(.circle)
+                    sign(page, (shown.firstIndex { $0.offset == index } ?? 0) + 1, on).contentShape(.rect)
                 }
                 .buttonStyle(Press()).accessibilityLabel(page.name).accessibilityAddTraits(on ? .isSelected : [])
             }
+        }
+    }
+}
+
+private extension ModuleView {
+    @ViewBuilder func sign(_ page: Page, _ number: Int, _ on: Bool) -> some View {
+        let color = on ? style.accent.color : style.text.opacity(0.6)
+        switch module.pagesShow {
+        case .dots: Capsule().fill(color).frame(width: on && !upright ? 20 : 8, height: on && upright ? 20 : 8).frame(minWidth: 24, minHeight: 28)
+        case .lines: Rectangle().fill(color).frame(width: upright ? 3 : 20, height: upright ? 20 : 3).frame(minWidth: 26, minHeight: 28)
+        case .own:
+            let own = module.pagesOwn.split(separator: " ").map(String.init)
+            Words(own: module.look, text: (on ? own.first : own.dropFirst().first ?? own.first) ?? "●", size: 14, color: color).frame(minWidth: 24, minHeight: 28)
+        case .numbers, .names, .roman, .kanji:
+            let text = module.pagesShow == .names ? page.name : module.pagesShow == .roman ? Facts.roman(number) : module.pagesShow == .kanji ? Facts.kanji(number) : String(number)
+            Words(own: module.look, text: text, size: 14, weight: 0.3, color: on ? style.accent.ink.color : style.text).fixedSize()
+                .padding(.horizontal, module.pagesShow == .names ? 8 : 0).frame(minWidth: 28, minHeight: 28).background { if on { Capsule().fill(style.accent.color) } }
         }
     }
 }
@@ -461,21 +633,74 @@ private struct CoverWidget: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let side = min(geometry.size.width, geometry.size.height)
-            let spinning = widget.options.spin && music.playing && !still
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !spinning)) { context in
-                Art(address: music.track?.art)
-                    .frame(width: side, height: side)
-                    .clipShape(.rect(cornerRadius: min(style.radius, side / 2)))
-                    .rotationEffect(.degrees(widget.options.spin ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 20) * 18 : 0))
+            let options = widget.options, pile = min(5, max(0, options.pileUp)), reflects = options.reflect > 0
+            let whole = min(geometry.size.width, geometry.size.height / (reflects ? 1.32 : 1))
+            let side = whole / (1 + Double(pile) * 0.07)
+            let moves = (options.spin || options.beat > 0) && music.playing && !still
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: !moves)) { context in
+                let time = context.date.timeIntervalSinceReferenceDate, round = max(0.3, options.spinSeconds)
+                let beat = options.beat > 0 && music.playing ? 1 + options.beat * 0.06 * pow(abs(sin(time.truncatingRemainder(dividingBy: 1000) * Double.pi)), 6) : 1
+                VStack(spacing: 4) {
+                    ZStack {
+                        ForEach(Array(music.queue.upcoming.prefix(pile).enumerated().reversed()), id: \.element.id) { n, entry in
+                            Art(address: entry.track.thumb).frame(width: side, height: side).clipShape(.rect(cornerRadius: min(style.radius, side / 2)))
+                                .opacity(0.8 - Double(n) * 0.13).offset(x: side * 0.07 * Double(n + 1)).scaleEffect(1 - Double(n + 1) * 0.06, anchor: .trailing)
+                        }
+                        disc(side, options.spin ? time.truncatingRemainder(dividingBy: round) / round * 360 : 0)
+                        if options.arm { Arm(color: style.text, down: music.playing).frame(width: side, height: side).animation(.smooth(duration: 0.8), value: music.playing) }
+                    }
+                    .offset(x: pile == 0 ? 0 : -side * 0.035 * Double(pile))
+                    if reflects {
+                        Art(address: music.track?.art).frame(width: side, height: side).clipShape(.rect(cornerRadius: min(style.radius, side / 2))).scaleEffect(y: -1)
+                            .frame(height: side * 0.3, alignment: .top).clipped()
+                            .mask { LinearGradient(colors: [.black.opacity(min(1, options.reflect)), .clear], startPoint: .top, endPoint: .bottom) }
+                    }
+                }
+                .scaleEffect(beat)
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("board")) } action: { rect in
-                // A turned or see-through cover is no place for the video.
-                dock.covers[widget.id] = widget.look.turn == 0 && widget.look.opacity == 1 ? rect : nil
+                // A turned, see-through or moving cover is no place for the video.
+                dock.covers[widget.id] = widget.look.turn == 0 && widget.look.opacity == 1 && !style.restless && pile == 0 && !reflects ? rect : nil
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onDisappear { dock.covers[widget.id] = nil }
+    }
+    private func disc(_ side: Double, _ turn: Double) -> some View {
+        let options = widget.options, hole = side * min(45, max(0, options.hole)) / 100
+        return Art(address: music.track?.art)
+            .frame(width: side, height: side)
+            .overlay {
+                if options.grooves > 0 {
+                    Canvas { context, size in
+                        var rings = Path()
+                        for r in stride(from: size.width * 0.16, to: size.width / 2, by: 4) { rings.addEllipse(in: CGRect(x: size.width / 2 - r, y: size.height / 2 - r, width: r * 2, height: r * 2)) }
+                        context.stroke(rings, with: .color(.black.opacity(min(1, options.grooves) * 0.6)), lineWidth: 1.2)
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: min(style.radius, side / 2)))
+            .mask { ZStack { Rectangle(); if hole > 0 { Circle().frame(width: hole, height: hole).blendMode(.destinationOut) } }.compositingGroup() }
+            .rotationEffect(.degrees(turn))
+    }
+
+    /// The arm of a record player, which lifts off when the music stops.
+    private struct Arm: View {
+        let color: Color
+        let down: Bool
+        var body: some View {
+            GeometryReader { room in
+                let side = room.size.width
+                ZStack(alignment: .top) {
+                    Capsule().fill(color.opacity(0.85)).frame(width: max(2, side * 0.018), height: side * 0.5)
+                    Circle().fill(color).frame(width: side * 0.075, height: side * 0.075).offset(y: -side * 0.035)
+                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: side * 0.045, height: side * 0.08).offset(y: side * 0.46)
+                }
+                .rotationEffect(.degrees(down ? 24 : 2), anchor: .top)
+                .position(x: side * 0.95, y: side * 0.29)
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 }
 
@@ -527,51 +752,142 @@ private struct LyricsWidget: View {
     @Environment(\.style) private var style
 
     var body: some View {
-        let lyrics = music.lyrics
-        let now = lyrics?.line(at: music.time)
+        let options = widget.options, guessed = music.lyrics?.synced.isEmpty ?? true
+        let lines = guessed && !options.lyricsGuess ? [] : music.lines
         Group {
-            if let lyrics, !lyrics.synced.isEmpty {
-                if widget.options.oneLine { single(now.map { lyrics.synced[$0].text } ?? "♪") } else { scroll(lyrics.synced, now) }
-            } else if let lyrics, !lyrics.plain.isEmpty {
-                ScrollView { Words(widget: widget, part: "rest", text: lyrics.plain, size: 17, lines: nil).multilineTextAlignment(widget.options.lines).frame(maxWidth: .infinity, alignment: widget.options.alignment).padding(.vertical, 12) }
+            if !lines.isEmpty {
+                // The time only decides which line it is, so the list itself is not built again every moment.
+                let now = Lyrics.line(in: lines, at: music.time - options.lyricsShift)
+                if options.oneLine { single(lines, now) } else { SungLines(widget: widget, lines: lines, now: now) }
+            } else if let plain = music.lyrics?.plain, !plain.isEmpty {
+                ScrollView { Words(widget: widget, part: "rest", text: plain, size: 17, lines: nil).multilineTextAlignment(options.lines).frame(maxWidth: .infinity, alignment: options.alignment).padding(.vertical, 12) }
                     .scrollIndicators(.hidden)
             } else {
-                Words(widget: widget, part: "rest", text: music.track == nil ? widget.word("empty") : music.words(lyrics?.missing ?? .lyricsLoading), size: 16, color: style.dim, lines: nil)
-                    .multilineTextAlignment(widget.options.lines)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: widget.options.alignment)
+                Words(widget: widget, part: "rest", text: music.track == nil ? widget.word("empty") : music.words(music.lyrics?.missing ?? .lyricsLoading), size: 16, color: style.dim, lines: nil)
+                    .multilineTextAlignment(options.lines)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: options.alignment)
             }
         }
         .padding(.horizontal, 14 * widget.look.padding)
         .task(id: music.queue.current?.id) { await music.wantLyrics() }
     }
-    private func single(_ line: String) -> some View {
-        Words(widget: widget, part: "now", text: line.isEmpty ? "♪" : line, size: 26, weight: 0.4, titled: true, lines: nil)
+    private func single(_ lines: [Lyrics.Line], _ now: Int?) -> some View {
+        let line = now.map { lines[$0].text } ?? ""
+        return SungWords(widget: widget, lines: lines, at: now, size: 26, fallback: "♪")
             .minimumScaleFactor(0.4).multilineTextAlignment(widget.options.lines)
-            .id(line).transition(.opacity.combined(with: .offset(y: 10)))
+            .id(now ?? -1).transition(.opacity.combined(with: .offset(y: 10)))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: widget.options.alignment)
-            .animation(.smooth(duration: 0.35), value: line)
+            .animation(.smooth(duration: min(5, max(0.05, widget.options.lyricsSeconds))), value: line)
     }
-    private func scroll(_ lines: [Lyrics.Line], _ now: Int?) -> some View {
-        ScrollViewReader { reader in
+}
+
+/// The line being sung, which can fill with colour word by word.
+private struct SungWords: View {
+    let widget: Widget
+    let lines: [Lyrics.Line]
+    let at: Int?
+    let size: Double
+    let fallback: String
+    @Environment(Music.self) private var music
+    @Environment(\.style) private var style
+    var body: some View {
+        let text = at.flatMap { lines.indices.contains($0) ? lines[$0].text : nil } ?? "", shown = text.isEmpty ? fallback : text
+        if widget.options.lyricsFill, let at, !text.isEmpty {
+            TimelineView(.animation(minimumInterval: 1 / 20, paused: !music.playing)) { context in
+                let part = Lyrics.part(at, of: lines, time: music.moment(context.date) - widget.options.lyricsShift, length: music.duration)
+                Words(widget: widget, part: "now", text: shown, size: size, weight: 0.4, titled: true, lines: nil, sung: part)
+            }
+        } else { Words(widget: widget, part: "now", text: shown, size: size, weight: 0.4, titled: true, lines: nil) }
+    }
+}
+
+/// All the lines, moving along with the song.
+private struct SungLines: View {
+    let widget: Widget
+    let lines: [Lyrics.Line]
+    let now: Int?
+    @Environment(Music.self) private var music
+    @Environment(\.style) private var style
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var spot = ScrollPosition()
+    @State private var places = Places()
+
+    /// Where every line is. Nothing is drawn from it.
+    private final class Places {
+        var middle: [Int: Double] = [:]
+        /// Until when the user's own scrolling counts.
+        var held = Date.distantPast
+        var fingers = false
+    }
+
+    var body: some View {
+        let options = widget.options, seconds = min(5, max(0.05, options.lyricsSeconds))
+        GeometryReader { room in
+            let high = Double(room.size.height), at = min(1, max(0, options.lyricsAt))
             ScrollView {
-                LazyVStack(alignment: widget.options.side, spacing: 12) {
+                VStack(alignment: options.side, spacing: max(0, options.lyricsGap)) {
                     ForEach(lines.indices, id: \.self) { index in
-                        Button { music.seek(lines[index].at) } label: {
-                            Words(widget: widget, part: index == now ? "now" : "rest", text: lines[index].text.isEmpty ? "♪" : lines[index].text, size: 22, weight: 0.4, titled: true,
-                                  color: index == now ? style.text : style.text.opacity(0.4), lines: nil)
-                                .multilineTextAlignment(widget.options.lines)
-                                .frame(maxWidth: .infinity, alignment: widget.options.alignment)
-                        }
-                        .buttonStyle(.plain)
+                        row(index).onGeometryChange(for: Double.self) { Double($0.frame(in: .named("lines")).midY) } action: { places.middle[index] = $0 }
                     }
                 }
-                .padding(.vertical, 40)
+                // Room for the first and the last line to reach their place.
+                .padding(.top, max(20, high * at)).padding(.bottom, max(20, high * (1 - at)))
+                .coordinateSpace(.named("lines"))
+                .animation(.smooth(duration: seconds), value: now)
             }
             .scrollIndicators(.hidden)
-            .onChange(of: now, initial: true) { _, new in
-                if let new { withAnimation(.smooth) { reader.scrollTo(new, anchor: .center) } }
+            .scrollPosition($spot)
+            .mask {
+                let soft = options.lyricsFade ? 0.16 : 0
+                LinearGradient(stops: [.init(color: options.lyricsFade ? .clear : .black, location: 0), .init(color: .black, location: soft), .init(color: .black, location: 1 - soft), .init(color: options.lyricsFade ? .clear : .black, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .onScrollPhaseChange { _, new in
+                if [.tracking, .interacting, .decelerating].contains(new) { places.fingers = true } else if places.fingers {
+                    places.fingers = false
+                    places.held = .now + 3
+                }
+            }
+            .onChange(of: now) { if options.lyricsMove == .lines { follow(high * at, .smooth(duration: seconds)) } }
+            .onChange(of: music.time) { if options.lyricsMove == .flow, music.playing { follow(high * at, .linear(duration: 0.55), ahead: 0.5) } }
+            .task(id: "\(lines.count) \(Int(high)) \(options.lyricsMove) \(options.lyricsAt)") {
+                // The lines have to be laid out before anything can be found.
+                try? await Task.sleep(for: .seconds(0.15))
+                if !Task.isCancelled, options.lyricsMove != .still { follow(high * at, nil) }
             }
         }
+    }
+    private func follow(_ line: Double, _ how: Animation?, ahead: Double = 0) {
+        guard !places.fingers, places.held < .now, !lines.isEmpty else { return }
+        let time = music.moment() + ahead - widget.options.lyricsShift
+        let index = Lyrics.line(in: lines, at: time) ?? 0
+        guard var middle = places.middle[index] else { return }
+        if widget.options.lyricsMove == .flow, let next = places.middle[index + 1], index + 1 < lines.count {
+            let length = lines[index + 1].at - lines[index].at
+            if length > 0 { middle += (next - middle) * min(1, max(0, (time - lines[index].at) / length)) }
+        }
+        let to = max(0, middle - line)
+        if let how, !still { withAnimation(how) { spot.scrollTo(y: to) } } else { spot.scrollTo(y: to) }
+    }
+    private func row(_ index: Int) -> some View {
+        let options = widget.options, on = index == now, far = Double(abs(index - (now ?? 0)))
+        let anchor: UnitPoint = options.align == .leading ? .leading : options.align == .center ? .center : .trailing
+        return Button { music.seek(max(0, lines[index].at + options.lyricsShift)) } label: {
+            Group {
+                if on { SungWords(widget: widget, lines: lines, at: index, size: 22, fallback: "♪") } else {
+                    Words(widget: widget, part: "rest", text: lines[index].text.isEmpty ? "♪" : lines[index].text, size: 22, weight: 0.4, titled: true, lines: nil)
+                }
+            }
+            .multilineTextAlignment(options.lines)
+            .frame(maxWidth: .infinity, alignment: options.alignment)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(on ? max(0.3, options.lyricsBig) : 1, anchor: anchor)
+        .opacity(on ? 1 : min(1, max(0, options.lyricsShow)))
+        .blur(radius: on ? 0 : min(20, options.lyricsBlur * far))
+        .rotation3DEffect(.degrees(on ? 0 : min(80, options.lyricsTilt * far) * (index < (now ?? 0) ? 1 : -1)), axis: (x: 1, y: 0, z: 0))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -605,19 +921,22 @@ private struct ClockWidget: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             GeometryReader { geometry in
+                if widget.options.clockStyle != .digits { ClockFace(widget: widget, date: context.date).frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                 let size = min(geometry.size.height * 0.5, geometry.size.width * (widget.options.seconds ? 0.21 : 0.3))
                 VStack(alignment: widget.options.side, spacing: 0) {
                     Words(widget: widget, part: "time", text: time(context.date), size: size, weight: 0.3, titled: true).monospacedDigit().minimumScaleFactor(0.4)
                     if widget.options.date {
-                        Words(widget: widget, part: "date", text: context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)), size: max(11, size * 0.28), color: style.dim).minimumScaleFactor(0.5)
+                        Words(widget: widget, part: "date", text: Facts.write(context.date, widget.options.dateFormat, usual: context.date.formatted(.dateTime.weekday(.wide).day().month(.wide))), size: max(11, size * 0.28), color: style.dim).minimumScaleFactor(0.5)
                     }
                 }
                 .padding(.horizontal, 8 * widget.look.padding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: widget.options.alignment)
+                }
             }
         }
     }
     private func time(_ date: Date) -> String {
+        guard widget.options.timeFormat.isEmpty else { return Facts.write(date, widget.options.timeFormat, usual: "") }
         let parts = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
         let hour = parts.hour ?? 0
         let shown = widget.options.day24 ? hour : (hour + 11) % 12 + 1

@@ -29,12 +29,23 @@ struct InsomniacApp: App {
                 studio.fill()
                 studio.layout.pages += first
             }
+            if let kinds = wish.string(forKey: "widgets") {
+                studio.clear()
+                studio.layout.pages[0].widgets = kinds.split(separator: ",").compactMap { WidgetKind(rawValue: String($0)) }.map { kind in
+                    var widget = Widget(kind: kind)
+                    widget.look.material = kind.material
+                    return widget
+                }
+            }
             studio.apply(preset)
             if let desktop = Desktop.all.first(where: { $0.id == wish.string(forKey: "desktop") }) { studio.use(desktop) }
             try? await Task.sleep(for: .seconds(0.5))
             studio.go(to: wish.integer(forKey: "page"))
             if let name = wish.string(forKey: "do"), let action = ButtonAction(rawValue: name) { studio.run([Step(action: action)], music) }
             if let query = wish.string(forKey: "find") { await listen(to: query, from: Source(rawValue: wish.string(forKey: "from") ?? "")) }
+            // Any lines of the config, to photograph settings that no ready-made look uses.
+            if let lines = wish.string(forKey: "config") { studio.layout = Config.apply(lines.replacingOccurrences(of: ";", with: "\n"), to: studio.layout).layout }
+            if let name = wish.string(forKey: "scheme"), let scheme = Schemes.all.first(where: { $0.name == name }) { studio.layout.wear(scheme) }
             guard wish.bool(forKey: "arrange") else { return }
             studio.arranging = true
             if let tab = wish.string(forKey: "tab").flatMap(Studio.Tab.init) { studio.tab = tab }
@@ -69,7 +80,8 @@ struct Root: View {
         let layout = studio.layout
         let style = Style(layout.theme, cover: studio.coverColor)
         ZStack {
-            Background(back: (studio.layout.pages[studio.deskIndex].back ?? layout.back).painted(with: studio.coverColor))
+            Background(back: (studio.layout.pages[studio.deskIndex].back ?? layout.back).painted(with: studio.coverColor)).modifier(Screened(effects: layout.effects))
+            if !layout.effects.fallsFront { Falling(effects: layout.effects) }
             Board()
                 .ignoresSafeArea(.keyboard)
                 .ignoresSafeArea(.container, edges: layout.chrome.wholeScreen ? .all : [])
@@ -78,6 +90,7 @@ struct Root: View {
         }
         .environment(\.style, style)
         .environment(\.motion, layout.motion)
+        .environment(\.clips, layout.animations)
         .modifier(RuleRunner())
         .tint(style.accent.color)
         .statusBarHidden(!layout.chrome.statusBar)
@@ -108,23 +121,35 @@ struct Toast: View {
     let chrome: Chrome
     @Environment(Music.self) private var music
     @Environment(\.style) private var style
+    @Environment(\.motion) private var motion
     var body: some View {
-        ZStack {
-            if let message = music.message {
-                Text(message)
-                    .font(style.body(chrome.messageSize)).foregroundStyle(chrome.messageText?.color ?? style.text).multilineTextAlignment(.center)
-                    .padding(.horizontal, 18).padding(.vertical, 12)
-                    .modifier(Backing(material: chrome.messageFinish, tint: chrome.messageFill?.color ?? style.glass, shape: AnyShape(.rect(cornerRadius: max(0, chrome.messageCorners)))))
-                    .padding(.horizontal, 24)
-                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        let edge = max(0, chrome.messageY)
+        GeometryReader { room in
+            ZStack {
+                if let message = music.message {
+                    said(message).id(message)
+                        .padding(.horizontal, 24)
+                        .offset(x: (chrome.messageX - 0.5) * Double(room.size.width))
+                        .transition(motion.forMessages.isEmpty ? .opacity.combined(with: .scale(scale: 0.95)) : .opacity)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chrome.messageAtBottom ? .bottom : .top)
+            .padding(chrome.messageAtBottom ? .bottom : .top, edge)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chrome.messageAtBottom ? .bottom : .top)
-        .padding(.vertical, 10)
         .animation(.smooth, value: music.message)
         .allowsHitTesting(false)
         .onChange(of: music.message) { _, new in
             if let new { AccessibilityNotification.Announcement(new).post() }
         }
+    }
+    private func said(_ message: String) -> some View {
+        let box = chrome.messageBox, corners = box.corners ?? chrome.messageCorners
+        return Text(message)
+            .font(style.body(chrome.messageSize)).foregroundStyle(chrome.messageText?.color ?? style.text).multilineTextAlignment(.center)
+            .padding(.horizontal, 18).padding(.vertical, box.padding ?? 12)
+            .modifier(Dressed(shape: box.trim.outline(corners), trim: box.trim, material: box.finish ?? chrome.messageFinish, tint: (box.fill ?? chrome.messageFill)?.color ?? style.glass,
+                              border: box.border, borderWidth: box.borderWidth, shadow: box.shadow, shadowSize: box.shadowSize))
+            .opacity(box.solid)
+            .modifier(Moves(plays: motion.forMessages))
     }
 }

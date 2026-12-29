@@ -11,14 +11,13 @@ struct Bar: View {
     @Environment(\.style) private var style
 
     var body: some View {
+        let knob = look.knobText.isEmpty ? max(0, look.knobSize) : max(8, look.knobSize) * 1.4
         GeometryReader { geometry in
-            let knob = look.knobSize
-            let run = max(1, geometry.size.width - knob)
-            let x = knob / 2 + run * min(1, max(0, value))
+            let run = max(1, Double(geometry.size.width) - knob), part = min(1, max(0, value))
+            let x = knob / 2 + run * part
             ZStack(alignment: .leading) {
-                Capsule().fill(look.track?.color ?? style.text.opacity(0.22)).frame(height: look.thickness)
-                Capsule().fill(look.fill?.color ?? style.text).frame(width: max(look.thickness, x), height: look.thickness)
-                Circle().fill(look.knob?.color ?? look.fill?.color ?? style.text).frame(width: knob, height: knob).offset(x: x - knob / 2)
+                strip(Double(geometry.size.width), x, part)
+                handle(knob).offset(x: x - knob / 2)
             }
             .frame(maxHeight: .infinity)
             .overlay {
@@ -30,7 +29,72 @@ struct Bar: View {
                 }
             }
         }
-        .frame(height: max(32, look.knobSize))
+        .frame(height: max(32, knob, look.thickness))
+    }
+
+    @ViewBuilder private func strip(_ width: Double, _ x: Double, _ part: Double) -> some View {
+        let first = look.fill?.color ?? style.text, empty = look.track?.color ?? style.text.opacity(0.22)
+        let paint = LinearGradient(colors: [first, look.fill2?.color ?? first], startPoint: .leading, endPoint: .trailing)
+        let thick = max(1, look.thickness), round = min(1, max(0, look.round))
+        if look.style == .letters {
+            let many = min(120, max(4, look.pieces)), signs = Array(look.letters.isEmpty ? "=>-" : look.letters).map(String.init), done = min(many - 1, Int(part * Double(many)))
+            let full = String(repeating: signs[0], count: done) + (signs.count > 2 ? signs[1] : signs[0]), rest = String(repeating: signs[signs.count - 1], count: many - done - 1)
+            (Text(full).foregroundStyle(first) + Text(rest).foregroundStyle(empty))
+                .font(.system(size: width / (Double(many) * 0.602), design: .monospaced)).lineLimit(1).minimumScaleFactor(0.3).frame(width: width, alignment: .leading)
+                .shadow(color: look.glow?.color ?? .clear, radius: look.glow == nil ? 0 : 6)
+        } else {
+            let shape = BarShape(style: look.style, thick: thick, pieces: look.pieces, gap: look.gap, round: round)
+            ZStack(alignment: .leading) {
+                if look.style == .line {
+                    let low = max(0, look.trackThickness ?? thick)
+                    RoundedRectangle(cornerRadius: low / 2 * round).fill(empty).frame(height: low)
+                    RoundedRectangle(cornerRadius: thick / 2 * round).fill(paint).frame(width: max(thick, x), height: thick)
+                        .shadow(color: look.glow?.color ?? .clear, radius: look.glow == nil ? 0 : 8)
+                } else {
+                    shape.fill(empty).mask(alignment: .trailing) { Rectangle().frame(width: max(0, width - x)) }
+                    shape.fill(paint).mask(alignment: .leading) { Rectangle().frame(width: x) }.shadow(color: look.glow?.color ?? .clear, radius: look.glow == nil ? 0 : 8)
+                }
+            }
+            .frame(width: width)
+        }
+    }
+    @ViewBuilder private func handle(_ size: Double) -> some View {
+        if !look.knobText.isEmpty { Glyph(name: look.knobText, size: size * 0.72).foregroundStyle(look.knob?.color ?? style.text).frame(width: size, height: size) } else if size > 0 {
+            look.knobShape.shape(size).fill(look.knob?.color ?? look.fill?.color ?? style.text)
+                .overlay { if let border = look.border { look.knobShape.shape(size).stroke(border.color, lineWidth: 2) } }
+                .frame(width: size, height: size)
+        }
+    }
+}
+
+/// The run of a progress bar that is not one plain line.
+private struct BarShape: Shape {
+    let style: BarLook.Style
+    let thick: Double
+    let pieces: Int
+    let gap: Double
+    let round: Double
+    func path(in rect: CGRect) -> Path {
+        let w = Double(rect.width), middle = Double(rect.midY), many = min(120, max(2, pieces)), step = w / Double(many), wide = max(1, step * (1 - min(0.95, max(0, gap))))
+        var path = Path()
+        func piece(_ x: Double, _ y: Double, _ high: Double) {
+            let r = min(wide, high) / 2 * round
+            path.addRoundedRect(in: CGRect(x: x, y: y, width: wide, height: high), cornerSize: CGSize(width: r, height: r))
+        }
+        switch style {
+        case .wave:
+            let high = thick * 1.4, length = max(8, w / Double(many) * 2)
+            path.move(to: CGPoint(x: 0, y: middle))
+            for x in stride(from: 0.0, through: w, by: 2) { path.addLine(to: CGPoint(x: x, y: middle + sin(x / length * 2 * Double.pi) * high)) }
+            return path.strokedPath(StrokeStyle(lineWidth: max(1, thick * 0.7), lineCap: round > 0.5 ? .round : .butt, lineJoin: .round))
+        case .dots: for n in 0..<many { let d = min(thick * 1.4, step * 0.9); path.addEllipse(in: CGRect(x: (Double(n) + 0.5) * step - d / 2, y: middle - d / 2, width: d, height: d)) }
+        case .steps:
+            let tall = max(thick * 2, min(Double(rect.height), 30))
+            for n in 0..<many { let high = max(2, tall * Double(n + 1) / Double(many)); piece(Double(n) * step, middle + tall / 2 - high, high) }
+        case .dashes: for n in 0..<many { piece(Double(n) * step, middle - thick / 2, thick) }
+        default: for n in 0..<many { piece(Double(n) * step, middle - thick * 0.9, thick * 1.8) }
+        }
+        return path
     }
 }
 

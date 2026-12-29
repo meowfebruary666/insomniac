@@ -14,13 +14,14 @@ struct TouchLayer: View {
         let id = UUID()
         let at: CGPoint
         let turn: Double
+        var away = CGSize.zero
     }
 
     var body: some View {
         ZStack {
             Watcher(studio: studio, music: music, touched: add)
             ForEach(marks) { mark in
-                Pop(effect: effect, still: still).rotationEffect(.degrees(mark.turn)).position(mark.at)
+                Pop(effect: effect, still: still, turn: mark.turn, away: mark.away).position(mark.at)
             }
         }
         .allowsHitTesting(false)
@@ -29,26 +30,33 @@ struct TouchLayer: View {
 
     private func add(_ point: CGPoint) {
         guard effect.kind != .none else { return }
-        let mark = Mark(at: point, turn: effect.kind == .ripple ? 0 : .random(in: -24...24))
-        marks.append(mark)
+        let many = min(12, max(1, Int(effect.many)))
+        let new = (0..<many).map { n in
+            let way = Double(n) / Double(many) * 2 * Double.pi + .random(in: -0.3...0.3)
+            return Mark(at: point, turn: effect.kind == .ripple || !effect.turns ? 0 : .random(in: -24...24), away: CGSize(width: cos(way) * effect.spread, height: sin(way) * effect.spread))
+        }
+        marks.append(contentsOf: new)
         Task {
-            try? await Task.sleep(for: .seconds(0.8))
-            marks.removeAll { $0.id == mark.id }
+            try? await Task.sleep(for: .seconds(effect.seconds + 0.1))
+            marks.removeAll { mark in new.contains { $0.id == mark.id } }
         }
     }
 
     private struct Pop: View {
         let effect: TouchEffect
         let still: Bool
+        let turn: Double
+        let away: CGSize
         @State private var gone = false
         var body: some View {
             let ripple = effect.kind == .ripple
             shape
                 .foregroundStyle(effect.color.color)
                 .scaleEffect(still ? 1 : gone ? (ripple ? 2.4 : 1.15) : 0.5)
-                .offset(y: still || ripple || !gone ? 0 : -18)
+                .rotationEffect(.degrees(turn))
+                .offset(x: still || !gone ? 0 : away.width, y: still || !gone ? 0 : away.height - (ripple ? 0 : effect.rises))
                 .opacity(gone ? 0 : 1)
-                .onAppear { withAnimation(.easeOut(duration: 0.7)) { gone = true } }
+                .onAppear { withAnimation(.easeOut(duration: max(0.05, effect.seconds))) { gone = true } }
         }
         @ViewBuilder private var shape: some View {
             switch effect.kind {
@@ -289,13 +297,14 @@ struct RuleRunner: ViewModifier {
     @State private var low = false
     @State private var minute = -1
     @State private var ran: [UUID: [Date]] = [:]
+    @State private var likes = 0
     private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
     func body(content: Content) -> some View {
         content
             .onAppear {
                 UIDevice.current.isBatteryMonitoringEnabled = true
-                (charging, low, minute) = (plugged, weak, now)
+                (charging, low, minute, likes) = (plugged, weak, now, music.liked.count)
                 run(.opens)
             }
             .onChange(of: music.playing) { _, plays in run(plays ? .plays : .pauses) }
@@ -304,6 +313,11 @@ struct RuleRunner: ViewModifier {
                 run(.starts)
                 run(track.source == .youtube ? .youtube : .soundcloud)
             }
+            .onChange(of: music.liked.count) { _, count in
+                if count > likes { run(.liked) }
+                likes = count
+            }
+            .onChange(of: studio.deskIndex) { run(.page) }
             .onReceive(tick) { _ in
                 if plugged != charging { charging = plugged; run(charging ? .charging : .unplugged) }
                 if weak != low { low = weak; if low { run(.lowBattery) } }
@@ -320,6 +334,10 @@ struct RuleRunner: ViewModifier {
         guard !studio.arranging else { return }
         for rule in studio.layout.rules where rule.on && rule.when == moment {
             if moment == .clock, rule.hour * 60 + rule.minute != minute { continue }
+            if !rule.about.isEmpty {
+                let page = studio.layout.pages[studio.deskIndex].name, song = (music.track?.title ?? "") + " " + (music.track?.artist ?? "")
+                guard (moment == .page ? page : song).localizedCaseInsensitiveContains(rule.about) else { continue }
+            }
             // "When a song starts, play the next one" would never end.
             let lately = (ran[rule.id] ?? []).filter { $0.timeIntervalSinceNow > -4 }
             guard lately.count < 4 else {

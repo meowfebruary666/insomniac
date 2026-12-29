@@ -133,7 +133,7 @@ final class CoreTests: XCTestCase {
                         XCTAssertGreaterThanOrEqual(rect.minY, area.minY - 0.01, "\(kind)")
                         XCTAssertLessThanOrEqual(rect.maxY, area.maxY + 0.01, "\(kind) \(count)")
                         if kind != .strip { XCTAssertLessThanOrEqual(rect.maxX, area.maxX + 0.01, "\(kind)") }
-                        for other in items[(at + 1)...] where kind != .single || item.tileHeight != nil || other.tileHeight != nil {
+                        for other in items[(at + 1)...] where ![.deck, .zoom].contains(kind) && (![.single, .tabs].contains(kind) || item.tileHeight != nil || other.tileHeight != nil) {
                             XCTAssertFalse(rect.insetBy(dx: 0.1, dy: 0.1).intersects(rects[other.id]!), "\(kind) \(item.kind) \(other.kind)")
                         }
                     }
@@ -206,8 +206,14 @@ final class CoreTests: XCTestCase {
         let saved = leaves(try JSONSerialization.jsonObject(with: JSONEncoder().encode(layout)), "")
         XCTAssertEqual(Set(saved).subtracting(entries.map(\.path)), [])
         // Every one can be written back as it is shown.
-        var seen = Set<String>()
-        for entry in entries where seen.insert(entry.key).inserted { _ = try Config.set(entry.path, Config.write(entry.value), in: layout) }
+        var seen = Set<String>(), small = layout
+        small.pages = [layout.pages[0]]
+        small.pages[0].widgets = [layout.pages[0].widgets[0], layout.pages[0].widgets.last!]
+        for entry in Config.entries(small) where seen.insert(entry.key).inserted {
+            let same = try XCTUnwrap(Config.set(entry, to: entry.value, in: small), entry.path)
+            XCTAssertEqual(same, small, entry.path)
+        }
+        _ = try Config.set("theme.radius", "3", in: layout)
     }
 
     func testConfigTextRebuildsTheSetup() {
@@ -277,12 +283,172 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Lyrics.pick(json, for: track("x", preview: true)).plain, "near")
     }
 
+    func testLyricsWithoutTimesStillMove() {
+        let lines = Lyrics.guess("[Verse]\nshort\n\na much longer line than the one before\nend", length: 200)
+        XCTAssertEqual(lines.map(\.text), ["short", "a much longer line than the one before", "end"])
+        XCTAssertEqual(lines[0].at, 12, accuracy: 0.01)
+        XCTAssertLessThan(lines[2].at, 190)
+        XCTAssertEqual(Lyrics.line(in: lines, at: lines[1].at + 1), 1)
+        XCTAssertGreaterThan(lines[2].at - lines[1].at, lines[1].at - lines[0].at - 30)
+        XCTAssertEqual(Lyrics.part(1, of: lines, time: lines[1].at, length: 200), 0)
+        XCTAssertEqual(Lyrics.part(1, of: lines, time: 199, length: 200), 1)
+        XCTAssertEqual(Lyrics.guess("", length: 100), [])
+    }
+
+    func testEveryPlaceCanBeDrawn() throws {
+        for scene in Backdrop.Scene.allCases {
+            for seed in [0.0, 1, 42, -3] {
+                let back = Backdrop(scene: scene, seed: seed), marks = Scenery.draw(back, width: 415)
+                XCTAssertGreaterThan(marks.count, 10, scene.rawValue)
+                for point in marks.flatMap(\.lines).joined() { XCTAssertTrue(point.x.isFinite && point.y.isFinite) }
+                XCTAssertEqual(marks.count, Scenery.draw(back, width: 415).count)
+                if let folder = ProcessInfo.processInfo.environment["SCENES"], seed >= 0 {
+                    var layout = Layout()
+                    if seed == 1, let scheme = Schemes.all.first(where: { $0.name == ["blocks": "panelki", "stairwell": "podyezd", "carpet": "kovyor", "space": "kosmos", "poster": "plakat"][scene.rawValue] }) { layout.wear(scheme) }
+                    var back = back
+                    if seed == 1 { (back.color, back.color2, back.color3) = Scenery.colors(scene, layout.palette) }
+                    try Scenery.svg(Scenery.draw(back, width: 415), width: 415).write(toFile: "\(folder)/\(scene.rawValue)-\(Int(seed)).svg", atomically: true, encoding: .utf8)
+                }
+            }
+        }
+    }
+
     func testMessagesCanBeReworded() {
         XCTAssertEqual(Notice.added.text([:], ["song": "x"]), "x added to up next")
         XCTAssertEqual(Notice.added.text(["added": ""], ["song": "x"]), "x added to up next")
         XCTAssertEqual(Notice.skipping.text(["skipping": "nope: {song} ({why}) {huh} {"], ["song": "{why}", "why": "y"]), "nope: {why} (y) {huh} {")
     }
 
+    func testEverySettingHasWords() {
+        var layout = full()
+        layout.kinds["clock"] = Sort()
+        layout.animations = [Clip(poses: [Pose()])]
+        layout.motion.forWidgets = [Play()]
+        layout.pages[0].widgets[0].options.modules = [Module()]
+        layout.chrome.tabs["theme"] = TabLook()
+        layout.back.pictures = [Shot()]
+        let entries = Config.entries(layout)
+        let bare = entries.filter { $0.label.isEmpty && !$0.path.contains(".words.") }
+        for path in Set(bare.map { $0.path.split(separator: ".").suffix(2).joined(separator: ".") }).sorted() { XCTFail("no words for " + path) }
+        // A slider that cannot reach what is already there would jump the moment it is touched.
+        for entry in entries {
+            if case .number(let now?) = entry.value, let range = entry.range { XCTAssertTrue(range.contains(now), "\(entry.path) = \(now) is outside \(range)") }
+        }
+    }
+
+    func testPartsCanBeChangedOnTheirOwn() throws {
+        let look = try XCTUnwrap(Config.changed(Look(), "trim.topLeft", to: .number(9)))
+        XCTAssertEqual(look.trim.topLeft, 9)
+        XCTAssertNil(try XCTUnwrap(Config.changed(look, "trim.topLeft", to: .number(nil))).trim.topLeft)
+        XCTAssertEqual(try XCTUnwrap(Config.changed(Options(), "columns", to: .number(4.4))).columns, 4)
+        XCTAssertEqual(try XCTUnwrap(Config.changed(Look(), "trim.shape", to: .choice("ticket", []))).trim.shape, .ticket)
+        XCTAssertNil(Config.changed(Look(), "trim.shape", to: .choice("nonsense", [])))
+    }
+
+    func testReadyAnimations() {
+        XCTAssertEqual(Clips.all.count, Clips.lines)
+        XCTAssertEqual(Set(Clips.all.map(\.id)).count, Clips.lines)
+        for ready in Clips.all {
+            // Everything has to end up where the thing really is.
+            XCTAssertEqual(ready.clip.pose(at: 1).show, 1, accuracy: 0.001, ready.id)
+            if ready.sort != "loop" { XCTAssertEqual(ready.clip.pose(at: 1).y, 0, accuracy: 0.001, ready.id) }
+        }
+        let rise = Clips.find("rise", own: [])!
+        XCTAssertEqual(Play(play: "rise").pose(rise, after: 0)?.y, 30)
+        XCTAssertNil(Play(play: "rise").pose(rise, after: 0.6))
+        XCTAssertEqual(Play(play: "rise").ends(rise), 0.5)
+        XCTAssertNotNil(Play(when: .always, play: "rise").pose(rise, after: 600))
+        XCTAssertNil(Play(when: .always, play: "rise").ends(rise))
+        XCTAssertEqual(Play(when: .shows, play: "rise", delay: 1).pose(rise, after: 0.5)?.show, 0)
+        XCTAssertEqual(Clips.find("rise", own: [Clip(name: "rise", seconds: 9)])?.seconds, 9)
+        for set in Clips.sets {
+            var motion = Motion()
+            XCTAssertTrue(motion.wear(set.name))
+            for play in motion.forWidgets + motion.forButtons + motion.forRows + motion.forMessages { XCTAssertNotNil(Clips.find(play.play, own: []), play.play) }
+        }
+        for ease in Ease.allCases {
+            XCTAssertEqual(ease.at(0, own: Clip.hyprland), 0, accuracy: 0.001)
+            XCTAssertEqual(ease.at(1, own: Clip.hyprland), 1, accuracy: 0.001, ease.rawValue)
+        }
+    }
+
+    func testColourSchemesReachEverything() {
+        XCTAssertGreaterThan(Schemes.all.count, 60)
+        var layout = starter()
+        layout.pages[0].widgets[0].look.text = Palette().red.faint(0.5)
+        let gruvbox = Schemes.all.first { $0.name.hasPrefix("gruvbox") }!
+        layout.wear(gruvbox)
+        XCTAssertEqual(layout.theme.text, gruvbox.text)
+        XCTAssertEqual(layout.pages[0].widgets[0].look.text, gruvbox.red.faint(0.5))
+        layout.change(\.red, to: RGBA(0x123456))
+        XCTAssertEqual(layout.pages[0].widgets[0].look.text, RGBA(0x123456, 0.5))
+        XCTAssertEqual(layout.palette.red, RGBA(0x123456))
+        XCTAssertNil(Palette(name: "x", text: "#fff"))
+    }
+
+    func testOwnThenSortThenAll() {
+        var layout = Layout()
+        layout.all.look.radius = 1
+        layout.all.look.border = RGBA(0xff0000)
+        layout.all.look.border2 = RGBA(0x00ff00)
+        layout.kinds["clock"] = Sort(look: Look(radius: 2, scale: 2), text: TextLook(size: 2, italic: true))
+        let clock = Look(scale: 1.5).over(layout.sort(.clock).look), cat = Look().over(layout.sort(.cat).look)
+        XCTAssertEqual([clock.radius, cat.radius], [2, 1])
+        XCTAssertEqual(clock.scale, 3)
+        XCTAssertNotNil(clock.border2)
+        XCTAssertNil(Look(border: RGBA(0x000000)).over(layout.sort(.cat).look).border2)
+        XCTAssertEqual(TextLook(size: 2, bold: 1).over(layout.sort(.clock).text), TextLook(size: 4, bold: 1, italic: true))
+    }
+
+    func testEditorGroupsNameRealSettings() {
+        func check(_ groups: [Groups.Group], _ part: Any, _ what: String) {
+            let known = Set(Config.parts(of: part).map { String($0.path.prefix { $0 != "." }) })
+            for key in groups.flatMap(\.keys) { XCTAssertTrue(known.contains(key), "\(what) has no \(key)") }
+        }
+        check(Groups.trim, Trim(), "trim")
+        check(Groups.look, Look(), "look")
+        check(Groups.text, TextLook(), "text")
+        check(Groups.button, ButtonLook(), "button")
+        check(Groups.bar, BarLook(), "bar")
+        check(Groups.theme, Theme(), "theme")
+        check(Groups.effects, Effects(), "effects")
+        check(Groups.app + [("elsewhere", Groups.appElsewhere.filter { !["tabs", "words"].contains($0) })], Chrome(), "app")
+        for kind in Backdrop.Kind.allCases { check(Groups.back(kind), Backdrop(), "back \(kind)") }
+        for kind in WidgetKind.allCases { check(kind.settings, Options(), kind.rawValue) }
+        for kind in Tile.Kind.allCases { check([("tile", kind.settings)], Tile(), kind.rawValue) }
+        for kind in Module.Kind.allCases { check([("piece", kind.settings)], Module(), kind.rawValue) }
+    }
+    func testAnimationsCanBeRenamed() {
+        var layout = Layout()
+        layout.animations = [Clip(name: "mine")]
+        layout.motion.forButtons = [Play(play: "mine"), Play(play: "rise")]
+        layout.pages[0].widgets = [Widget(kind: .text)]
+        layout.pages[0].widgets[0].look.animate = [Play(play: "mine")]
+        XCTAssertEqual(layout.free(clip: "mine"), "mine 2")
+        XCTAssertEqual(layout.free(clip: "rise"), "rise 2")
+        let new = layout.renamed(clip: "mine", to: "yours")
+        XCTAssertEqual(new.animations[0].name, "yours")
+        XCTAssertEqual(new.motion.forButtons.map(\.play), ["yours", "rise"])
+        XCTAssertEqual(new.pages[0].widgets[0].look.animate[0].play, "yours")
+    }
+    func testFacts() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let noon = Date(timeIntervalSince1970: 1_767_268_800) // 1 January 2026, 12:00
+        XCTAssertEqual(Facts.gone(.day, noon, calendar), 0.5, accuracy: 0.001)
+        let days = Facts.month(noon, monday: true, calendar)
+        XCTAssertEqual(days.count, 42)
+        XCTAssertEqual(calendar.component(.day, from: days[0]), 29)
+        XCTAssertEqual(Facts.words(9, 20), "twenty past nine")
+        XCTAssertEqual(Facts.words(23, 58), "twelve o'clock")
+        XCTAssertEqual(Facts.words(8, 45), "quarter to nine")
+        XCTAssertEqual(Facts.roman(4), "IV")
+        XCTAssertEqual(Facts.fill("{name}: {value}", ["name": "day", "value": "50%"]), "day: 50%")
+        let colors = Palette(from: RGBA(0x3a6ea5))
+        XCTAssertGreaterThan(colors.text.luminance, 0.5)
+        XCTAssertLessThan(colors.back.luminance, 0.03)
+        XCTAssertGreaterThan(colors.red.r, colors.red.b)
+    }
     func testInk() {
         XCTAssertEqual(RGBA(0xffffff).ink, RGBA(0x141315))
         XCTAssertEqual(RGBA(0x202020).ink, RGBA(0xffffff))

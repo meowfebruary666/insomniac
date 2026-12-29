@@ -27,24 +27,28 @@ struct Desk: Codable, Equatable {
     var tidied = false
     /// The drawer that slides over everything.
     var drawerDim = 0.45
+    var drawerFrom = Edge.bottom
     /// Widgets land on a grid this fine while they are dragged.
     var snap = 8.0
     var grid = 24.0
     /// Where the video floats when no cover can hold it.
     var video = 200.0
 }
+extension Edge: Worded { var name: String { self == .none ? "nowhere, it fades in" : "the " + rawValue } }
 
 struct Tile: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case free, stack, main, columns, grid, spiral, strip, single
+        case free, stack, main, columns, grid, spiral, strip, single, centre, rows, whirl, deck, tabs, zoom
         var id: Self { self }
         var name: String {
             ["free": "off, I place them", "stack": "one stack", "main": "one big, the rest beside it", "columns": "columns", "grid": "grid",
-             "spiral": "spiral", "strip": "endless strip", "single": "one at a time"][rawValue]!
+             "spiral": "spiral", "strip": "endless strip", "single": "one at a time", "centre": "big one in the middle", "rows": "rows",
+             "whirl": "spiral that turns", "deck": "one big, the rest a pile of cards", "tabs": "tabs", "zoom": "chosen one on top of a grid"][rawValue]!
         }
         var icon: String {
             ["free": "hand.draw", "stack": "rectangle.split.1x2", "main": "rectangle.leadinghalf.inset.filled", "columns": "rectangle.split.2x1",
-             "grid": "square.grid.2x2", "spiral": "rectangle.split.2x2", "strip": "rectangle.split.3x1", "single": "rectangle"][rawValue]!
+             "grid": "square.grid.2x2", "spiral": "rectangle.split.2x2", "strip": "rectangle.split.3x1", "single": "rectangle", "centre": "rectangle.center.inset.filled", "rows": "rectangle.grid.1x2", "whirl": "tornado",
+             "deck": "square.stack", "tabs": "rectangle.topthird.inset.filled", "zoom": "plus.rectangle.on.rectangle"][rawValue]!
         }
     }
     var kind = Kind.free
@@ -57,6 +61,13 @@ struct Tile: Codable, Equatable {
     var columns = 2
     /// The big one sits on the left instead of on top.
     var beside = false
+    /// How many big ones.
+    var masters = 1
+    var flipX = false, flipY = false
+    /// No gaps around a single widget.
+    var smart = false
+    /// How far the cards of a pile stick out.
+    var cards = 30.0
 }
 
 /// The side of the screen a widget is stuck to, like a panel or a dock.
@@ -65,10 +76,41 @@ enum Edge: String, Codable, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+extension Tile.Kind {
+    /// Which of the settings do something in this tiling.
+    var settings: [String] {
+        let own: [String] = switch self {
+        case .main, .spiral, .whirl: ["ratio", "beside"] + (self == .main ? ["masters"] : [])
+        case .centre: ["ratio", "masters", "beside"]
+        case .deck: ["ratio", "beside", "cards"]
+        case .columns, .rows: ["columns"]
+        default: []
+        }
+        return own + ["gap", "margin", "top", "bottom", "smart", "flipX", "flipY"]
+    }
+}
+
 enum Tiler {
+    /// How tall the row of tabs is.
+    static let tabs = 36.0
+    static func taken(_ tile: Tile) -> Double { tile.kind == .tabs ? tabs + tile.gap : 0 }
+
+    /// Which way round and how close to the sides, on top of where everything goes.
+    static func rects(_ items: [Widget], _ tile: Tile, in area: CGRect, front: UUID? = nil, whole: CGRect? = nil) -> [UUID: CGRect] {
+        var area = area
+        if tile.smart, items.count == 1, let whole { area = whole }
+        var out = place(items, tile, in: area, front: front)
+        guard tile.flipX || tile.flipY else { return out }
+        for (id, rect) in out {
+            if tile.flipX { out[id]!.origin.x = area.minX + area.maxX - rect.maxX }
+            if tile.flipY { out[id]!.origin.y = area.minY + area.maxY - rect.maxY }
+        }
+        return out
+    }
     /// What is left for tiles once the panels have taken their side.
     static func area(_ tile: Tile, canvas: CGSize, panels: [Widget]) -> CGRect {
         var top = tile.top, bottom = tile.bottom, left = tile.margin, right = tile.margin
+        if tile.kind == .tabs { top += Tiler.tabs + tile.gap }
         for panel in panels {
             let rect = panel.rect(in: canvas)
             switch panel.edge {
@@ -83,7 +125,7 @@ enum Tiler {
     }
 
     /// A place for every widget. Bars keep their own height, everything else shares what is left.
-    static func rects(_ items: [Widget], _ tile: Tile, in area: CGRect) -> [UUID: CGRect] {
+    private static func place(_ items: [Widget], _ tile: Tile, in area: CGRect, front: UUID?) -> [UUID: CGRect] {
         guard let first = items.first else { return [:] }
         let gap = tile.gap
         let ratio = min(0.9, max(0.1, tile.ratio))
@@ -91,9 +133,68 @@ enum Tiler {
         case .free: return [:]
         case .stack: return stack(items, in: area, gap)
         case .main:
-            guard items.count > 1 else { return [first.id: area] }
+            let count = min(max(1, tile.masters), items.count)
+            guard items.count > count else { return stack(items, in: area, gap) }
             let (big, rest) = split(area, ratio, gap, down: !tile.beside)
-            return stack(Array(items.dropFirst()), in: rest, gap).merging([first.id: big]) { $1 }
+            return stack(Array(items.dropFirst(count)), in: rest, gap).merging(stack(Array(items.prefix(count)), in: big, gap)) { $1 }
+        case .centre:
+            // Bars above and below, the big one between them.
+            let count = min(max(1, tile.masters), items.count)
+            let others = Array(items.dropFirst(count)), half = (others.count + 1) / 2
+            guard !others.isEmpty else { return stack(items, in: area, gap) }
+            let big = Array(items.prefix(count))
+            guard others.count > 1 else {
+                let (one, two) = split(area, ratio, gap, down: !tile.beside)
+                return stack(big, in: one, gap).merging(stack(others, in: two, gap)) { $1 }
+            }
+            let size = (tile.beside ? area.width : area.height) - gap * 2, middle = size * ratio, side = (size - middle) / 2
+            func strip(_ from: Double, _ long: Double) -> CGRect {
+                tile.beside ? CGRect(x: area.minX + from, y: area.minY, width: long, height: area.height) : CGRect(x: area.minX, y: area.minY + from, width: area.width, height: long)
+            }
+            var out = stack(Array(others.prefix(half)), in: strip(0, side), gap)
+            out.merge(stack(big, in: strip(side + gap, middle), gap)) { $1 }
+            out.merge(stack(Array(others.dropFirst(half)), in: strip(side + middle + gap * 2, side), gap)) { $1 }
+            return out
+        case .rows:
+            let rows = chunks(items, max(1, min(tile.columns, items.count)))
+            let height = max(1, (area.height - gap * Double(rows.count - 1)) / Double(rows.count))
+            var out: [UUID: CGRect] = [:]
+            for (at, row) in rows.enumerated() {
+                let width = max(1, (area.width - gap * Double(row.count - 1)) / Double(max(1, row.count)))
+                for (n, item) in row.enumerated() { out[item.id] = CGRect(x: area.minX + Double(n) * (width + gap), y: area.minY + Double(at) * (height + gap), width: width, height: height) }
+            }
+            return out
+        case .whirl:
+            // Every split goes to the next side, so it winds inwards.
+            var out: [UUID: CGRect] = [:], left = area
+            for (at, item) in items.enumerated() {
+                if at == items.count - 1 { out[item.id] = left; break }
+                let down = at % 2 == 0, late = at % 4 >= 2
+                let (one, two) = split(left, late ? 1 - ratio : ratio, gap, down: down)
+                (out[item.id], left) = late ? (two, one) : (one, two)
+            }
+            return out
+        case .deck:
+            let big = items.first { $0.id == front } ?? first
+            let others = items.filter { $0.id != big.id }
+            guard !others.isEmpty else { return [big.id: area] }
+            let stick = min(tile.cards, max(4, area.height * 0.5 / Double(others.count)))
+            let height = max(40, area.height - stick * Double(others.count))
+            var out = [big.id: CGRect(x: area.minX, y: area.minY, width: area.width, height: height)]
+            for (at, item) in others.enumerated() {
+                let inset = Double(at + 1) * 5
+                out[item.id] = CGRect(x: area.minX + inset, y: area.minY + stick * Double(at + 1), width: max(20, area.width - inset * 2), height: height)
+            }
+            return out
+        case .zoom:
+            let big = items.first { $0.id == front } ?? first
+            let others = items.filter { $0.id != big.id }
+            var grid = tile
+            (grid.kind, grid.smart) = (.grid, false)
+            var out = place(others, grid, in: area, front: nil)
+            let part = others.isEmpty ? 1 : max(0.5, ratio + 0.2)
+            out[big.id] = area.insetBy(dx: area.width * (1 - min(1, part)) / 2, dy: area.height * (1 - min(1, part)) / 2)
+            return out
         case .columns: return across(chunks(items, max(1, min(tile.columns, items.count))), in: area, gap)
         case .grid:
             let wide = Int(Double(items.count).squareRoot().rounded(.up)), rows = (items.count + wide - 1) / wide
@@ -126,7 +227,7 @@ enum Tiler {
                 x += width + gap
             }
             return out
-        case .single:
+        case .single, .tabs:
             // The bars stay where they are and the big widgets take turns in the space between them.
             guard let big = items.first(where: { $0.tileHeight == nil }) else { return stack(items, in: area, gap) }
             var out = stack(items.filter { $0.tileHeight != nil || $0.id == big.id }, in: area, gap)
@@ -206,13 +307,14 @@ struct Camera: Equatable {
 
 struct Motion: Codable, Equatable {
     enum Curve: String, Codable, CaseIterable, Identifiable {
-        case smooth, snappy, bouncy, even, still
+        case smooth, snappy, bouncy, even, still, own
         var id: Self { self }
-        var name: String { ["even": "steady", "still": "none"][rawValue] ?? rawValue }
+        var name: String { ["even": "steady", "still": "none", "own": "my own curve"][rawValue] ?? rawValue }
     }
     enum Turn: String, Codable, CaseIterable, Identifiable {
-        case slide, fade, shrink, cube, tilt
+        case slide, fade, shrink, cube, tilt, blur, flip, grow, drop, door, cards
         var id: Self { self }
+        var name: String { ["flip": "flip over", "drop": "fall away", "door": "like a door", "cards": "like a pile of cards"][rawValue] ?? rawValue }
     }
     var curve = Curve.smooth
     var speed = 1.0
@@ -222,6 +324,19 @@ struct Motion: Codable, Equatable {
     var press = 0.92
     /// Wobbly windows, for dragging widgets around.
     var wobble = 0.0
+    var bezier = Clip.hyprland
+    /// Overrides how long the feel takes by itself.
+    var moveSeconds: Double?
+    /// One after another.
+    var stagger = 0.0
+    var off = false
+    var forWidgets: [Play] = []
+    var forButtons: [Play] = []
+    var forRows: [Play] = []
+    var forText: [Play] = []
+    var forMessages: [Play] = []
+    var forPlus: [Play] = []
+    var forDots: [Play] = []
 }
 
 // MARK: - Doing things
@@ -230,10 +345,10 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
     case play, next, back, forward, rewind, shuffle, `repeat`, like, surprise, sleep
     case search, liked, recent, queue, emptyQueue
     case page, nextPage, previousPage, home, overview, drawer, nextWidget, previousWidget, zoomIn, zoomOut
-    case tiling, theme, setup, widget, undo, message, customise
+    case tiling, theme, scheme, paint, desktop, moves, picture, setup, widget, set, swap, undo, message, customise
     var id: Self { self }
 
-    enum Need { case nothing, page, amount, theme, setup, widget, text }
+    enum Need { case nothing, page, amount, theme, setup, widget, text, scheme, desktop, moves, set, swap }
     var need: Need {
         switch self {
         case .page, .drawer: .page
@@ -242,6 +357,11 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .setup: .setup
         case .widget: .widget
         case .message: .text
+        case .scheme: .scheme
+        case .desktop: .desktop
+        case .moves: .moves
+        case .set: .set
+        case .swap: .swap
         default: .nothing
         }
     }
@@ -273,6 +393,13 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .tiling: "next tiling"
         case .theme: "change the theme"
         case .setup: "switch to a saved setup"
+        case .scheme: "change the colours"
+        case .paint: "colours from the song's cover"
+        case .desktop: "change the desktop"
+        case .moves: "change the animations"
+        case .picture: "next background picture"
+        case .set: "change any setting"
+        case .swap: "switch a setting back and forth"
         case .widget: "show or hide a widget"
         case .message: "show a message"
         default: rawValue
@@ -304,6 +431,13 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .tiling: "rectangle.split.2x2"
         case .theme: "paintpalette.fill"
         case .setup: "bookmark.fill"
+        case .scheme: "swatchpalette.fill"
+        case .paint: "eyedropper.halffull"
+        case .desktop: "macwindow.on.rectangle"
+        case .moves: "wand.and.stars"
+        case .picture: "photo.on.rectangle.angled"
+        case .set: "slider.horizontal.3"
+        case .swap: "switch.2"
         case .widget: "eye"
         case .undo: "arrow.uturn.backward"
         case .message: "text.bubble.fill"
@@ -367,7 +501,7 @@ struct Bind: Codable, Equatable, Identifiable {
 /// When this happens, do that.
 struct Rule: Codable, Equatable, Identifiable {
     enum Moment: String, Codable, CaseIterable, Identifiable {
-        case opens, starts, plays, pauses, youtube, soundcloud, clock, charging, unplugged, lowBattery
+        case opens, starts, plays, pauses, youtube, soundcloud, liked, page, clock, charging, unplugged, lowBattery
         var id: Self { self }
         var name: String {
             switch self {
@@ -378,6 +512,8 @@ struct Rule: Codable, Equatable, Identifiable {
             case .youtube: "a YouTube song starts"
             case .soundcloud: "a SoundCloud song starts"
             case .clock: "the clock says"
+            case .liked: "you like a song"
+            case .page: "you go to a page"
             case .charging: "the phone is charging"
             case .unplugged: "the phone is unplugged"
             case .lowBattery: "the battery is under 20%"
@@ -388,22 +524,25 @@ struct Rule: Codable, Equatable, Identifiable {
     var on = true
     var when = Moment.starts
     var hour = 22, minute = 0
+    /// Only for songs whose title or artist has this in it, or pages of this name.
+    var about = ""
     var steps = [Step(action: .theme)]
 }
 
 /// One piece of a panel.
 struct Module: Codable, Equatable, Identifiable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case button, song, artist, lyric, played, left, progress, pages, clock, date, battery, text, gap
+        case button, song, artist, cover, lyric, played, left, progress, upNext, pages, tiling, clock, date, battery, gauge, bars, text, line, gap
         var id: Self { self }
         var name: String {
             ["song": "song title", "lyric": "line being sung", "played": "time played", "left": "time left", "progress": "progress line",
-             "pages": "page switcher", "gap": "empty space that stretches"][rawValue] ?? rawValue
+             "pages": "page switcher", "gap": "empty space that stretches", "upNext": "next song", "tiling": "name of the tiling", "bars": "dancing bars", "line": "a line between"][rawValue] ?? rawValue
         }
         var icon: String {
             ["button": "button.programmable", "song": "textformat", "artist": "person", "lyric": "quote.bubble", "played": "timer", "left": "timer",
              "progress": "minus", "pages": "rectangle.on.rectangle", "clock": "clock", "date": "calendar", "battery": "battery.75percent",
-             "text": "character.cursor.ibeam", "gap": "arrow.left.and.right"][rawValue]!
+             "text": "character.cursor.ibeam", "gap": "arrow.left.and.right", "cover": "opticaldisc", "upNext": "text.line.last.and.arrowtriangle.forward",
+             "tiling": "rectangle.split.2x2", "gauge": "gauge.with.needle", "bars": "waveform", "line": "line.diagonal"][rawValue]!
         }
     }
     var id = UUID()
@@ -412,7 +551,34 @@ struct Module: Codable, Equatable, Identifiable {
     var look = TextLook()
     var button = ButtonLook()
     var steps: [Step] = []
+    var holdSteps: [Step] = []
     var width = 80.0
+    /// Like ♪ {} or HH:mm. Empty is the usual way.
+    var format = ""
+    enum PagesShow: String, Choice {
+        case numbers, dots, names, roman, kanji, lines, own
+        static let said = ["names": "their names", "roman": "I II III", "kanji": "一 二 三", "own": "my own symbols"]
+    }
+    var pagesShow = PagesShow.numbers
+    /// The open one, then the others.
+    var pagesOwn = "● ○"
+    var of = GaugeOf.battery
+    var gauge = GaugeStyle.ring
+    var surface = Surface()
+}
+
+extension Module.Kind {
+    /// Which of the settings do something in this piece.
+    var settings: [String] {
+        switch self {
+        case .text: ["text"]
+        case .progress, .bars: ["width"]
+        case .gauge: ["of", "gauge", "width", "format"]
+        case .pages: ["pagesShow", "pagesOwn"]
+        case .song, .artist, .lyric, .played, .left, .upNext, .tiling, .clock, .date, .battery: ["format"]
+        case .button, .cover, .line, .gap: []
+        }
+    }
 }
 
 /// How the player itself behaves.

@@ -14,14 +14,18 @@ final class Music {
 
     private(set) var queue = PlayQueue()
     private(set) var state = State.paused
-    private(set) var time = 0.0
-    private(set) var duration = 0.0
+    private(set) var time = 0.0 { didSet { heard = .now } }
+    private(set) var duration = 0.0 { didSet { if abs(duration - oldValue) > 1 { timeLines() } } }
     private(set) var liked: [Track] = []
     private(set) var recent: [Track] = []
     private(set) var found: [Track] = []
     private(set) var note = ""
     private(set) var searching = false
-    private(set) var lyrics: Lyrics?
+    private(set) var lyrics: Lyrics? { didSet { timeLines() } }
+    /// The lyrics with a time for every line. Guessed when nobody wrote the times down.
+    private(set) var lines: [Lyrics.Line] = []
+    /// Which of them is being sung. Only changes when it does, so animations can wait for it.
+    private(set) var line: Int?
     private(set) var standIn: Track?
     private(set) var message: String?
     var shelf = Library.recent
@@ -32,6 +36,8 @@ final class Music {
     /// When the sleep timer stops the music.
     private(set) var sleepsAt: Date?
 
+    /// When the player last said how far it is.
+    @ObservationIgnored private var heard = Date.now
     @ObservationIgnored let engine = Engine()
     /// Uploads that worked for songs their label blocks, so the next play starts right away.
     @ObservationIgnored private var known: [String: Track] = [:]
@@ -57,6 +63,13 @@ final class Music {
     /// Where the sound really comes from, which differs from the song's own source while a stand-in plays.
     var source: Source? { (standIn ?? track)?.source }
     var playing: Bool { state == .playing }
+    /// Where the song is right now. The player only says so a few times a second.
+    func moment(_ date: Date = .now) -> Double { playing ? min(max(duration, time), time + min(1, max(0, date.timeIntervalSince(heard)))) : time }
+    private func timeLines() {
+        guard let lyrics else { (lines, line) = ([], nil); return }
+        lines = lyrics.synced.isEmpty ? (lyrics.plain.isEmpty || duration <= 0 ? [] : Lyrics.guess(lyrics.plain, length: duration)) : lyrics.synced
+        line = Lyrics.line(in: lines, at: time)
+    }
 
     func words(_ notice: Notice, _ parts: [String: String] = [:]) -> String { notice.text(wording, parts) }
     func say(_ notice: Notice, _ parts: [String: String] = [:]) { say(words(notice, parts)) }
@@ -204,6 +217,8 @@ final class Music {
             guard state != .loading else { return }
             time = now
             if let length, length > 0 { duration = length }
+            let at = Lyrics.line(in: lines, at: now)
+            if at != line { line = at }
         case .ended:
             if queue.repeating == .one || habits.goOn && queue.step(1) { start() } else { (state, time) = (.paused, 0) }
         case .refused: Task { await tryOther(track, why: .whyRefused) }

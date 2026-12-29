@@ -14,15 +14,21 @@ struct Board: View {
             let desk = studio.layout.desk
             ZStack(alignment: .topLeading) {
                 if studio.arranging { Dots(color: studio.layout.chrome.gridColor?.color, step: desk.grid, camera: studio.endless ? studio.camera : nil).allowsHitTesting(false) }
-                if studio.endless { Endless(canvas: size) } else { Pages(canvas: size, bars: geometry.safeAreaInsets).id(desk.flow) }
+                Group {
+                    if studio.endless { Endless(canvas: size) } else { Pages(canvas: size, bars: geometry.safeAreaInsets).id(desk.flow) }
 
-                ForEach(studio.everywhere.filter { studio.arranging || !studio.hiddenNow.contains($0.id) }) {
-                    WidgetFrame(widget: $0, canvas: size, rect: $0.rect(in: size), place: $0.edge == .none ? .page : .edge)
+                    ForEach(studio.everywhere.filter { studio.arranging || !studio.hiddenNow.contains($0.id) }) {
+                        WidgetFrame(widget: $0, canvas: size, rect: $0.rect(in: size), place: $0.edge == .none ? .page : .edge)
+                    }
                 }
+                .modifier(Screened(effects: studio.layout.effects))
+                // Weather and old screens go over the widgets, but never over YouTube's player.
+                if studio.layout.effects.fallsFront { Falling(effects: studio.layout.effects) }
+                Glassware(effects: studio.layout.effects)
                 VideoDock(canvas: size)
                 if studio.layout.isEmpty, !studio.arranging { Welcome() }
                 if studio.endless { if desk.map, !studio.layout.isEmpty { MiniMap(canvas: size) } } else { PageDots(canvas: size) }
-                if let page = studio.layout.pages.first(where: { $0.id == studio.drawer }) { Drawer(page: page, canvas: size).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if let page = studio.layout.pages.first(where: { $0.id == studio.drawer }) { Drawer(page: page, canvas: size).transition(desk.drawerFrom.side.map { .move(edge: $0).combined(with: .opacity) } ?? .opacity) }
                 Plus(canvas: size)
                 if studio.overview { Overview(canvas: size).transition(.opacity) }
             }
@@ -36,6 +42,10 @@ struct Board: View {
         }
         .environment(dock)
     }
+}
+
+private extension Edge {
+    var side: SwiftUI.Edge? { self == .none ? nil : self == .top ? .top : self == .bottom ? .bottom : self == .left ? .leading : .trailing }
 }
 
 /// Pages you swipe between, sideways or up and down.
@@ -130,12 +140,18 @@ private struct Pages: View {
                 let turn = self.turn, down = self.down
                 content.scrollTransition(.interactive, axis: down ? .vertical : .horizontal) { view, phase in
                     let away = min(1, abs(phase.value))
+                    let size: Double = turn == .shrink ? 1 - away * 0.3 : turn == .grow ? 1 + away * 0.35 : turn == .cards && phase.value < 0 ? 1 - away * 0.12 : 1
+                    let swing: Double = turn == .cube ? 75 : turn == .flip ? 180 : turn == .door ? -88 : 0
+                    let gone: Double = [.fade, .blur, .grow].contains(turn) || turn == .flip && away > 0.5 ? 1 - away : 1 - away * 0.3
+                    let edge: UnitPoint = turn == .flip ? .center : down ? (phase.value < 0 ? .bottom : .top) : (phase.value < 0) == (turn != .door) ? .trailing : .leading
+                    let fall: Double = turn == .drop ? away * 260 : 0
                     return view
-                        .opacity(turn == .fade ? 1 - away : 1 - away * 0.3)
-                        .scaleEffect(turn == .shrink ? 1 - away * 0.3 : 1)
-                        .rotation3DEffect(.degrees(turn == .cube ? phase.value * (down ? -75 : 75) : 0), axis: down ? (x: 1, y: 0, z: 0) : (x: 0, y: 1, z: 0),
-                                          anchor: down ? (phase.value < 0 ? .bottom : .top) : (phase.value < 0 ? .trailing : .leading), perspective: 0.5)
+                        .opacity(gone)
+                        .blur(radius: turn == .blur ? away * 22 : 0)
+                        .scaleEffect(size)
+                        .rotation3DEffect(.degrees(phase.value * (down ? -swing : swing)), axis: down ? (x: 1, y: 0, z: 0) : (x: 0, y: 1, z: 0), anchor: edge, perspective: 0.5)
                         .rotationEffect(.degrees(turn == .tilt ? phase.value * 12 : 0), anchor: .bottom)
+                        .offset(x: down ? fall : 0, y: down ? 0 : fall)
                 }
             }
         }
@@ -193,8 +209,37 @@ struct PageView: View {
             ZStack(alignment: .topLeading) {
                 if !endless { Emptiness() }
                 PageWidgets(page: page, canvas: canvas, places: places, endless: endless)
+                if page.tile.kind == .tabs { TabRow(page: page, canvas: canvas) }
             }
             .frame(width: canvas.width, height: canvas.height)
+        }
+    }
+
+    /// The names of the widgets that take turns.
+    private struct TabRow: View {
+        let page: Page
+        let canvas: CGSize
+        @Environment(Studio.self) private var studio
+        @Environment(\.style) private var style
+        var body: some View {
+            let big = page.widgets.filter { !$0.onEveryPage && !$0.floats && $0.tileHeight == nil && (studio.arranging || !studio.hiddenNow.contains($0.id)) }
+            let now = big.first { $0.id == studio.front[page.id] }?.id ?? big.first?.id
+            let panels = studio.endless || page.drawer ? [] : studio.everywhere
+            let area = Tiler.area(page.tile, canvas: canvas, panels: panels)
+            HStack(spacing: max(2, page.tile.gap / 2)) {
+                ForEach(big) { widget in
+                    let on = widget.id == now
+                    Button { withAnimation(studio.animation) { studio.front[page.id] = widget.id } } label: {
+                        Text(widget.kind.name).font(style.body(14, 0.23)).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(on ? style.accent.ink.color : style.text)
+                            .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
+                    }
+                    .buttonStyle(Press())
+                    .background { RoundedRectangle(cornerRadius: min(Tiler.tabs / 2, max(0, style.radius))).fill(on ? style.accent.color : style.button) }
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .frame(width: max(0, area.width), height: Tiler.tabs)
+            .offset(x: area.minX, y: area.minY - Tiler.taken(page.tile))
         }
     }
 
@@ -248,9 +293,15 @@ private struct PageWidgets: View {
     @Environment(Studio.self) private var studio
 
     var body: some View {
-        ForEach(page.widgets.filter { !$0.onEveryPage && places[$0.id] != nil && (studio.arranging || !studio.hiddenNow.contains($0.id)) }) { widget in
+        let piled = [.deck, .zoom].contains(page.tile.kind)
+        let tiles = piled ? page.widgets.filter { !$0.onEveryPage && !$0.floats && places[$0.id] != nil }.map(\.id) : []
+        let top = tiles.first { $0 == studio.front[page.id] } ?? tiles.first
+        let shown = page.widgets.filter { !$0.onEveryPage && places[$0.id] != nil && (studio.arranging || !studio.hiddenNow.contains($0.id)) }
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, widget in
+            let under = piled && !widget.floats && widget.id != top
             WidgetFrame(widget: widget, canvas: canvas, rect: places[widget.id] ?? .zero,
-                        place: page.tile.kind != .free && !widget.floats ? .tile : endless ? .endless : .page)
+                        place: page.tile.kind != .free && !widget.floats ? .tile : endless ? .endless : .page,
+                        index: index, under: under ? page.id : nil, level: under ? -Double(tiles.firstIndex(of: widget.id) ?? 0) - 1 : 0)
                 .environment(\.isScrollEnabled, true)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
         }
@@ -309,26 +360,27 @@ private struct Overview: View {
     @Environment(Studio.self) private var studio
     @Environment(\.style) private var style
     var body: some View {
+        let chrome = studio.layout.chrome, corners = max(0, chrome.overviewCorners)
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16)], spacing: 20) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: min(max(60, chrome.overviewSize), max(60, canvas.width - 48))), spacing: 16)], spacing: 20) {
                 ForEach(Array(studio.layout.pages.enumerated()), id: \.element.id) { index, page in
                     let on = index == studio.deskIndex
                     Button { studio.go(to: index) } label: {
                         VStack(spacing: 8) {
                             Sketch(page: page, canvas: canvas)
                                 .aspectRatio(canvas.width / max(1, canvas.height), contentMode: .fit)
-                                .clipShape(.rect(cornerRadius: 20))
-                                .overlay { RoundedRectangle(cornerRadius: 20).stroke(on ? style.accent.color : style.text.opacity(0.25), lineWidth: on ? 3 : 1) }
-                            Label(page.name, systemImage: page.drawer ? "tray" : "rectangle").font(style.body(15)).foregroundStyle(style.text)
+                                .clipShape(.rect(cornerRadius: corners))
+                                .overlay { RoundedRectangle(cornerRadius: corners).stroke(on ? style.accent.color : style.text.opacity(0.25), lineWidth: on ? 3 : 1) }
+                            if chrome.overviewNames { Label(page.name, systemImage: page.drawer ? "tray" : "rectangle").font(style.body(15)).foregroundStyle(style.text) }
                         }
                     }
-                    .buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
+                    .buttonStyle(Press()).accessibilityLabel(page.name).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             .padding(24)
         }
         .frame(width: canvas.width, height: canvas.height)
-        .background { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea().onTapGesture { withAnimation(studio.animation) { studio.overview = false } } }
+        .background { Rectangle().fill(chrome.overviewFill.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.ultraThinMaterial)).ignoresSafeArea().onTapGesture { withAnimation(studio.animation) { studio.overview = false } } }
     }
 }
 
@@ -380,6 +432,8 @@ private struct MiniMap: View {
 private struct Plus: View {
     let canvas: CGSize
     @Environment(Studio.self) private var studio
+    @Environment(Music.self) private var music
+    @Environment(\.motion) private var motion
     @State private var start: CGPoint?
 
     var body: some View {
@@ -388,7 +442,9 @@ private struct Plus: View {
             let side = 40 * chrome.plusLook.size
             let at = CGPoint(x: min(max(side / 2, chrome.plusX * canvas.width), max(side / 2, canvas.width - side / 2)),
                              y: min(max(side / 2, chrome.plusY * canvas.height), max(side / 2, canvas.height - side / 2)))
-            Key(own: shown(chrome.plusLook), symbol: chrome.plusLook.symbol ?? "plus", label: "Customise", size: 40) { studio.arranging = true }
+            Key(own: shown(chrome.plusLook), symbol: chrome.plusLook.symbol ?? "plus", label: "Customise", size: 40, action: { if chrome.plusSteps.isEmpty { studio.arranging = true } else { studio.run(chrome.plusSteps, music) } },
+                hold: chrome.plusSteps.isEmpty ? nil : { studio.arranging = true })
+                .modifier(Moves(plays: motion.forPlus))
                 .allowsHitTesting(!studio.arranging)
                 .overlay {
                     if studio.arranging {
@@ -423,24 +479,37 @@ private struct PageDots: View {
     let canvas: CGSize
     @Environment(Studio.self) private var studio
     @Environment(\.style) private var style
+    @Environment(\.motion) private var motion
 
     var body: some View {
         let chrome = studio.layout.chrome
         if chrome.dots, studio.deskPages.count > 1 {
-            let size = chrome.dotSize
-            HStack(spacing: size) {
-                ForEach(Array(studio.layout.pages.enumerated()).filter { !$0.element.drawer }, id: \.element.id) { index, page in
+            let size = chrome.dotSize, down = chrome.dotsDown, shown = Array(studio.layout.pages.enumerated()).filter { !$0.element.drawer }
+            (down ? AnyLayout(VStackLayout(spacing: chrome.dotGap)) : AnyLayout(HStackLayout(spacing: chrome.dotGap))) {
+                ForEach(shown, id: \.element.id) { index, page in
                     let on = index == studio.deskIndex
-                    Capsule()
-                        .fill(on ? chrome.dotOn?.color ?? style.text.opacity(0.9) : chrome.dotOff?.color ?? style.text.opacity(0.35))
-                        .frame(width: on ? size * 2.6 : size, height: size)
-                        .padding(.vertical, 8).contentShape(.rect)
+                    dot(chrome, page, (shown.firstIndex { $0.offset == index } ?? 0) + 1, on)
+                        .padding(down ? .horizontal : .vertical, 8).contentShape(.rect)
                         .onTapGesture { studio.go(to: index) }
                         .accessibilityLabel(page.name).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                 }
             }
             .animation(studio.animation, value: studio.deskIndex)
-            .position(x: canvas.width / 2, y: min(canvas.height - size / 2, max(size, chrome.dotsY * canvas.height)))
+            .modifier(Boxed(box: chrome.dotBox, padding: 4, radius: 16))
+            .modifier(Moves(plays: motion.forDots))
+            .position(x: min(canvas.width - size, max(size, chrome.dotsX * canvas.width)), y: min(canvas.height - size / 2, max(size, chrome.dotsY * canvas.height)))
+        }
+    }
+    @ViewBuilder private func dot(_ chrome: Chrome, _ page: Page, _ number: Int, _ on: Bool) -> some View {
+        let color = on ? chrome.dotOn?.color ?? style.text.opacity(0.9) : chrome.dotOff?.color ?? style.text.opacity(0.35)
+        let size = max(1, chrome.dotSize), long = on ? size * max(0.2, chrome.dotLong) : size, down = chrome.dotsDown
+        switch chrome.dotStyle {
+        case .dots: Capsule().fill(color).frame(width: down ? size : long, height: down ? long : size)
+        case .squares: Rectangle().fill(color).frame(width: down ? size : long, height: down ? long : size)
+        case .lines: Rectangle().fill(color).frame(width: down ? max(1, size / 3) : long * 2, height: down ? long * 2 : max(1, size / 3))
+        case .numbers, .roman, .names:
+            let words = chrome.dotStyle == .numbers ? String(number) : chrome.dotStyle == .roman ? Facts.roman(number) : page.name
+            Text(words).font(style.body(size * 2, on ? 0.4 : 0)).foregroundStyle(color)
         }
     }
 }
@@ -450,20 +519,22 @@ private struct Welcome: View {
     @Environment(Studio.self) private var studio
     @Environment(Music.self) private var music
     @Environment(\.style) private var style
+    @Environment(\.motion) private var motion
     var body: some View {
+        let chrome = studio.layout.chrome
+        GeometryReader { room in
         VStack(spacing: 24) {
-            Button { studio.arranging = true } label: {
-                Image(systemName: "plus").font(.system(size: 30, weight: .medium)).foregroundStyle(style.text).frame(width: 84, height: 84).contentShape(.circle)
+            Key(own: chrome.welcomeLook, symbol: chrome.welcomeLook.symbol ?? "plus", label: "Add something", size: 84) { studio.arranging = true }
+                .modifier(Moves(plays: motion.forPlus))
+            Words(own: chrome.welcomeText, text: music.words(.welcome), size: 22, weight: 0.3, titled: true, lines: nil).multilineTextAlignment(.center)
+            if chrome.starter {
+                Button(music.words(.starter)) { withAnimation(.smooth) { studio.fill() } }
+                    .font(style.body(16)).foregroundStyle(style.dim).underline().frame(minHeight: 44)
             }
-            .buttonStyle(Press())
-            .glassEffect(.regular.tint(style.glass).interactive(), in: .circle)
-            .accessibilityLabel("Add something")
-            Text(music.words(.welcome)).font(style.title(22)).foregroundStyle(style.text).multilineTextAlignment(.center)
-            Button(music.words(.starter)) { withAnimation(.smooth) { studio.fill() } }
-                .font(style.body(16)).foregroundStyle(style.dim).underline().frame(minHeight: 44)
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .position(x: chrome.welcomeX * room.size.width, y: chrome.welcomeY * room.size.height)
+        }
     }
 }
 
@@ -497,7 +568,13 @@ struct WidgetFrame: View {
     let canvas: CGSize
     let rect: CGRect
     let place: Place
+    /// Which one it is on its page.
+    var index = 0
+    /// The page whose pile it lies in, under the chosen one.
+    var under: UUID?
+    var level = 0.0
     @Environment(Studio.self) private var studio
+    @Environment(Music.self) private var music
     @State private var start: CGRect?
     @State private var startShare = 1.0
     /// How far a tiled widget has been pulled out of its place.
@@ -505,48 +582,88 @@ struct WidgetFrame: View {
     @State private var swing = CGSize.zero
 
     var body: some View {
-        let look = widget.look, theme = studio.layout.theme
-        let style = Style(theme, look, cover: studio.coverColor)
-        let shape = AnyShape(.rect(cornerRadius: min(max(0, style.radius), min(rect.width, rect.height) / 2)))
-        let shadow = look.shadow ?? theme.shadow
-        let bare = style.material == .none && look.border == nil
-        WidgetBody(widget: widget)
+        let layout = studio.layout, theme = layout.theme, sort = layout.sort(widget.kind)
+        let calm = widget.look.over(sort.look), plays = music.playing && !calm.playing.isPlain
+        let look = plays ? calm.feeling(calm.playing) : calm
+        let moves = look.animate.over(layout.motion.forWidgets)
+        // A panel split into islands has no body of its own.
+        let split = widget.kind == .panel && widget.options.islands != .none
+        let style = dressed(Style(theme, look, cover: studio.coverColor), sort, restless: moves.lasts)
+        let shape = look.trim.outline(min(max(0, style.radius), min(rect.width, rect.height) / 2))
+        let material = split ? Finish.none : style.material
+        let bare = split || material == .none && look.border == nil && look.trim.fill2 == nil
+        // The theme's border goes around widgets that have a body, not around loose words and buttons.
+        let border = split ? nil : look.border ?? (bare ? nil : theme.border)
+        let head = look.head, kind = head.kind ?? .none, title = Facts.fill(head.says ?? "{widget}", ["widget": widget.kind.name, "song": music.track?.title ?? "", "artist": music.track?.artist ?? ""])
+        // Loose glass buttons cast a shadow past their widget, which would otherwise end in a straight line.
+        let loose = bare && [.controls, .button, .panel].contains(widget.kind)
+        let frame = Dressed(shape: shape, trim: split ? Trim() : look.trim, material: material, tint: style.glass, border: border, border2: look.border2 ?? (look.border == nil ? theme.border2 : nil),
+                            borderWidth: look.borderWidth ?? theme.borderWidth, borderSpin: look.borderSpin ?? theme.borderSpin, shadow: look.shadow ?? theme.shadow, shadowSize: look.shadowSize ?? theme.shadowSize,
+                            clip: loose ? AnyShape(Rectangle().inset(by: -40)) : shape)
+        VStack(spacing: 0) {
+            if kind == .bar, !(head.below ?? false) { HeadBar(head: head, title: title) }
+            WidgetBody(widget: worn(look, sort)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(EdgeInsets(top: look.trim.padTop ?? 0, leading: look.trim.padLeft ?? 0, bottom: look.trim.padBottom ?? 0, trailing: look.trim.padRight ?? 0))
+            if kind == .bar, head.below ?? false { HeadBar(head: head, title: title) }
+        }
             .environment(\.style, style)
             .tint(style.accent.color)
             .frame(width: rect.width, height: rect.height)
-            // Loose glass buttons cast a shadow past their widget, which would otherwise end in a straight line.
-            .clipShape(bare && [.controls, .button].contains(widget.kind) ? AnyShape(Rectangle().inset(by: -40)) : shape)
-            .modifier(Backing(material: style.material, tint: style.glass, shape: shape))
-            .overlay {
-                // The theme's border goes around widgets that have a body, not around loose words and buttons.
-                if !bare, let border = look.border ?? theme.border {
-                    Rim(shape: shape, color: border, color2: look.border2 ?? (look.border == nil ? theme.border2 : nil), width: look.borderWidth ?? theme.borderWidth, spin: look.borderSpin ?? theme.borderSpin)
-                }
-            }
-            .shadow(color: shadow?.color ?? .clear, radius: shadow == nil ? 0 : min(100, max(0, look.shadowSize ?? theme.shadowSize)))
+            .modifier(frame)
+            .overlay(alignment: head.below ?? false ? .bottom : .top) { if kind == .name { named(head, title, style) } }
+            .scaleEffect(plays ? calm.playing.size ?? 1 : 1)
+            .animation(.smooth(duration: 0.4), value: plays)
             .modifier(WidgetTouches(binds: studio.arranging ? [] : widget.binds))
             .allowsHitTesting(!studio.arranging)
+            .overlay {
+                if let page = under, !studio.arranging {
+                    Color.clear.contentShape(.rect).onTapGesture { withAnimation(studio.animation) { studio.front[page] = widget.id } }
+                        .accessibilityLabel(widget.kind.name).accessibilityAddTraits(.isButton)
+                }
+            }
+            .modifier(Moves(plays: moves, place: index))
             .opacity(look.opacity * (studio.arranging && studio.hiddenNow.contains(widget.id) ? 0.4 : 1))
             .overlay { if studio.arranging { handles(shape, picked: studio.picked == widget.id) } }
             .rotationEffect(.degrees(look.turn))
             .rotation3DEffect(.degrees(swing.width), axis: (x: 0, y: 1, z: 0.3))
             .rotation3DEffect(.degrees(-swing.height), axis: (x: 1, y: 0, z: 0))
             .position(x: rect.midX + pulled.width, y: rect.midY + pulled.height)
-            .zIndex(pulled == .zero ? 0 : 1)
+            .zIndex(pulled == .zero ? level : 100)
             .animation(place == .tile || place == .edge ? studio.animation : nil, value: rect)
             .sensoryFeedback(.selection, trigger: rect) { _, _ in start != nil && studio.layout.chrome.haptics }
     }
 
+    private func named(_ head: Head, _ title: String, _ style: Style) -> some View {
+        let align = head.align ?? .leading
+        return HeadBar(head: head, title: title).environment(\.style, style)
+            .background { if let fill = head.fill { Capsule().fill(fill.color) } }
+            .frame(maxWidth: .infinity, alignment: align == .leading ? .leading : align == .center ? .center : .trailing).padding(.horizontal, 14)
+            .alignmentGuide(.top) { $0[VerticalAlignment.center] }.alignmentGuide(.bottom) { $0[VerticalAlignment.center] }
+            .allowsHitTesting(false)
+    }
+    private func dressed(_ style: Style, _ sort: Sort, restless: Bool) -> Style {
+        var style = style
+        (style.words, style.keys, style.restless) = (sort.text, sort.button, restless)
+        return style
+    }
+    /// The widget with everything that is said for all of its sort filled in.
+    private func worn(_ look: Look, _ sort: Sort) -> Widget {
+        var worn = widget
+        worn.look = look
+        worn.options.bar = widget.options.bar.over(sort.bar)
+        return worn
+    }
+
     private func handles(_ shape: AnyShape, picked: Bool) -> some View {
-        let color = Color(uiColor: .label)
-        return shape.stroke(color.opacity(picked ? 0.95 : 0.4), style: StrokeStyle(lineWidth: picked ? 2 : 1, dash: picked ? [] : [4, 4]))
+        let chrome = studio.layout.chrome, color = chrome.pickColor?.color ?? Color(uiColor: .label), grip = min(60, max(12, chrome.handleSize))
+        return shape.stroke(color.opacity(picked ? 0.95 : 0.4), style: StrokeStyle(lineWidth: picked ? max(0.5, chrome.pickLine) : 1, dash: picked ? [] : [4, 4]))
             .contentShape(.rect)
             .onTapGesture { pick() }
             .gesture(drag(moved: move, ended: drop))
             .overlay(alignment: .bottomTrailing) {
                 if picked, place != .tile || widget.tileHeight == nil {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color(uiColor: .systemBackground)).frame(width: 26, height: 26).background(color, in: .circle)
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: grip * 0.42, weight: .bold))
+                        .foregroundStyle(chrome.handleFill?.ink.color ?? chrome.pickColor?.ink.color ?? Color(uiColor: .systemBackground)).frame(width: grip, height: grip).background(chrome.handleFill?.color ?? color, in: .circle)
                         .padding(9).contentShape(.rect)
                         .highPriorityGesture(drag(moved: stretch, ended: { _ in }))
                         .offset(x: place == .page || place == .endless ? 18 : 0, y: place == .page || place == .endless ? 18 : 0)
@@ -630,7 +747,7 @@ struct WidgetFrame: View {
             guard let page = studio.layout.pages.firstIndex(where: { $0.widgets.contains { $0.id == widget.id } }) else { return }
             switch studio.layout.pages[page].tile.kind {
             case .strip: studio.edit(widget.id) { $0.w = min(1, max(0.3, (from.width + by.width) / canvas.width)) }
-            case .main, .spiral:
+            case .main, .spiral, .whirl, .centre, .deck:
                 let beside = studio.layout.pages[page].tile.beside
                 let part: Double = beside ? Double(by.width / canvas.width) : Double(by.height / canvas.height)
                 studio.layout.pages[page].tile.ratio = min(0.9, max(0.1, startShare + part))
@@ -648,7 +765,7 @@ struct WidgetFrame: View {
                 if start == nil {
                     start = rect
                     let page = studio.layout.pages.first { $0.widgets.contains { $0.id == widget.id } }
-                    startShare = [.main, .spiral].contains(page?.tile.kind) ? page?.tile.ratio ?? 0.5 : widget.share
+                    startShare = [.main, .spiral, .whirl, .centre, .deck].contains(page?.tile.kind) ? page?.tile.ratio ?? 0.5 : widget.share
                     studio.picked = widget.id
                     // Out of the way of the thing being moved.
                     studio.detent = Studio.small

@@ -24,40 +24,14 @@ struct DeskTab: View {
         } header: { Text("ready-made desktops") } footer: { Text("Your widgets, colours and own gestures stay. Everything these do can be changed below, and undo takes you back.") }
 
         Section("pages") {
-            ChoiceField(label: "layout", value: $layout.desk.flow, name: \.name)
-            if layout.desk.flow == .canvas {
-                Toggle("settle on the nearest page", isOn: $layout.desk.settles)
-                SliderField(label: "glide", value: $layout.desk.glide, range: 0...3, step: 0.05, shown: 100, unit: "%")
-                SliderField(label: "furthest zoom", value: $layout.desk.farthest, range: 0.05...1, step: 0.05, shown: 100, unit: "%")
-                SliderField(label: "closest zoom", value: $layout.desk.closest, range: 1...6, step: 0.1, shown: 100, unit: "%")
-            } else { ChoiceField(label: "a leaving page", value: $layout.motion.pages, name: \.rawValue) }
-        }
-        if layout.desk.flow == .canvas {
-            Section("map") {
-                Toggle("show it", isOn: $layout.desk.map)
-                Toggle("keep it there after moving", isOn: $layout.desk.mapStays)
-                SliderField(label: "size", value: $layout.desk.mapSize, range: 40...240)
-                SliderField(label: "across the screen", value: $layout.desk.mapX, range: 0...1, step: 0.01, shown: 100, unit: "%")
-                SliderField(label: "down the screen", value: $layout.desk.mapY, range: 0...1, step: 0.01, shown: 100, unit: "%")
-                OwnColorField("tint", $layout.desk.mapFill, normal: layout.theme.glass)
-                OwnColorField("widgets", $layout.desk.mapWidgets, normal: layout.theme.text)
-                OwnColorField("where you are", $layout.desk.mapView, normal: layout.theme.accent)
-            }
+            AutoRows(part: $layout.desk, only: ["flow"] + (layout.desk.flow == .canvas ? ["settles", "glide", "farthest", "closest"] : []))
+            if layout.desk.flow != .canvas { AutoRows(part: $layout.motion, only: ["pages"]) }
         }
         TileRows(page: $layout.pages[studio.pageIndex])
-        Section("animation") {
-            ChoiceField(label: "feel", value: $layout.motion.curve, name: \.name)
-            SliderField(label: "speed", value: $layout.motion.speed, range: 0.2...4, step: 0.1, shown: 100, unit: "%")
-            SliderField(label: "wobbly widgets", value: $layout.motion.wobble, range: 0...4, step: 0.1, shown: 100, unit: "%")
-            SliderField(label: "pressed button size", value: $layout.motion.press, range: 0.5...1.3, step: 0.01, shown: 100, unit: "%")
-        }
-        Section("arranging") {
-            SliderField(label: "widgets snap to", value: $layout.desk.snap, range: 1...48, unit: " pt")
-            SliderField(label: "dot grid", value: $layout.desk.grid, range: 12...80, unit: " pt")
-            SliderField(label: "darkness behind a drawer", value: $layout.desk.drawerDim, range: 0...1, step: 0.01, shown: 100, unit: "%")
-            SliderField(label: "floating video", value: $layout.desk.video, range: 200...360, unit: " pt")
-        }
+        if layout.desk.flow == .canvas { Section("map") { AutoRows(part: $layout.desk, only: Self.map) } }
+        Section("drawers, grid and floating video") { AutoRows(part: $layout.desk, except: ["flow", "settles", "glide", "farthest", "closest", "tidied"] + Self.map) }
     }
+    private static let map = ["map", "mapStays", "mapSize", "mapX", "mapY", "mapFill", "mapWidgets", "mapView"]
 }
 
 private struct TileRows: View {
@@ -82,15 +56,7 @@ private struct TileRows: View {
                 }
             }
             .scrollIndicators(.hidden)
-            if page.tile.kind != .free {
-                SliderField(label: "space between", value: $page.tile.gap, range: 0...60)
-                SliderField(label: "space at the sides", value: $page.tile.margin, range: 0...80)
-                SliderField(label: "space on top", value: $page.tile.top, range: 0...200)
-                SliderField(label: "space below", value: $page.tile.bottom, range: 0...200)
-            }
-            if [.main, .spiral].contains(page.tile.kind) { SliderField(label: "size of the first one", value: $page.tile.ratio, range: 0.1...0.9, step: 0.01, shown: 100, unit: "%") }
-            if page.tile.kind == .main { Toggle("the big one on the left", isOn: $page.tile.beside) }
-            if page.tile.kind == .columns { Stepper("columns: \(page.tile.columns)", value: $page.tile.columns, in: 1...6) }
+            if page.tile.kind != .free { AutoRows(part: $page.tile, only: page.tile.kind.settings) }
             if studio.layout.pages.count > 1 {
                 Button("Tile every page like this", systemImage: "rectangle.on.rectangle") {
                     let tile = page.tile
@@ -107,7 +73,7 @@ struct PlaceRows: View {
     @Environment(Studio.self) private var studio
     var body: some View {
         Section {
-            ChoiceField(label: "stick to a side", value: $widget.edge) { $0 == .none ? "no" : $0.rawValue }
+            ChoiceField(label: "stick to", value: $widget.edge) { $0 == .none ? "no side" : "the " + $0.rawValue }
             if widget.edge != .none { SliderField(label: "space around it", value: $widget.edgeGap, range: 0...40) } else { Toggle("show on every page", isOn: $widget.pinned) }
             ChoiceField(label: "show", value: $widget.shown, name: \.name)
             if !widget.onEveryPage, studio.layout.pages[studio.pageIndex].tile.kind != .free {
@@ -126,17 +92,7 @@ struct PlaceRows: View {
 struct HabitRows: View {
     @Binding var habits: Habits
     var body: some View {
-        Section("player") {
-            ChoiceField(label: "tapping a song", value: $habits.tap, name: \.name)
-            Toggle("search YouTube Music", isOn: $habits.youtube)
-            Toggle("search SoundCloud", isOn: $habits.soundcloud)
-            Toggle("play the next song by itself", isOn: $habits.goOn)
-            Toggle("skip songs that do not work", isOn: $habits.skipBroken)
-            Toggle("look for another upload of a blocked song", isOn: $habits.otherUploads)
-            SliderField(label: "\"previous\" restarts the song after", value: $habits.restartAfter, range: 0...30, unit: " s")
-            Stepper("remember \(habits.remember) played songs", value: $habits.remember, in: 5...500, step: 5)
-            Toggle("keep the screen on", isOn: $habits.awake)
-        }
+        Section("player") { AutoRows(part: $habits) }
     }
 }
 
@@ -193,12 +149,47 @@ private struct StepRow: View {
                     }
                 }
             case .text: TextField("what it says", text: $step.name)
+            case .scheme:
+                Picker("colours", selection: $step.name) {
+                    Text("the next ones").tag("")
+                    ForEach(Schemes.all, id: \.name) { Text($0.name.replacingOccurrences(of: "-", with: " ")).tag($0.name) }
+                }
+            case .desktop:
+                Picker("desktop", selection: $step.name) {
+                    Text("a random one").tag("")
+                    ForEach(Desktop.all) { Text($0.like).tag($0.id) }
+                }
+            case .moves:
+                Picker("animations", selection: $step.name) {
+                    Text("on or off").tag("")
+                    ForEach(Clips.sets, id: \.name) { Text($0.name).tag($0.name) }
+                }
+            case .set, .swap:
+                NavigationLink("choose the setting") {
+                    SettingPicker { entry in
+                        let now = Config.write(entry.value)
+                        step.name = entry.path + " = " + now + (step.action == .swap ? " | " + other(entry) : "")
+                    }
+                }
+                TextField(step.action == .swap ? "theme.radius = 12 | 40" : "theme.radius = 12", text: $step.name, axis: .vertical)
+                    .font(.system(size: 13, design: .monospaced)).autocorrectionDisabled().textInputAutocapitalization(.never)
             }
         }
     }
 }
 
-private func summary(_ steps: [Step]) -> String { steps.isEmpty ? "nothing yet" : steps.map(\.action.name).joined(separator: ", then ") }
+/// Something else the setting could be, to go back and forth with.
+private func other(_ entry: Config.Entry) -> String {
+    switch entry.value {
+    case .flag(let on): on ?? false ? "off" : "on"
+    case .choice(let name, let all): all.first { $0 != name } ?? "same"
+    case .number(let number): Config.short(number == entry.range?.upperBound ? entry.range?.lowerBound ?? 0 : entry.range?.upperBound ?? 1)
+    case .color: "#f2b59a"
+    case .text: "\"\""
+    }
+}
+
+func summary(_ steps: [Step]) -> String { steps.isEmpty ? "nothing yet" : steps.map(\.action.name).joined(separator: ", then ") }
 
 struct BindRows: View {
     @Binding var binds: [Bind]
@@ -254,6 +245,9 @@ struct RulesTab: View {
                                         own.wrappedValue.minute = parts.minute ?? 0
                                     }), displayedComponents: .hourAndMinute)
                             }
+                            if [.starts, .plays, .youtube, .soundcloud, .liked, .page].contains(own.wrappedValue.when) {
+                                LabeledContent(own.wrappedValue.when == .page ? "only the page" : "only songs with") { TextField("any", text: own.about).multilineTextAlignment(.trailing) }
+                            }
                         }
                         StepRows(steps: own.steps, title: "do this")
                     }
@@ -299,16 +293,15 @@ struct ModuleRows: View {
         } header: { Text("pieces, in order") } footer: { Text("Hold a row to move it, swipe it left to remove it.") }
     }
     @ViewBuilder private func rows(_ module: Binding<Module>) -> some View {
-        let kind = module.wrappedValue.kind, theme = studio.layout.theme
-        Section {
-            ChoiceField(label: "shows", value: module.kind, name: \.name)
-            if kind == .text { TextField("text", text: module.text) }
-            if kind == .progress { SliderField(label: "length", value: module.width, range: 10...400) }
+        let kind = module.wrappedValue.kind
+        Section { AutoRows(part: module, only: ["kind"] + kind.settings + (kind == .gap ? [] : ["surface"])) } footer: {
+            if [.clock, .date].contains(kind) { Text("Like HH:mm or EEEE d MMMM. Empty is the usual way.") } else if kind.settings.contains("format") { Text("{} is where it goes, like ♪ {}. Empty is the usual way.") }
         }
-        if kind != .gap, kind != .progress { StepRows(steps: module.steps, title: kind == .button ? "what it does" : "when tapped") }
-        if kind == .button {
-            Section("look") { ButtonRows(look: module.button, symbol: module.wrappedValue.steps.first?.action.icon ?? "circle", hides: true) }
-        } else if kind != .gap { TextRows(look: module.look, theme: theme) }
+        if kind != .gap, kind != .progress {
+            StepRows(steps: module.steps, title: kind == .button ? "what it does" : "when tapped")
+            StepRows(steps: module.holdSteps, title: "when held")
+        }
+        if kind == .button { ButtonSections(look: module.button) } else if kind != .gap { TextRows(look: module.look) }
     }
 }
 
@@ -334,11 +327,7 @@ struct AllTab: View {
                 }
             }
         } else {
-            let words = find.lowercased().split(separator: " ")
-            let hits = entries.filter { entry in
-                let text = (Config.title(entry.section, layout) + " " + entry.name + " " + entry.path).lowercased()
-                return words.allSatisfy { text.contains($0) }
-            }
+            let hits = Config.find(find, in: layout)
             Section(hits.isEmpty ? "nothing by that name" : hits.count > 60 ? "the first 60 of \(hits.count)" : "found") {
                 ForEach(hits.prefix(60)) { entry in EntryRow(entry: entry, about: Config.title(entry.section, layout)) }
             }
@@ -361,48 +350,8 @@ private struct EntryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            field
+            AutoField(entry: entry) { value in if let new = Config.set(entry, to: value, in: studio.layout) { studio.layout = new } }
             if !about.isEmpty { Text(about).font(.system(size: 12)).foregroundStyle(.secondary) }
-        }
-    }
-    @ViewBuilder private var field: some View {
-        switch entry.value {
-        case .color(let color):
-            if entry.optional { OwnColorField(entry.name, Binding(get: { color }, set: { set(.color($0)) }), normal: RGBA(0x808080)) } else {
-                ColorField(entry.name, Binding(get: { color ?? RGBA(0x808080) }, set: { set(.color($0)) }))
-            }
-        case .flag(let on): Toggle(entry.name, isOn: Binding(get: { on ?? false }, set: { set(.flag($0)) }))
-        case .choice(let name, let all):
-            Picker(entry.name, selection: Binding(get: { name ?? "" }, set: { set(.choice($0.isEmpty ? nil : $0, all)) })) {
-                if entry.optional { Text("same as theme").tag("") }
-                ForEach(all, id: \.self) { Text($0).tag($0) }
-            }
-        case .number(let number): Typed(name: entry.name, value: number.map(Config.short) ?? "", numbers: true) { text in
-            if text.isEmpty, entry.optional { set(.number(nil)) } else if let new = Double(text.replacingOccurrences(of: ",", with: ".")) { set(.number(new)) }
-        }
-        case .text(let text): Typed(name: entry.name, value: text ?? "", numbers: false) { set(.text($0.isEmpty && entry.optional ? nil : $0)) }
-        }
-    }
-    private func set(_ value: Config.Value) {
-        if let new = try? Config.set(entry.path, Config.write(value), in: studio.layout) { studio.layout = new }
-    }
-
-    /// Keeps what is being typed until it is done, so "1." on the way to "1.5" survives.
-    private struct Typed: View {
-        let name: String
-        let value: String
-        let numbers: Bool
-        let done: (String) -> Void
-        @State private var text = ""
-        @FocusState private var typing: Bool
-        var body: some View {
-            LabeledContent(name) {
-                TextField("same", text: $text).multilineTextAlignment(.trailing).focused($typing)
-                    .keyboardType(numbers ? .numbersAndPunctuation : .default).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .onSubmit { done(text) }
-                    .onChange(of: typing) { _, on in if !on, text != value { done(text) } }
-                    .onChange(of: value, initial: true) { _, new in if !typing { text = new } }
-            }
         }
     }
 }

@@ -20,10 +20,16 @@ enum Config {
         let value: Value
         /// Whether it may be left to follow the theme.
         let optional: Bool
-        var path: String { section + "." + key }
+        /// What people call it, and how far it goes.
+        var label = ""
+        var range: ClosedRange<Double>?
+        /// The choices in words, in the same order.
+        var says: [String] = []
+        var path: String { section.isEmpty ? key : section + "." + key }
         var id: String { path }
         /// "edgeGap" and "look.radius" as words.
-        var name: String {
+        var name: String { label.isEmpty ? plainName : label }
+        var plainName: String {
             key.replacingOccurrences(of: ".", with: " · ").replacingOccurrences(of: "([a-z])([A-Z0-9])", with: "$1 $2", options: .regularExpression).lowercased()
         }
     }
@@ -41,17 +47,28 @@ enum Config {
         walk(layout, [], cut: 0, &out)
         return out
     }
-    private static func walk(_ any: Any, _ path: [String], cut: Int, optional: Bool = false, _ out: inout [Entry]) {
-        func leaf(_ value: Value) {
-            out.append(Entry(section: path[..<cut].joined(separator: "."), key: path[cut...].joined(separator: "."), value: value, optional: optional))
+    /// The settings of one part, for its own page in the editor.
+    static func parts(of any: Any) -> [Entry] {
+        var out: [Entry] = []
+        walk(any, [], cut: 0, single: true, &out)
+        return out
+    }
+    private static func walk(_ any: Any, _ path: [String], cut: Int, optional: Bool = false, owner: String = "", single: Bool = false, _ out: inout [Entry]) {
+        func leaf(_ value: Value, _ says: [String] = []) {
+            let field = Labels.find(owner, path.last ?? "")
+            out.append(Entry(section: path[..<cut].joined(separator: "."), key: path[cut...].joined(separator: "."), value: value, optional: optional, label: field?.label ?? "", range: field?.range, says: says))
         }
         if let maybe = any as? Maybe {
-            if let some = maybe.some { return walk(some, path, cut: cut, optional: true, &out) }
-            let type = type(of: maybe).inner
-            if type == RGBA.self { out.append(entry(path, cut, .color(nil))) }
-            else if type == Double.self || type == Int.self { out.append(entry(path, cut, .number(nil))) }
-            else if type == String.self || type == UUID.self { out.append(entry(path, cut, .text(nil))) }
-            else if let choices = choices(type) { out.append(entry(path, cut, .choice(nil, choices))) }
+            if let some = maybe.some { return walk(some, path, cut: cut, optional: true, owner: owner, single: single, &out) }
+            let type = type(of: maybe).inner, field = Labels.find(owner, path.last ?? "")
+            func open(_ value: Value, _ says: [String] = []) {
+                out.append(Entry(section: path[..<cut].joined(separator: "."), key: path[cut...].joined(separator: "."), value: value, optional: true, label: field?.label ?? "", range: field?.range, says: says))
+            }
+            if type == RGBA.self { open(.color(nil)) }
+            else if type == Double.self || type == Int.self { open(.number(nil)) }
+            else if type == String.self || type == UUID.self { open(.text(nil)) }
+            else if type == Bool.self { open(.flag(nil)) }
+            else if let choices = choices(type) { open(.choice(nil, choices.names), choices.says) }
             return
         }
         switch any {
@@ -64,32 +81,41 @@ enum Config {
         case let all as [String: String]: return all.sorted { $0.key < $1.key }.forEach { walk($0.value, path + [$0.key], cut: cut, &out) }
         case let all as [String: ButtonLook]: return all.sorted { $0.key < $1.key }.forEach { walk($0.value, path + [$0.key], cut: cut, &out) }
         case let all as [String: TextLook]: return all.sorted { $0.key < $1.key }.forEach { walk($0.value, path + [$0.key], cut: cut, &out) }
+        case let all as [String: Sort]: return all.sorted { $0.key < $1.key }.forEach { walk($0.value, path + [$0.key], cut: single ? cut : path.count + 1, &out) }
+        case let all as [String: TabLook]: return all.sorted { $0.key < $1.key }.forEach { walk($0.value, path + [$0.key], cut: cut, &out) }
         default: break
         }
-        if let choices = choices(type(of: any)) { return leaf(.choice(String(describing: any), choices)) }
+        if let choices = choices(type(of: any)) { return leaf(.choice(String(describing: any), choices.names), choices.says) }
         let mirror = Mirror(reflecting: any)
         if mirror.displayStyle == .collection {
+            // Lists have pages of their own in the editor.
+            if single { return }
             for (at, child) in mirror.children.enumerated() { walk(child.value, path + [String(at + 1)], cut: path.count + 1, &out) }
             return
         }
+        let owner = String(describing: type(of: any))
         for child in mirror.children {
             guard let name = child.label, name != "id" else { continue }
-            walk(child.value, path + [name], cut: path.isEmpty ? 1 : cut, &out)
+            walk(child.value, path + [name], cut: single ? 0 : path.isEmpty ? 1 : cut, owner: owner, single: single, &out)
         }
     }
-    private static func entry(_ path: [String], _ cut: Int, _ value: Value) -> Entry {
-        Entry(section: path[..<cut].joined(separator: "."), key: path[cut...].joined(separator: "."), value: value, optional: true)
-    }
-    private static func choices(_ type: Any.Type) -> [String]? {
-        func names<T: CaseIterable>(_ type: T.Type) -> [String] { type.allCases.map { String(describing: $0) } }
-        return (type as? any CaseIterable.Type).map { names($0) }
+    private static func choices(_ type: Any.Type) -> (names: [String], says: [String])? {
+        func names<T: CaseIterable>(_ type: T.Type) -> (names: [String], says: [String]) {
+            (type.allCases.map { String(describing: $0) }, type.allCases.map { ($0 as? any Worded)?.name ?? String(describing: $0) })
+        }
+        if let known = known[ObjectIdentifier(type)] { return known }
+        let found = (type as? any CaseIterable.Type).map { names($0) }
+        known[ObjectIdentifier(type)] = .some(found)
+        return found
     }
 
     /// What a section is about, in words.
     static func title(_ section: String, _ layout: Layout) -> String {
         let parts = section.split(separator: ".").map(String.init)
         guard parts.count > 1, parts[0] == "pages", let page = Int(parts[1]), layout.pages.indices.contains(page - 1) else {
-            let names = ["back": "background", "chrome": "app", "desk": "desktop", "motion": "animation", "habits": "player", "binds": "gesture", "rules": "rule", "steps": "step"]
+            let names = ["back": "background", "chrome": "app", "desk": "desktop", "motion": "animation", "habits": "player", "binds": "gesture", "rules": "rule", "steps": "step", "all": "every widget", "kinds": "every", "effects": "weather and screen", "palette": "colour scheme",
+                         "animations": "my animation", "poses": "moment", "forWidgets": "of widgets", "forButtons": "of buttons", "forRows": "of songs in lists", "forText": "of text", "forMessages": "of messages", "forPlus": "of the plus", "forDots": "of the page dots"]
+            if parts.count > 1, parts[0] == "kinds" { return "every " + (WidgetKind(rawValue: parts[1])?.name ?? parts[1]) }
             return parts.map { names[$0] ?? $0 }.joined(separator: " ")
         }
         var title = layout.pages[page - 1].name
@@ -160,6 +186,8 @@ enum Config {
         return "#" + two(color.r) + two(color.g) + two(color.b) + (color.a < 0.999 ? two(color.a) : "")
     }
 
+    nonisolated(unsafe) private static var known: [ObjectIdentifier: (names: [String], says: [String])?] = [:]
+
     // MARK: Writing
 
     /// Reads a config on top of what is there. A few lines are enough: everything not mentioned stays as it is.
@@ -210,6 +238,26 @@ enum Config {
         return raw.trimmingCharacters(in: .whitespaces)
     }
 
+    /// One setting of one part changed, or nil when it cannot be that.
+    static func changed<Part: Codable>(_ part: Part, _ key: String, to value: Value) -> Part? {
+        guard let data = try? JSONEncoder().encode(part), let tree = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        var json: Any
+        switch value {
+        case .color(let c): json = c.map { ["r": $0.r, "g": $0.g, "b": $0.b, "a": $0.a] as Any } ?? NSNull()
+        case .number(let n): json = n.map { $0 as Any } ?? NSNull()
+        case .flag(let f): json = f.map { $0 as Any } ?? NSNull()
+        case .text(let t): json = t.map { $0 as Any } ?? NSNull()
+        case .choice(let name, _): json = name.map { $0 as Any } ?? NSNull()
+        }
+        // Whole numbers do not take fractions.
+        func decode(_ json: Any) -> Part? {
+            put(json, at: key.split(separator: ".").map(String.init)[...], in: tree, under: "").flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(Part.self, from: $0) }
+        }
+        return decode(json) ?? { if case .number(let n?) = value { return decode(Int(min(10_000, max(-10_000, n)).rounded())) } else { return nil } }()
+    }
+
+    /// For a setting that is known to exist, which saves looking for it.
+    static func set(_ entry: Entry, to value: Value, in layout: Layout) -> Layout? { changed(layout, entry.path, to: value) }
     static func set(_ path: String, _ value: String, in layout: Layout) throws -> Layout {
         try set([(path, value)], in: layout, Dictionary(entries(layout).map { ($0.path, $0) }) { $1 })
     }
@@ -267,7 +315,7 @@ enum Config {
             if value is NSNull { all[key] = nil } else { all[key] = value }
             return all
         }
-        guard let child = all[key] ?? Saved.fresh(name == "buttons" || name == "texts" ? name : key), let new = put(value, at: rest, in: child, under: key) else { return nil }
+        guard let child = all[key] ?? Saved.fresh(["buttons", "texts", "kinds", "tabs"].contains(name) ? name : key), let new = put(value, at: rest, in: child, under: key) else { return nil }
         all[key] = new
         return all
     }
@@ -295,6 +343,13 @@ enum Saved {
         case "buttons": plain(ButtonLook())
         case "texts": plain(TextLook())
         case "back": plain(Backdrop())
+        case "kinds": plain(Sort())
+        case "tabs": plain(TabLook())
+        case "pictures": plain(Shot())
+        case "animations": plain(Clip())
+        case "poses": plain(Pose())
+        case "animate", "forWidgets", "forButtons", "forRows", "forText", "forMessages", "forPlus", "forDots": plain(Play())
+        case "plusSteps", "holdSteps": plain(Step())
         default: nil
         }
     }
@@ -315,7 +370,7 @@ enum Saved {
         guard let all = node as? [String: Any] else { return node }
         return all.reduce(into: [String: Any]()) { out, pair in
             var value = heal(pair.value, pair.key)
-            if ["buttons", "texts"].contains(name), let fresh = fresh(name), let own = value as? [String: Any] { value = merge(fresh, own) }
+            if ["buttons", "texts", "kinds", "tabs"].contains(name), let fresh = fresh(name), let own = value as? [String: Any] { value = merge(fresh, own) }
             // Inside "buttons" this is the previous-song button.
             else if pair.key == "back", let own = value as? [String: Any] { value = merge(plain(Backdrop()), own) }
             out[pair.key] = value

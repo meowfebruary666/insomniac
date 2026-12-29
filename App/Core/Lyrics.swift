@@ -9,6 +9,30 @@ struct Lyrics: Equatable {
     /// The line being sung at this moment.
     func line(at time: Double) -> Int? { synced.lastIndex { $0.at <= time + 0.2 } }
 
+    /// The same for any list of lines, also ones whose timing is a guess.
+    static func line(in lines: [Line], at time: Double) -> Int? { lines.lastIndex { $0.at <= time + 0.2 } }
+    /// How much of a line has been sung.
+    static func part(_ at: Int, of lines: [Line], time: Double, length: Double) -> Double {
+        guard lines.indices.contains(at) else { return 0 }
+        let start = lines[at].at, next = at + 1 < lines.count ? lines[at + 1].at : max(start + 4, length)
+        // Nobody sings right through a long break.
+        let sung = min(next - start, 1 + Double(lines[at].text.count) * 0.12)
+        return min(1, max(0, (time - start) / max(0.2, sung)))
+    }
+    /// When every line is probably sung: longer ones take longer, and an empty line is a breath.
+    static func guess(_ plain: String, length: Double) -> [Line] {
+        let lines = plain.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !($0.hasPrefix("[") && $0.hasSuffix("]")) }
+        func weight(_ line: String) -> Double { line.isEmpty ? 1.2 : 1 + Double(line.count) / 22 }
+        let all = max(1, lines.reduce(0) { $0 + weight($1) })
+        let start = min(14, length * 0.06), room = max(0, length * 0.95 - start)
+        var at = start, out: [Line] = []
+        for line in lines {
+            if !line.isEmpty { out.append(Line(at: at, text: line)) }
+            at += weight(line) / all * room
+        }
+        return out
+    }
+
     static func parse(_ lrc: String) -> [Line] {
         lrc.split(whereSeparator: \.isNewline).flatMap { row -> [Line] in
             var rest = row[...]
