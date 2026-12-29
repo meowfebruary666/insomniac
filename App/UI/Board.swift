@@ -14,7 +14,7 @@ struct Board: View {
             let desk = studio.layout.desk
             ZStack(alignment: .topLeading) {
                 if studio.arranging { Dots(color: studio.layout.chrome.gridColor?.color, step: desk.grid, camera: studio.endless ? studio.camera : nil).allowsHitTesting(false) }
-                if studio.endless { Endless(canvas: size) } else { Pages(canvas: size).id(desk.flow) }
+                if studio.endless { Endless(canvas: size) } else { Pages(canvas: size, bars: geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom).id(desk.flow) }
 
                 ForEach(studio.everywhere.filter { studio.arranging || !studio.hiddenNow.contains($0.id) }) {
                     WidgetFrame(widget: $0, canvas: size, rect: $0.rect(in: size), place: $0.edge == .none ? .page : .edge)
@@ -41,13 +41,15 @@ struct Board: View {
 /// Pages you swipe between, sideways or up and down.
 private struct Pages: View {
     let canvas: CGSize
+    /// How much of the screen lies above and below the canvas, where the page before or after would otherwise peek in.
+    let bars: CGFloat
     @Environment(Studio.self) private var studio
 
     var body: some View {
         @Bindable var studio = studio
         let down = studio.layout.desk.flow == .upDown
         ScrollView(down ? .vertical : .horizontal) {
-            (down ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
+            (down ? AnyLayout(VStackLayout(spacing: bars)) : AnyLayout(HStackLayout(spacing: 0))) {
                 ForEach(studio.deskPages) { page in
                     PageView(page: page, canvas: canvas)
                         .modifier(Leaving(turn: studio.layout.motion.pages, down: down))
@@ -55,7 +57,7 @@ private struct Pages: View {
             }
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging)
+        .scrollTargetBehavior(down ? AnyScrollTargetBehavior(.viewAligned(limitBehavior: .always)) : AnyScrollTargetBehavior(.paging))
         .scrollPosition(id: $studio.pageID)
         .scrollIndicators(.hidden)
         .scrollDisabled(studio.arranging || studio.deskPages.count < 2)
@@ -454,7 +456,8 @@ struct WidgetFrame: View {
             .environment(\.style, style)
             .tint(style.accent.color)
             .frame(width: rect.width, height: rect.height)
-            .clipShape(shape)
+            // Loose glass buttons cast a shadow past their widget, which would otherwise end in a straight line.
+            .clipShape(bare && [.controls, .button].contains(widget.kind) ? AnyShape(Rectangle().inset(by: -40)) : shape)
             .modifier(Backing(material: style.material, tint: style.glass, shape: shape))
             .overlay {
                 // The theme's border goes around widgets that have a body, not around loose words and buttons.
