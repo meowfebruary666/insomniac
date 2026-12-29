@@ -1,7 +1,7 @@
 name: Build insomniac
 on:
   push:
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'pc/**', '.github/workflows/pc.yml']
   workflow_dispatch:
 permissions:
   contents: read
