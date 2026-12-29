@@ -93,7 +93,7 @@ pub fn Press(look: ButtonLook, #[props(into)] symbol: String, #[props(into)] lab
         return rsx! {};
     }
     let theme = studio.layout.read().theme.clone();
-    let mut style = format!("--size: calc({}px * var(--scale));", size * look.size);
+    let mut style = format!("--size: calc({}px * var(--scale));", size * look.size.clamp(0.1, 6.0));
     let finish = look.finish.unwrap_or(theme.buttonMaterial);
     let shape = look.shape.unwrap_or(theme.buttonShape);
     let round = match shape { ButtonShape::circle => "50%", ButtonShape::rounded => "30%", ButtonShape::square => "4px" };

@@ -6,6 +6,18 @@ here = pathlib.Path(__file__).parent.parent
 exe, shots, home = here / "exe/insomniac.exe", here / "shots", here / "home"
 shots.mkdir(exist_ok=True)
 os.environ["INSOMNIAC_HOME"] = str(home)
+# Songs have names in every alphabet.
+sys.stdout.reconfigure(encoding="utf-8")
+
+
+class Both:
+    """What is printed is also kept next to the pictures."""
+    def __init__(self, *outs): self.outs = outs
+    def write(self, text): [out.write(text) for out in self.outs]
+    def flush(self): [out.flush() for out in self.outs]
+
+
+sys.stdout = Both(sys.stdout, open(shots / "log.txt", "w", encoding="utf-8"))
 user = ctypes.windll.user32
 user.SetProcessDPIAware()
 wrong = []
@@ -138,7 +150,7 @@ if part == "rices":
     do("start"), do("play", "kino gruppa krovi")
     time.sleep(8)
     print(do("status"), flush=True)
-    for rice in ["panelki", "podyezd", "kovyor", "elektronika", "kosmos", "plakat", "mocha", "gruvbox", "nord", "tokyo night", "rose pine", "everforest", "dracula", "just black", "old terminal", "ninety-five", "vapor", "material"]:
+    for rice in ["panelki", "podyezd", "kovyor", "elektronika", "kosmos", "plakat", "doomer", "red orbit", "morning shift", "mocha", "gruvbox", "nord", "tokyo night", "rose pine", "everforest", "dracula", "just black", "old terminal", "ninety-five", "vapor", "material"]:
         do("rice", rice)
         time.sleep(1.6)
         shot(f"rice-{rice}")
@@ -281,6 +293,7 @@ if part == "sound":
             if len(lines) > 3:
                 break
             time.sleep(0.7)
+        print(json.dumps(now, ensure_ascii=False), flush=True)
         print(now["lyrics"], round(now["time"]), lines, flush=True)
         check(len(lines) > 2, f"the lyrics of {song} follow it")
     do("page", "1"), do("set", "habits.soundcloud = on")

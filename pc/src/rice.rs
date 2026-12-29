@@ -68,7 +68,6 @@ pub fn paint(layout: &mut Layout, name: &str, new: &Colors) {
     let clear = |c: Color| (c.luminance() - new[0].luminance()).abs() > 0.12;
     theme.accent = slot.map(|n| new[n]).filter(|c| clear(*c)).or([13, 14, 12, 8, 9, 5].map(|n| new[n]).into_iter().find(|c| clear(*c))).unwrap_or(new[5]);
     (theme.text, theme.icon, theme.button, theme.glass) = (new[5], new[5], new[2].with(theme.button.a.max(0.6)), new[1].with(theme.glass.a.max(0.72)));
-    theme.name = name.into();
     theme.accentFromCover = false;
     (back.color, back.color2, back.color3) = (new[0], new[2], theme.accent);
     for page in layout.pages.iter_mut().filter_map(|p| p.back.as_mut()) {
@@ -204,7 +203,7 @@ macro_rules! rice {
         Rice { name: $name, about: $about, scheme: $scheme, desk: $desk, conf: $conf, bars: &[$($bar),*], art: $art, soviet: $soviet }
     };
 }
-pub const RICES: [Rice; 18] = [
+pub const RICES: [Rice; 21] = [
     rice!("panelki", "Panel blocks at night, snow, and somebody still awake", "panelki", "pages", true, BLOCK_ART,
         [("top", 38.0, 4.0, "groups|pages gap bars 'спят усталые игрушки' bars gap clock customise")],
         "[theme]\nbehindText = solid\naccent = @yellow\nmaterial = solid\nglass = @back:0.78\nradius = 3\nframeTop = name\nframeText = @yellow\nborder = @faded:0.55\nborderWidth = 1\nborderHover = @yellow\nbuttonMaterial = none\nbuttonShape = square\ntitleFont = oswald\nbodyFont = jetbrains\n[back]\nkind = scene\nscene = blocks\ncolor = @back\ncolor2 = @faded\ncolor3 = @yellow\nlights = 0.24\nseed = 7\n[effects]\nsnow = 0.5\ngrain = 0.25\nvignette = 0.45\n[window]\ntitle = \"девятый этаж\"\ntitleFont = oswald\n[chrome.editor]\ncorners = 4\nfont = jetbrains\n[chrome.menu]\ncorners = 3\n[chrome.message]\ncorners = 3"),
@@ -223,6 +222,15 @@ pub const RICES: [Rice; 18] = [
     rice!("plakat", "A poster: red, cream and black, all of it leaning forward", "plakat", "one", true, ROCKET_ART,
         [("left", 60.0, 0.0, "none|pages gap back play next gap bars customise")],
         "[theme]\nbehindText = solid\naccent = @red\nmaterial = solid\nglass = @back\nradius = 0\nframeTop = bar\nframeFill = @text\nframeText = @back\nborder = @text\nborderWidth = 4\nbuttonMaterial = solid\nbuttonShape = square\nshadow = #1d1a17ff\nshadowSize = 0\ntitleFont = oswald\nbodyFont = oswald\n[back]\nkind = scene\nscene = poster\ncolor = @back\ncolor2 = @red\ncolor3 = @text\nseed = 4\n[effects]\ngrain = 0.3\ncss = \".words { text-transform: uppercase; } .lyrics .words { font-weight: 800; }\"\n[window]\ntitle = \"СЛУШАЙ ГРОМЧЕ\"\ntitleFont = oswald\nfill = @red\ntitleColor = @back\ncorners = 0\n[chrome.editor]\ncorners = 0\nborder = @text\nborderWidth = 3\nfont = oswald\n[chrome.menu]\ncorners = 0\n[chrome.message]\ncorners = 0"),
+    rice!("doomer", "Rain, an old tape and a walk home at four in the morning", "black metal", "tiles", true, BLOCK_ART,
+        [("bottom", 40.0, 0.0, "none|pages gap lyric gap bars clock customise")],
+        "[theme]\nbehindText = solid\naccent = #a9b8c4\nmaterial = solid\nglass = #0b0d10e0\nradius = 0\nborder = #a9b8c433\nborderWidth = 1\nborderHover = #d8453c\nothers = 0.8\nbuttonMaterial = none\nbuttonShape = square\ntitleFont = russo\nbodyFont = jetbrains\n[back]\nkind = scene\nscene = blocks\ncolor = #0d1116\ncolor2 = #46535e\ncolor3 = #e0a24a\nlights = 0.07\nseed = 23\n[effects]\nrain = 0.6\ngrain = 0.4\nscanlines = 0.35\nvignette = 0.6\nflicker = 0.2\n[window]\ntitle = \"04:07\"\ntitleFont = segments\nfill = #0b0d10\n[motion]\npages = fade\n[motion.widgets.1]\nplay = focus\n[chrome.editor]\ncorners = 0\nfont = jetbrains"),
+    rice!("red orbit", "Solarized, stars and one red planet", "solarized dark", "strip", true, ROCKET_ART,
+        [("top", 40.0, 6.0, "pieces|pages gap 'всё выше и выше' bars gap volume clock customise")],
+        "[theme]\naccent = @red\nmaterial = solid\nglass = @back:0.88\nradius = 6\nborder = @red\nborder2 = @yellow\nborderWidth = 2\nborderHover = @teal\nbuttonMaterial = none\nbuttonShape = rounded\ntitleFont = russo\nbodyFont = jetbrains\n[back]\nkind = scene\nscene = space\ncolor = #001a22\ncolor2 = #0a4450\ncolor3 = @red\nseed = 41\n[effects]\nvignette = 0.4\ngrain = 0.15\n[window]\ntitle = \"СОЮЗ\"\ntitleFont = russo\n[motion.widgets.1]\nplay = rise\n[chrome.editor]\ncorners = 6\nfont = jetbrains"),
+    rice!("morning shift", "A pale winter morning, everybody already at work", "solarized light", "pages", true, BLOCK_ART,
+        [("top", 38.0, 3.0, "groups|pages gap 'доброе утро' gap bars clock customise")],
+        "[theme]\ntext = #33383d\nicon = #33383d\nbehindText = solid\naccent = #b8452f\nmaterial = solid\nglass = #f1ece0ee\nradius = 3\nframeTop = bar\nframeFill = #5d8a86\nframeText = #f7f3e8\nborder = #33383d66\nborderWidth = 1\nbuttonMaterial = none\nbuttonShape = square\nshadow = #33383d55\nshadowSize = 14\ntitleFont = oswald\nbodyFont = oswald\n[back]\nkind = scene\nscene = blocks\ncolor = #8fa3ad\ncolor2 = #e3d9c8\ncolor3 = #ffe2a0\nlights = 0.12\nseed = 11\n[effects]\nsnow = 0.35\ngrain = 0.2\n[window]\ntitle = \"первая смена\"\ntitleFont = oswald\nfill = #5d8a86\ntitleColor = #f7f3e8\n[motion.widgets.1]\nplay = drop\n[chrome.editor]\ncorners = 3\nfont = oswald"),
     rice!("mocha", "Catppuccin on Hyprland: islands, gaps and a border that turns", "catppuccin mocha", "tiles", false, CAT_ART,
         [("top", 40.0, 14.0, "groups|overview pages gap song bars gap volume clock customise")],
         "[theme]\naccent = @purple\nmaterial = regular\nglass = @back:0.72\nfrost = 18\nlens = 0\nshine = 0\nradius = 14\nborder = @purple\nborder2 = @blue\nborderWidth = 2\nborderSpin = 9\nothers = 0.94\nbuttonShape = rounded\nbuttonMaterial = none\ntitleFont = rounded\nbodyFont = jetbrains\n[back]\nkind = aurora\ncolor = @back\ncolor2 = @chosen\ncolor3 = @purple\ndim = 0.35\n[motion]\nstagger = 0.05\n[motion.widgets.1]\nplay = pop\n[motion.menu.1]\nplay = pop\n[chrome.editor]\ncorners = 14\nfont = jetbrains"),

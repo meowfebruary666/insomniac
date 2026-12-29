@@ -12,7 +12,7 @@ A music player for Windows where you can customise everything, written in Rust. 
 
 ## Customise
 
-- **Rices:** one click changes the whole look: bars, borders, colours, fonts, background and movement. The first six are post-Soviet (panel blocks, a stairwell, a carpet, an old clock radio, the space age, a poster), then come looks known from Linux.
+- **Rices:** one click changes the whole look: bars, borders, colours, fonts, background and movement. The first nine are post-Soviet (panel blocks, a stairwell, a carpet, an old clock radio, the space age, a poster and more), then come looks known from Linux.
 - **Colours:** 66 schemes, a base16 file of your own, or the colours of the cover. Change one colour and everything painted with it follows.
 - **Animations:** more than 40 ready-made, and your own from any number of moments. Every widget, button, song row, page, message and menu can have them, when it shows up, when you point at it, with every line of the lyrics and so on.
 - **The app itself:** the plus, the first screen, the editor and its tabs, the right click menu, messages, dots, the overview and every word.
