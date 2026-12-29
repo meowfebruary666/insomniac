@@ -44,20 +44,25 @@ struct Panel: View {
     }
 
     private var tabs: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                ForEach(Studio.Tab.allCases) { tab in
-                    let on = studio.tab == tab
-                    Button { studio.tab = tab } label: {
-                        Label(tab.name, systemImage: tab.icon).padding(.horizontal, 14).frame(height: 40)
-                            .background(.tint.opacity(on ? 0.3 : 0), in: .capsule).contentShape(.capsule)
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(Studio.Tab.allCases) { tab in
+                        let on = studio.tab == tab
+                        Button { studio.tab = tab } label: {
+                            Label(tab.name, systemImage: tab.icon).padding(.horizontal, 14).frame(height: 40)
+                                .background(.tint.opacity(on ? 0.3 : 0), in: .capsule).contentShape(.capsule)
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                        .id(tab)
                     }
-                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
+            .scrollIndicators(.hidden)
+            .onAppear { reader.scrollTo(studio.tab, anchor: .center) }
+            .onChange(of: studio.tab) { _, tab in withAnimation(.smooth) { reader.scrollTo(tab, anchor: .center) } }
         }
-        .scrollIndicators(.hidden)
     }
 
     @ViewBuilder private var content: some View {

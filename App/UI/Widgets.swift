@@ -354,14 +354,34 @@ private struct PanelWidget: View {
     var body: some View {
         GeometryReader { geometry in
             let upright = geometry.size.height > geometry.size.width
-            let thick = max(8, min(geometry.size.width, geometry.size.height) - 12)
+            let short = Double(min(geometry.size.width, geometry.size.height)), long = Double(max(geometry.size.width, geometry.size.height))
+            let thick = min(max(8, short - 12), 60, fitting(long))
             (upright ? AnyLayout(VStackLayout(spacing: widget.options.moduleGap)) : AnyLayout(HStackLayout(spacing: widget.options.moduleGap))) {
-                ForEach(widget.options.modules) { ModuleView(widget: widget, module: $0, thick: min(thick, 60), upright: upright) }
+                ForEach(widget.options.modules) { ModuleView(widget: widget, module: $0, thick: thick, upright: upright) }
             }
             .padding(upright ? .vertical : .horizontal, 12 * widget.look.padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: music.queue.current?.id) { if widget.options.modules.contains(where: { $0.kind == .lyric }) { await music.wantLyrics() } }
+    }
+}
+
+private extension PanelWidget {
+    /// How thick the pieces may be before the buttons no longer fit side by side.
+    func fitting(_ length: Double) -> Double {
+        let modules = widget.options.modules
+        var buttons = 0.0, others = 0.0
+        for module in modules {
+            switch module.kind {
+            case .button: buttons += module.button.size
+            case .gap: break
+            case .progress: others += min(400, max(10, module.width))
+            default: others += 48
+            }
+        }
+        guard buttons > 0 else { return .infinity }
+        let room = length - 24 * widget.look.padding - widget.options.moduleGap * Double(max(0, modules.count - 1)) - others
+        return max(24, room / buttons / 0.82)
     }
 }
 

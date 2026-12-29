@@ -20,8 +20,8 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         SWIFT_VERSION: "5.0"
-        CURRENT_PROJECT_VERSION: 1
-        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: 3
+        MARKETING_VERSION: 0.2.0
     scheme:
       testTargets: [InsomniacTests]
   InsomniacTests:

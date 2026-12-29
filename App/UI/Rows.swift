@@ -35,6 +35,7 @@ struct DeskTab: View {
         if layout.desk.flow == .canvas {
             Section("map") {
                 Toggle("show it", isOn: $layout.desk.map)
+                Toggle("keep it there after moving", isOn: $layout.desk.mapStays)
                 SliderField(label: "size", value: $layout.desk.mapSize, range: 40...240)
                 SliderField(label: "across the screen", value: $layout.desk.mapX, range: 0...1, step: 0.01, shown: 100, unit: "%")
                 SliderField(label: "down the screen", value: $layout.desk.mapY, range: 0...1, step: 0.01, shown: 100, unit: "%")

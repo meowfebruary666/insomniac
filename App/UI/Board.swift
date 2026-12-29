@@ -133,16 +133,9 @@ struct PageView: View {
         if page.tile.kind == .strip, !endless { Strip(page: page, canvas: canvas, places: places) } else {
             ZStack(alignment: .topLeading) {
                 if !endless { Emptiness() }
-                widgets(places)
+                PageWidgets(page: page, canvas: canvas, places: places, endless: endless)
             }
             .frame(width: canvas.width, height: canvas.height)
-        }
-    }
-    fileprivate func widgets(_ places: [UUID: CGRect]) -> some View {
-        ForEach(page.widgets.filter { !$0.onEveryPage && places[$0.id] != nil && (studio.arranging || !studio.hiddenNow.contains($0.id)) }) { widget in
-            WidgetFrame(widget: widget, canvas: canvas, rect: places[widget.id] ?? .zero,
-                        place: page.tile.kind != .free && !widget.floats ? .tile : endless ? .endless : .page)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
         }
     }
 
@@ -161,7 +154,7 @@ struct PageView: View {
             ScrollView(.horizontal) {
                 ZStack(alignment: .topLeading) {
                     Emptiness()
-                    PageView(page: page, canvas: canvas).widgets(places)
+                    PageWidgets(page: page, canvas: canvas, places: places, endless: false)
                 }
                 .frame(width: width, height: canvas.height)
             }
@@ -183,6 +176,23 @@ struct PageView: View {
         func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
             let now = target.rect.minX
             if let near = stops.min(by: { abs($0 - now) < abs($1 - now) }) { target.rect.origin.x = near }
+        }
+    }
+}
+
+/// A page's own widgets, without the ones that stay on the screen. It reads the studio itself, so it has to be a view and not a function of another one.
+private struct PageWidgets: View {
+    let page: Page
+    let canvas: CGSize
+    let places: [UUID: CGRect]
+    let endless: Bool
+    @Environment(Studio.self) private var studio
+
+    var body: some View {
+        ForEach(page.widgets.filter { !$0.onEveryPage && places[$0.id] != nil && (studio.arranging || !studio.hiddenNow.contains($0.id)) }) { widget in
+            WidgetFrame(widget: widget, canvas: canvas, rect: places[widget.id] ?? .zero,
+                        place: page.tile.kind != .free && !widget.floats ? .tile : endless ? .endless : .page)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
         }
     }
 }
@@ -267,9 +277,11 @@ private struct MiniMap: View {
     let canvas: CGSize
     @Environment(Studio.self) private var studio
     @Environment(\.style) private var style
+    @State private var resting = false
 
     var body: some View {
         let desk = studio.layout.desk, camera = studio.camera
+        let away = resting && !desk.mapStays && camera.zoom > 0.9
         let view = CGRect(x: camera.x - canvas.width / 2 / camera.zoom, y: camera.y - canvas.height / 2 / camera.zoom, width: canvas.width / camera.zoom, height: canvas.height / camera.zoom)
         let boxes = studio.spread.map(\.rect)
         let world = boxes.reduce(view) { $0.union($1) }.insetBy(dx: -40, dy: -40)
@@ -293,6 +305,13 @@ private struct MiniMap: View {
         }
         .position(x: min(canvas.width - size.width / 2, max(size.width / 2, desk.mapX * canvas.width)),
                   y: min(canvas.height - size.height / 2, max(size.height / 2, desk.mapY * canvas.height)))
+        .opacity(away ? 0 : 1).allowsHitTesting(!away)
+        .animation(.smooth, value: away)
+        .task(id: camera) {
+            resting = false
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { resting = true }
+        }
         .accessibilityElement().accessibilityLabel("Map of the canvas")
     }
 }

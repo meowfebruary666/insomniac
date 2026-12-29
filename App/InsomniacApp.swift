@@ -53,6 +53,7 @@ struct InsomniacApp: App {
 }
 
 struct Root: View {
+    @Environment(\.scenePhase) private var phase
     @Environment(Studio.self) private var studio
     @Environment(Music.self) private var music
 
@@ -86,6 +87,12 @@ struct Root: View {
             UIApplication.shared.isIdleTimerDisabled = new.awake
         }
         .onChange(of: layout.chrome.words, initial: true) { _, new in music.wording = new }
+        .task {
+            if studio.recovered { music.say(.recovered) }
+            try? await Task.sleep(for: .seconds(5))
+            studio.opened()
+        }
+        .onChange(of: phase) { if phase == .background { studio.opened() } }
         .task(id: music.track?.art) { studio.coverColor = await CoverColor.read(music.track?.art) }
     }
 }

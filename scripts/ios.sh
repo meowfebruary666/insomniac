@@ -37,16 +37,20 @@ shot() {
     xcrun simctl launch "$device" app.insomniac.player "$@"
     sleep "$wait"
     xcrun simctl io "$device" screenshot "build/Screenshots/$name.png"
+    local running
+    running=$(xcrun simctl spawn "$device" launchctl list)
+    if [[ "$running" != *app.insomniac.player* ]]; then echo "::error::the app crashed in $name"; crashed=1; fi
 }
 report() {
     echo "REPORT $1"
     cat "$(xcrun simctl get_app_container "$device" app.insomniac.player data)/Library/Application Support/insomniac/report.txt" || echo "no report"
 }
-shot welcome 15
+crashed=0
+shot welcome 25
 case "$1" in
 screens)
     for desktop in endless tiles strip one bar taskbar; do
-        shot "desk-$desktop-find" 9 -demo dusk -page 0 -desktop $desktop
+        shot "desk-$desktop-find" 14 -demo dusk -page 0 -desktop $desktop
         shot "desk-$desktop-playing" 9 -demo tide -page 1 -desktop $desktop
     done
     shot desk-endless-overview 9 -demo cherry -desktop endless -do overview
@@ -67,3 +71,4 @@ sound)
     report bar-list
     xcodebuild test "${simulator[@]}" ;;
 esac
+exit $crashed

@@ -16,6 +16,8 @@ struct Desk: Codable, Equatable {
     var farthest = 0.2
     var closest = 2.5
     var map = true
+    /// Keep the map on the screen after moving stops.
+    var mapStays = false
     var mapX = 0.14, mapY = 0.07
     var mapSize = 84.0
     var mapFill: RGBA?

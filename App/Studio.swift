@@ -53,12 +53,26 @@ final class Studio {
     @ObservationIgnored private var settling: Task<Void, Never>?
 
     private static let file = Files.home.appending(path: "layout.json")
+    /// Counts openings that did not last, and the last setup that did.
+    private static let opening = Files.home.appending(path: "opening")
+    private static let good = Files.home.appending(path: "good.json")
+    private(set) var recovered = false
     private static let setupsFolder = Files.home.appending(path: "setups")
 
     static let small = PresentationDetent.height(150)
 
     init() {
         if let data = try? Data(contentsOf: Self.file), let saved = Saved.layout(from: data) { layout = saved }
+        let tries = (try? String(contentsOf: Self.opening, encoding: .utf8)).flatMap { Int($0) } ?? 0
+        let broken = tries >= 2 ? layout : nil
+        if broken != nil {
+            if let data = try? Data(contentsOf: Self.good), let saved = Saved.layout(from: data) { layout = saved } else {
+                layout.desk.flow = .sideways
+                for at in layout.pages.indices { layout.pages[at].tile = Tile() }
+            }
+            recovered = true
+        }
+        try? "\(broken == nil ? tries + 1 : 1)".write(to: Self.opening, atomically: true, encoding: .utf8)
         settled = layout
         try? FileManager.default.createDirectory(at: Self.setupsFolder, withIntermediateDirectories: true)
         for file in (try? FileManager.default.contentsOfDirectory(at: Self.setupsFolder, includingPropertiesForKeys: nil)) ?? [] {
@@ -68,7 +82,16 @@ final class Studio {
             setups.append(Setup(id: id, name: name, layout: layout))
         }
         setups.sort { $0.name < $1.name }
+        if let broken { keep(broken, named: "the one that crashed") }
+        if recovered { store() }
         Files.sweep(keeping: setups.reduce(into: layout.files) { $0.formUnion($1.layout.files) })
+    }
+
+    /// The app has been open long enough, so this setup works.
+    func opened() {
+        settle()
+        try? FileManager.default.removeItem(at: Self.opening)
+        try? JSONEncoder().encode(layout).write(to: Self.good, options: .atomic)
     }
 
     // MARK: Undo and saving
@@ -430,7 +453,8 @@ final class Studio {
 
     // MARK: Saved setups
 
-    func keepSetup(named name: String) {
+    func keepSetup(named name: String) { keep(layout, named: name) }
+    private func keep(_ layout: Layout, named name: String) {
         let setup = Setup(name: name.isEmpty ? "setup \(setups.count + 1)" : name, layout: layout)
         setups.append(setup)
         try? JSONEncoder().encode(setup).write(to: file(setup.id), options: .atomic)
