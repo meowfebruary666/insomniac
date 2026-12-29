@@ -656,17 +656,20 @@ struct WidgetFrame: View {
 
     private func handles(_ shape: AnyShape, picked: Bool) -> some View {
         let chrome = studio.layout.chrome, color = chrome.pickColor?.color ?? Color(uiColor: .label), grip = min(60, max(12, chrome.handleSize))
-        return shape.stroke(color.opacity(picked ? 0.95 : 0.4), style: StrokeStyle(lineWidth: picked ? max(0.5, chrome.pickLine) : 1, dash: picked ? [] : [4, 4]))
+        let pen = StrokeStyle(lineWidth: picked ? max(0.5, chrome.pickLine) : 1, dash: picked ? [] : [4, 4])
+        let ink: Color = (chrome.handleFill ?? chrome.pickColor)?.ink.color ?? Color(uiColor: .systemBackground), fill: Color = chrome.handleFill?.color ?? color
+        let out: CGFloat = place == .page || place == .endless ? 18 : 0
+        return shape.stroke(color.opacity(picked ? 0.95 : 0.4), style: pen)
             .contentShape(.rect)
             .onTapGesture { pick() }
             .gesture(drag(moved: move, ended: drop))
             .overlay(alignment: .bottomTrailing) {
                 if picked, place != .tile || widget.tileHeight == nil {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: grip * 0.42, weight: .bold))
-                        .foregroundStyle(chrome.handleFill?.ink.color ?? chrome.pickColor?.ink.color ?? Color(uiColor: .systemBackground)).frame(width: grip, height: grip).background(chrome.handleFill?.color ?? color, in: .circle)
+                        .foregroundStyle(ink).frame(width: grip, height: grip).background(fill, in: .circle)
                         .padding(9).contentShape(.rect)
                         .highPriorityGesture(drag(moved: stretch, ended: { _ in }))
-                        .offset(x: place == .page || place == .endless ? 18 : 0, y: place == .page || place == .endless ? 18 : 0)
+                        .offset(x: out, y: out)
                         .accessibilityLabel("Resize")
                 }
             }

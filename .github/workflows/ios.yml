@@ -25,17 +25,18 @@ jobs:
   check:
     runs-on: macos-15
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [screens, looks, sound]
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
       - run: echo "DEVELOPER_DIR=$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -1)/Contents/Developer" >> "$GITHUB_ENV"
-      - run: bash scripts/ios.sh screens
-        id: screens
-      - run: bash scripts/ios.sh sound
-        if: always() && steps.screens.outcome != 'skipped'
+      - run: bash scripts/ios.sh ${{ matrix.part }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Screenshots
+          name: ${{ matrix.part }}
           path: build/Screenshots
           if-no-files-found: ignore

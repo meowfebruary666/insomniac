@@ -200,16 +200,21 @@ struct Words: View {
     @ViewBuilder private func painted(_ look: TextLook, _ lines: Int?) -> some View {
         let words = plain(look).lineLimit(lines).lineSpacing(max(0, look.tall)).minimumScaleFactor(look.long == .shrink ? 0.3 : 1)
         let first = look.color?.color ?? color ?? style.text
+        let dark: Color = look.shadow?.color ?? .clear, light: Color = look.glow?.color ?? .clear
+        let soft: Double = look.shadow == nil ? 0 : max(0, look.shadowBlur), far: Double = look.glow == nil ? 0 : 8 * max(0, look.glowSize)
+        let sideways: Double = look.shadow == nil ? 0 : look.shadowX, down: Double = look.shadow == nil ? 0 : look.shadowY
         let filled = Group {
             if let second = look.color2 {
                 let moves = look.shine > 0.2 && !still
                 TimelineView(.animation(minimumInterval: 1 / 30, paused: !moves)) { context in
                     let part = moves ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: look.shine) / look.shine : 0
-                    let turn = look.angle * Double.pi / 180, x = cos(turn), y = sin(turn)
+                    let turn = look.angle * Double.pi / 180, x: Double = cos(turn), y: Double = sin(turn)
+                    let from: Double = moves ? -part : 0.5, to: Double = moves ? 2 - part : 0.5
+                    let start = moves ? UnitPoint(x: x * from, y: y * from) : UnitPoint(x: 0.5 - x / 2, y: 0.5 - y / 2)
+                    let end = moves ? UnitPoint(x: x * to, y: y * to) : UnitPoint(x: 0.5 + x / 2, y: 0.5 + y / 2)
+                    let colors: [Color] = moves ? [first, second.color, first, second.color, first] : [first, second.color]
                     // Twice as long as the words and the same at both ends, so it can go round without a jump.
-                    words.foregroundStyle(LinearGradient(colors: moves ? [first, second.color, first, second.color, first] : [first, second.color],
-                                                         startPoint: UnitPoint(x: moves ? -x * part * 1 : 0.5 - x / 2, y: moves ? -y * part : 0.5 - y / 2),
-                                                         endPoint: UnitPoint(x: moves ? x * (2 - part) : 0.5 + x / 2, y: moves ? y * (2 - part) : 0.5 + y / 2)))
+                    words.foregroundStyle(LinearGradient(colors: colors, startPoint: start, endPoint: end))
                 }
             } else { words.foregroundStyle(first) }
         }
@@ -226,8 +231,8 @@ struct Words: View {
                 .compositingGroup()
             } else { filled }
         }
-        .shadow(color: look.shadow?.color ?? .clear, radius: look.shadow == nil ? 0 : max(0, look.shadowBlur), x: look.shadow == nil ? 0 : look.shadowX, y: look.shadow == nil ? 0 : look.shadowY)
-        .shadow(color: look.glow?.color ?? .clear, radius: look.glow == nil ? 0 : 8 * max(0, look.glowSize))
+        .shadow(color: dark, radius: soft, x: sideways, y: down)
+        .shadow(color: light, radius: far)
     }
 
     /// The colour behind the words, and how the whole thing sits.
@@ -321,8 +326,12 @@ struct Key: View {
             let calm = active ? look.on : Feel(), feel = down ? look.pressed.over(calm) : calm
             let fill = feel.fill ?? look.fill
             let base = look.shape ?? style.buttonShape
-            let shape = look.trim.cuts || feel.corners != nil ? look.trim.outline(feel.corners ?? base.radius(side)) : look.wide != 1 && base == .circle ? AnyShape(.capsule) : base.shape(side)
-            let ink = (feel.text ?? look.color)?.color ?? (primary ? (fill ?? style.accent).ink.color : active ? style.accent.color : style.icon)
+            let own = look.trim.cuts || feel.corners != nil
+            let shape: AnyShape = own ? look.trim.outline(feel.corners ?? base.radius(side)) : look.wide != 1 && base == .circle ? AnyShape(.capsule) : base.shape(side)
+            let calmInk: Color = primary ? (fill ?? style.accent).ink.color : active ? style.accent.color : style.icon
+            let ink: Color = (feel.text ?? look.color)?.color ?? calmInk
+            let tint: Color = fill?.color ?? (primary ? style.accent.color : style.button)
+            let size: Double = feel.size ?? (down ? motion.press : 1)
             let finish = look.finish ?? (primary && style.buttonMaterial == .none ? .solid : style.buttonMaterial)
             var trim = look.trim
             trim.glow = feel.glow ?? look.glow ?? trim.glow
@@ -336,9 +345,9 @@ struct Key: View {
                     .foregroundStyle(ink).padding(.horizontal, look.words.isEmpty ? 0 : side * 0.2)
                 }
                 .contentShape(shape)
-                .modifier(Dressed(shape: shape, trim: trim, material: finish, tint: fill?.color ?? (primary ? style.accent.color : style.button),
+                .modifier(Dressed(shape: shape, trim: trim, material: finish, tint: tint,
                                   border: feel.border ?? look.border, borderWidth: feel.borderWidth ?? look.borderWidth, shadow: look.shadow, shadowSize: look.shadowSize, interactive: true))
-                .scaleEffect(feel.size ?? (down ? motion.press : 1))
+                .scaleEffect(size)
                 .rotationEffect(.degrees(feel.turn ?? 0)).offset(y: -(feel.lift ?? 0)).opacity(feel.solid ?? 1)
                 .animation(.spring(duration: 0.25, bounce: 0.4), value: down)
         }

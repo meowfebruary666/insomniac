@@ -1,5 +1,5 @@
 #!/bin/bash
-# ios.sh build: the app as an unsigned IPA. screens: screenshots. sound: whether songs really play, and the unit tests.
+# ios.sh build: the app as an unsigned IPA. screens and looks: screenshots. sound: whether songs really play, and the unit tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate
@@ -61,6 +61,8 @@ screens)
     shot desk-tiles-arrange 9 -demo dusk -desktop tiles -arrange YES -pick songs
     for tab in add desk theme back moves pages touch rules app all setups; do shot "tab-$tab" 9 -demo dusk -arrange YES -tab $tab; done
     for kind in songs player; do shot "edit-$kind" 9 -demo tide -arrange YES -pick $kind; done
+    shot edit-panel 9 -demo tide -desktop bar -arrange YES -pick panel ;;
+looks)
     # Things no ready-made look uses, set the way the user would write them down.
     look() { shot "look-$1" 10 -demo dusk -page "$2" -scheme "$3" -config "$4"; }
     look blocks 1 panelki 'back.kind=scene;back.scene=blocks;effects.snow=0.6;theme.material=solid;theme.radius=4;theme.border=#e09a4a'
@@ -72,8 +74,7 @@ screens)
     for tiling in centre rows whirl deck tabs zoom; do shot "tiling-$tiling" 8 -demo tide -widgets clock,calendar,gauge,fetch -config "pages.1.tile.kind=$tiling"; done
     shot widgets-new 12 -demo dusk -scheme nord -widgets bars,fetch,toy,calendar,gauge -config 'pages.1.tile.kind=grid;pages.1.widgets.3.options.toy=pipes'
     shot widgets-clocks 9 -demo dusk -scheme gruvbox-dark-hard -widgets clock,clock,clock,clock,clock,shape -config 'pages.1.tile.kind=grid;pages.1.widgets.1.options.clockStyle=hands;pages.1.widgets.2.options.clockStyle=rings;pages.1.widgets.3.options.clockStyle=binary;pages.1.widgets.4.options.clockStyle=words;pages.1.widgets.5.options.clockStyle=stacked;pages.1.widgets.6.look.trim.pattern=tiles'
-    shot edit-gauge 8 -demo dusk -widgets gauge -arrange YES -pick gauge
-    shot edit-panel 9 -demo tide -desktop bar -arrange YES -pick panel ;;
+    shot edit-gauge 8 -demo dusk -widgets gauge -arrange YES -pick gauge ;;
 sound)
     for from in sc yt; do
         shot "$from-playing" 45 -demo dusk -page 1 -find "daft punk one more time" -from $from

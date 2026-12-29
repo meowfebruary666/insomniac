@@ -218,20 +218,31 @@ private struct RowBack: ViewModifier {
     let place: Int
     @Environment(\.style) private var style
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: max(0, options.rowOn.corners.flatMap { on ? $0 : nil } ?? options.rowCorners))
+        // The song that plays has its own look, every other row has none.
+        let feel = on ? options.rowOn : Feel()
+        let shape = RoundedRectangle(cornerRadius: max(0, feel.corners ?? options.rowCorners))
+        let light: Color = feel.glow?.color ?? .clear, far: Double = feel.glow == nil ? 0 : feel.glowSize ?? 10
         content
             .modifier(Boxed(box: options.rowBox, padding: 0, radius: options.rowCorners))
-            .background {
-                if on { shape.fill((options.rowOn.fill ?? options.highlight)?.color ?? style.text.opacity(0.1)) } else if let stripe = options.stripe, place % 2 == 1 { shape.fill(stripe.color) }
-            }
-            .overlay {
-                if on, let border = options.rowOn.border ?? (options.mark == .frame ? options.markColor ?? style.accent : nil) { shape.stroke(border.color, lineWidth: options.rowOn.borderWidth ?? 1.5) }
-            }
-            .overlay(alignment: .bottom) {
-                if on, options.mark == .under { Capsule().fill((options.markColor ?? style.accent).color).frame(height: 2) } else if let line = options.rowLine { Rectangle().fill(line.color).frame(height: 1).offset(y: options.rowGap / 2) }
-            }
-            .shadow(color: on ? options.rowOn.glow?.color ?? .clear : .clear, radius: on && options.rowOn.glow != nil ? options.rowOn.glowSize ?? 10 : 0)
-            .scaleEffect(on ? options.rowOn.size ?? 1 : 1).rotationEffect(.degrees(on ? options.rowOn.turn ?? 0 : 0)).offset(y: on ? -(options.rowOn.lift ?? 0) : 0).opacity(on ? options.rowOn.solid ?? 1 : 1)
+            .background { if let ground { shape.fill(ground) } }
+            .overlay { if let border { shape.stroke(border.color, lineWidth: feel.borderWidth ?? 1.5) } }
+            .overlay(alignment: .bottom) { line }
+            .shadow(color: light, radius: far)
+            .scaleEffect(feel.size ?? 1).rotationEffect(.degrees(feel.turn ?? 0))
+            .offset(y: -(feel.lift ?? 0)).opacity(feel.solid ?? 1)
+    }
+    private var ground: Color? {
+        if on { return (options.rowOn.fill ?? options.highlight)?.color ?? style.text.opacity(0.1) }
+        return place % 2 == 1 ? options.stripe?.color : nil
+    }
+    private var border: RGBA? {
+        guard on else { return nil }
+        if let own = options.rowOn.border { return own }
+        return options.mark == .frame ? options.markColor ?? style.accent : nil
+    }
+    @ViewBuilder private var line: some View {
+        if on, options.mark == .under { Capsule().fill((options.markColor ?? style.accent).color).frame(height: 2) }
+        else if let line = options.rowLine { Rectangle().fill(line.color).frame(height: 1).offset(y: options.rowGap / 2) }
     }
 }
 /// Points out the song that is on.

@@ -336,6 +336,7 @@ struct Dressed: ViewModifier {
         }
     }
     @ViewBuilder private var edges: some View {
+        let half: Double = border == nil ? 0 : borderWidth / 2
         ZStack {
             if let dark = trim.shadowIn {
                 let size = max(1, trim.shadowInSize ?? 12)
@@ -344,11 +345,13 @@ struct Dressed: ViewModifier {
             if let border { Edging(shape: shape, trim: trim, color: border, color2: border2, width: borderWidth, spin: borderSpin) }
             if let outer = trim.outer {
                 let width = trim.outerWidth ?? 1.5
-                shape.stroke(outer.color, lineWidth: width).padding(-(trim.outerGap ?? 4) - width / 2 - (border == nil ? 0 : borderWidth / 2))
+                let away: Double = (trim.outerGap ?? 4) + width / 2 + half
+                shape.stroke(outer.color, lineWidth: width).padding(-away)
             }
             if let inner = trim.inner {
                 let width = trim.innerWidth ?? 1
-                shape.stroke(inner.color, lineWidth: width).padding(4 + width / 2 + (border == nil ? 0 : borderWidth / 2))
+                let away: Double = 4 + width / 2 + half
+                shape.stroke(inner.color, lineWidth: width).padding(away)
             }
         }
         .allowsHitTesting(false)
@@ -364,11 +367,14 @@ struct Dressed: ViewModifier {
         let shadow: RGBA?
         let size: Double
         func body(content: Content) -> some View {
-            let sharp = trim.shadowSharp ?? false, x = trim.shadowX ?? 0, y = trim.shadowY ?? 0
+            let sharp = trim.shadowSharp ?? false, soft = shadow != nil && !sharp
+            let x: Double = trim.shadowX ?? 0, y: Double = trim.shadowY ?? 0
+            let blur: Double = soft ? min(100, max(0, size)) : 0, color: Color = soft ? shadow?.color ?? .clear : .clear
+            let light: Color = trim.glow?.color ?? .clear, far: Double = trim.glow == nil ? 0 : min(100, max(0, trim.glowSize ?? 14))
             content
                 .background { if sharp, let shadow { shape.fill(shadow.color).offset(x: x, y: y) } }
-                .shadow(color: sharp ? .clear : shadow?.color ?? .clear, radius: shadow == nil || sharp ? 0 : min(100, max(0, size)), x: shadow == nil ? 0 : x, y: shadow == nil ? 0 : y)
-                .shadow(color: trim.glow?.color ?? .clear, radius: trim.glow == nil ? 0 : min(100, max(0, trim.glowSize ?? 14)))
+                .shadow(color: color, radius: blur, x: soft ? x : 0, y: soft ? y : 0)
+                .shadow(color: light, radius: far)
         }
     }
     private struct Bent: ViewModifier {

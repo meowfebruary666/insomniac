@@ -122,10 +122,12 @@ private struct Tilted: ViewModifier {
     }
     @MainActor @Observable
     final class Level {
-        private(set) var x = 0.0, y = 0.0
+        private(set) var x = 0.0
+        private(set) var y = 0.0
         @ObservationIgnored private let sensor = CMMotionManager()
         /// How the phone is usually held, so the middle follows the hand.
-        @ObservationIgnored private var restX: Double?, restY: Double?
+        @ObservationIgnored private var restX: Double?
+        @ObservationIgnored private var restY: Double?
         func start() {
             guard sensor.isDeviceMotionAvailable, !sensor.isDeviceMotionActive else { return }
             sensor.deviceMotionUpdateInterval = 1 / 20
