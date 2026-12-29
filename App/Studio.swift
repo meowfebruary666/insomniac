@@ -151,7 +151,7 @@ final class Studio {
     }
     /// Every widget on the canvas and where it is.
     var spread: [(id: UUID, rect: CGRect)] {
-        let origins = origins
+        let origins = self.origins
         return deskPages.flatMap { page in
             let rects = places(on: page), origin = origins[page.id] ?? .zero
             return page.widgets.compactMap { widget in rects[widget.id].map { (widget.id, $0.offsetBy(dx: origin.x, dy: origin.y)) } }
@@ -215,8 +215,8 @@ final class Studio {
         out.merge(Tiler.rects(tiled, page.tile, in: area)) { $1 }
         if page.tile.kind == .single {
             let big = tiled.filter { $0.tileHeight == nil }.map(\.id)
-            let front = big.first { $0 == front[page.id] } ?? big.first
-            for id in big where id != front { out[id] = nil }
+            let turn = big.first { $0 == self.front[page.id] } ?? big.first
+            for id in big where id != turn { out[id] = nil }
         }
         return out
     }

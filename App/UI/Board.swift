@@ -68,7 +68,7 @@ private struct Pages: View {
         @Environment(\.accessibilityReduceMotion) private var still
         func body(content: Content) -> some View {
             if turn == .slide || still { content } else {
-                let turn = turn, down = down
+                let turn = self.turn, down = self.down
                 content.scrollTransition(.interactive, axis: down ? .vertical : .horizontal) { view, phase in
                     let away = min(1, abs(phase.value))
                     return view
