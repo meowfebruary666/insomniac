@@ -84,6 +84,35 @@ addEventListener('pointerup', (e) => {
   const touch = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'swipeLeft' : 'swipeRight') : dy < 0 ? 'swipeUp' : 'swipeDown'
   if (wants(was.el, touch)) { was.done = true; report(was.el, touch) }
 }, true)
+
+// Dragging belongs to whatever was pressed until the button is let go, also over the players and on a slow computer.
+let held = null
+const where = (e) => { const box = board.getBoundingClientRect(); return [e.clientX - box.x, e.clientY - box.y] }
+addEventListener('pointerdown', (e) => {
+  if (e.button > 1 || !e.target.matches?.('.handles, .handle, .empty')) return
+  try { e.target.setPointerCapture(e.pointerId) } catch { return }
+  held = { id: e.pointerId, last: null }
+}, true)
+const follow = () => {
+  if (!held?.last) return
+  post(held.last)
+  held.last = null
+}
+addEventListener('pointermove', (e) => {
+  if (held?.id !== e.pointerId) return
+  // Once per picture is enough.
+  if (!held.last) requestAnimationFrame(follow)
+  held.last = { drag: where(e), shift: e.shiftKey }
+}, true)
+const release = (e) => {
+  if (held?.id !== e.pointerId) return
+  follow()
+  held = null
+  post({ drop: where(e), alt: e.altKey })
+}
+addEventListener('pointerup', release, true)
+addEventListener('pointercancel', release, true)
+
 let single
 addEventListener('click', (e) => {
   const el = e.target.closest?.('.widget[data-binds]') ?? (e.target.closest?.('.empty') ? board : null)

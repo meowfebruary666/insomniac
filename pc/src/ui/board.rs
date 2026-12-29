@@ -25,7 +25,6 @@ fn spot(studio: Studio, e: &PointerEvent) -> (f64, f64) {
 #[component]
 pub fn Board() -> Element {
     let studio = use_context::<Studio>();
-    let mut pan = use_signal(|| None::<(f64, f64)>);
     let layout = studio.layout.read();
     let (arranging, endless, overview) = ((studio.arranging)(), studio.endless(), (studio.overview)());
     let camera = (studio.camera)();
@@ -38,7 +37,8 @@ pub fn Board() -> Element {
         use dioxus::html::input_data::MouseButton;
         let button = e.trigger_button();
         if studio.endless() && (button == Some(MouseButton::Primary) || button == Some(MouseButton::Auxiliary)) {
-            pan.set(Some(spot(studio, &e)));
+            let mut hold = studio.hold;
+            hold.set(Some(spot(studio, &e)));
         }
         let (mut picked, mut menu) = (studio.picked, studio.menu);
         picked.set(None);
@@ -85,26 +85,11 @@ pub fn Board() -> Element {
         if let Some(at) = (studio.drawer)() { Drawer { at } }
         if overview { Overview {} }
         if !arranging { Plus {} }
-        // While something is dragged nothing under the mouse may take the movement, least of all the players.
+        // Nothing under the mouse lights up while something is dragged over it. page.js follows the mouse.
         if dragging {
-            div {
-                class: "shield",
-                onpointermove: move |e| { let (x, y) = spot(studio, &e); studio.dragged(x, y, e.modifiers().shift()) },
-                onpointerup: move |e| { let (x, y) = spot(studio, &e); studio.dropped(x, y, e.modifiers().alt()) },
-            }
-        }
-        if let Some(from) = pan() {
-            div {
-                class: "shield panning",
-                onpointermove: move |e| {
-                    let now = spot(studio, &e);
-                    let mut panning = studio.panning;
-                    panning.set(true);
-                    studio.pan(now.0 - from.0, now.1 - from.1);
-                    pan.set(Some(now));
-                },
-                onpointerup: move |_| { pan.set(None); studio.settle() },
-            }
+            div { class: "shield" }
+        } else if (studio.hold)().is_some() {
+            div { class: "shield panning" }
         }
     }
 }
@@ -201,7 +186,7 @@ fn Frame(placed: Placed, page: usize) -> Element {
             if let Some(color) = border {
                 match border2 {
                     Some(second) => rsx! { div { class: "rim", style: "padding: {width}px; --one: {css(color)}; --two: {css(second)}; animation-duration: {spin.max(0.01)}s; animation-play-state: {play};" } },
-                    None => rsx! { div { class: "rim plain", style: "box-shadow: inset 0 0 0 {width}px {css(color)};" } },
+                    None => rsx! { div { class: "rim single", style: "box-shadow: inset 0 0 0 {width}px {css(color)};" } },
                 }
             }
             if arranging { Handles { id, rect, place, picked: (studio.picked)() == Some(id) } }
@@ -309,7 +294,7 @@ fn Dots() -> Element {
     let on = css(chrome.dotOn.unwrap_or(layout.theme.text.with(0.9)));
     let off = css(chrome.dotOff.unwrap_or(layout.theme.text.with(0.35)));
     rsx! {
-        div { class: "dots", style: "top: {chrome.dotsY * 100.0}%; --dot: {chrome.dotSize}px; --on: {on}; --off: {off};",
+        div { class: "page-dots", style: "top: {chrome.dotsY * 100.0}%; --dot: {chrome.dotSize}px; --on: {on}; --off: {off};",
             for at in pages {
                 button { class: if at == (studio.page)() { "on" }, title: layout.pages[at].name.clone(), aria_label: layout.pages[at].name.clone(), onclick: move |_| studio.go(at) }
             }

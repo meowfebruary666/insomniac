@@ -124,7 +124,10 @@ if part == "looks":
     time.sleep(0.6)
     shot("tab-widget")
     do("customise")
-    do("set", "window.solid = 0.4"), do("set", "window.behind = blur")
+    do("set", "window.solid = 0.4")
+    time.sleep(1)
+    shot("see-through-clear")
+    do("set", "window.behind = blur")
     time.sleep(1)
     shot("see-through")
 
@@ -134,7 +137,7 @@ if part == "hands":
     key(0x1B)
     do("start")
     do("customise")
-    where = lambda text: text.split("[pages.1.widgets.1]")[1].split("[")[0]
+    where = lambda text: (text.split("[pages.1.widgets.1]") + [""])[1].split("[")[0]
     before = where(conf())
     drag(120, 500, 260, 560)
     shot("dragged")
@@ -210,11 +213,10 @@ if part == "sound":
     do("page", "2")
     time.sleep(1.5)
     shot("playing")
-    do("page", "1")
+    do("page", "1"), do("set", "habits.soundcloud = on")
     now = json.loads(do("status"))["title"]
     do("next")
-    time.sleep(3)
-    check(json.loads(do("status"))["title"] != now, "next goes on")
+    check(listen("next")["title"] != now, "next goes on")
     do("set", "habits.otherUploads = off")
     print(do("play", "daft punk something about us"))
     listen("youtube-alone", 25)

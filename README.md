@@ -2,6 +2,8 @@
 
 A music player you build yourself, in Apple's Liquid Glass. It starts as a black screen with a plus. Songs come from YouTube Music and SoundCloud.
 
+There is also a [version for PC](pc/README.md), written in Rust.
+
 ## Customising
 
 Tap the plus, or hold two fingers anywhere. Drag widgets to move them, drag the corner to resize, tap one to change it.

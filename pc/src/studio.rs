@@ -82,6 +82,8 @@ pub struct Studio {
     pub camera: Signal<Camera>,
     /// While the mouse moves the camera, it must not glide.
     pub panning: Signal<bool>,
+    /// Where the mouse holds the endless canvas.
+    pub hold: Signal<Option<(f64, f64)>>,
     pub cover: Signal<Option<Color>>,
     /// The widget each page last moved to, for strips and pages that show one at a time.
     pub front: Signal<BTreeMap<u64, u64>>,
@@ -113,6 +115,7 @@ impl Studio {
             canvas: Signal::new(Size { w: 1180.0, h: 720.0 }),
             camera: Signal::new(Camera { x: 590.0, y: 360.0, zoom: 1.0 }),
             panning: Signal::default(),
+            hold: Signal::default(),
             cover: Signal::default(),
             front: Signal::default(),
             called: Signal::default(),
@@ -558,7 +561,23 @@ impl Studio {
         self.pick(id);
         self.drag.set(Some(Drag { id, grip, from: at, start: rect, now: rect, push: (0.0, 0.0) }));
     }
-    pub fn dragged(mut self, x: f64, y: f64, free: bool) {
+    pub fn moved(mut self, x: f64, y: f64, free: bool) {
+        if self.drag.now().is_some() {
+            self.dragged(x, y, free);
+        } else if let Some(from) = self.hold.now() {
+            self.panning.set(true);
+            self.pan(x - from.0, y - from.1);
+            self.hold.set(Some((x, y)));
+        }
+    }
+    pub fn let_go(mut self, x: f64, y: f64, loose: bool) {
+        if self.drag.now().is_some() {
+            self.dropped(x, y, loose);
+        } else if self.hold.write().take().is_some() {
+            self.settle();
+        }
+    }
+    fn dragged(mut self, x: f64, y: f64, free: bool) {
         let Some(drag) = self.drag.now() else { return };
         let zoom = if self.endless() && self.drawer.peek().is_none() { self.camera.peek().zoom } else { 1.0 };
         let (dx, dy) = ((x - drag.from.0) / zoom, (y - drag.from.1) / zoom);
@@ -581,7 +600,7 @@ impl Studio {
         self.drag.set(Some(Drag { now, push, ..drag }));
     }
     /// `loose` pulls a widget out of the tiling and leaves it where it was dropped.
-    pub fn dropped(mut self, x: f64, y: f64, loose: bool) {
+    fn dropped(mut self, x: f64, y: f64, loose: bool) {
         let Some(drag) = self.drag.write().take() else { return };
         let canvas = self.canvas.now();
         let at = self.layout.peek().place(drag.id).map_or(0, |p| p.0);

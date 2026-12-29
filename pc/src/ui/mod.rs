@@ -235,6 +235,10 @@ fn hear(mut studio: Studio, message: &Value) {
         }
     } else if let (Some((dx, dy)), Some((x, y))) = (pair(&message["wheel"]), pair(&message["at"])) {
         wheel(studio, dx, dy, x, y, message["ctrl"] == true, widget);
+    } else if let Some((x, y)) = pair(&message["drag"]) {
+        studio.moved(x, y, message["shift"] == true);
+    } else if let Some((x, y)) = pair(&message["drop"]) {
+        studio.let_go(x, y, message["alt"] == true);
     } else if message["rested"] == true {
         studio.settle();
     } else if let Some(touch) = message["touch"].as_str().and_then(Touch::from_id) {

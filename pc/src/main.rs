@@ -38,6 +38,12 @@ fn main() {
         .with_decorations(false)
         .with_inner_size(LogicalSize::new(w.max(320.0), h.max(200.0)))
         .with_min_inner_size(LogicalSize::new(320.0, 200.0));
+    // Windows paints white behind a see-through window that has its shadow.
+    #[cfg(windows)]
+    {
+        use dioxus::desktop::tao::platform::windows::WindowBuilderExtWindows;
+        builder = builder.with_undecorated_shadow(false);
+    }
     if let Ok(icon) = image::load_from_memory(include_bytes!("../assets/icon.png")) {
         let (w, h) = (icon.width(), icon.height());
         builder = builder.with_window_icon(dioxus::desktop::tao::window::Icon::from_rgba(icon.into_rgba8().into_raw(), w, h).ok());
@@ -86,7 +92,9 @@ fn to_console() {
 fn blur_behind(kind: model::Behind) {
     #[cfg(windows)]
     {
+        use dioxus::desktop::tao::platform::windows::WindowExtWindows;
         use model::Behind;
+        window().window.set_undecorated_shadow(kind != Behind::none);
         let it = &*window().window;
         _ = window_vibrancy::clear_acrylic(it);
         _ = window_vibrancy::clear_mica(it);
