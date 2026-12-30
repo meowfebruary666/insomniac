@@ -50,4 +50,4 @@ flow = canvas
 
 ## Building
 
-`bash scripts/ios.sh build` on a Mac with Xcode 26 or newer and `xcodegen` makes `build/insomniac-unsigned.ipa`. GitHub Actions does the same on every push.
+`bash scripts/ios.sh build` on a Mac with Xcode 26 or newer and `xcodegen` makes `build/insomniac-unsigned.ipa`. GitHub Actions does the same on every push, on two kinds of Mac because one of them is often taken, and then photographs the app, plays songs and turns pages in the simulator.
