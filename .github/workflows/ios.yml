@@ -9,9 +9,14 @@ concurrency:
   group: insomniac-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # GitHub is often short of one kind of Mac, so the app is built on two kinds and whichever comes first will do.
   build:
-    runs-on: macos-15
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26]
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
@@ -19,16 +24,19 @@ jobs:
       - run: bash scripts/ios.sh build
       - uses: actions/upload-artifact@v7
         with:
-          name: insomniac-iPhone-unsigned
+          name: insomniac-iPhone-unsigned-${{ matrix.mac }}
           path: build/insomniac-unsigned.ipa
           if-no-files-found: error
   check:
-    runs-on: macos-15
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        part: [screens, looks, sound]
+        include:
+          - { part: screens, mac: macos-15 }
+          - { part: looks, mac: macos-26 }
+          - { part: sound, mac: macos-26 }
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
