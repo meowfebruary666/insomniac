@@ -49,4 +49,53 @@ final class SwipeTests: XCTestCase {
             if search.exists { XCTAssertLessThan(search.frame.maxY, -400, "round \(round) stopped halfway") }
         }
     }
+
+    // MARK: - The editor
+
+    private func edit(_ tab: String, _ more: [String] = []) {
+        continueAfterFailure = true
+        app.launchArguments = ["-demo", "tide", "-page", "1", "-arrange", "YES", "-tab", tab] + more
+        app.launch()
+        sleep(5)
+    }
+    /// Scrolls the editor until something is there, then taps it.
+    private func press(_ name: String) {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        for _ in 0..<8 where !(row.exists && row.isHittable) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)))
+        }
+        XCTAssertTrue(row.exists, "no \(name)")
+        if row.exists { row.tap() }
+        sleep(1)
+    }
+    func testChangingColours() {
+        edit("theme")
+        press("colour scheme")
+        shoot("edit-scheme")
+        press("panelki")
+        shoot("edit-scheme-on")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'panelki'")).firstMatch.isSelected)
+    }
+    func testChangingEveryWidget() {
+        edit("theme")
+        press("every widget")
+        press("its frame and colours")
+        shoot("edit-every-widget")
+        press("outline, borders")
+        shoot("edit-outline")
+        XCTAssertTrue(app.sliders.firstMatch.exists)
+    }
+    func testMakingAnAnimation() {
+        edit("moves")
+        shoot("edit-moves")
+        press("Make a new one")
+        press("my animation")
+        shoot("edit-animation")
+        press("at 0%")
+        shoot("edit-moment")
+        let slider = app.sliders["left or right"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        if slider.exists { slider.adjust(toNormalizedSliderPosition: 0.8) }
+        shoot("edit-moment-moved")
+    }
 }
