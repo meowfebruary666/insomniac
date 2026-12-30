@@ -119,6 +119,7 @@ struct StepRows: View {
 private struct StepRow: View {
     @Binding var step: Step
     @Environment(Studio.self) private var studio
+    @State private var choosing = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker(selection: $step.action) {
@@ -165,12 +166,16 @@ private struct StepRow: View {
                     ForEach(Clips.sets, id: \.name) { Text($0.name).tag($0.name) }
                 }
             case .set, .swap:
-                NavigationLink("choose the setting") {
-                    SettingPicker { entry in
-                        let now = Config.write(entry.value)
-                        step.name = entry.path + " = " + now + (step.action == .swap ? " | " + other(entry) : "")
+                // A link would take over the whole row, picker and all.
+                Button("Choose the setting", systemImage: "magnifyingglass") { choosing = true }.buttonStyle(.borderless)
+                    .sheet(isPresented: $choosing) {
+                        NavigationStack {
+                            SettingPicker { entry in
+                                let now = Config.write(entry.value)
+                                step.name = entry.path + " = " + now + (step.action == .swap ? " | " + other(entry) : "")
+                            }
+                        }
                     }
-                }
                 TextField(step.action == .swap ? "theme.radius = 12 | 40" : "theme.radius = 12", text: $step.name, axis: .vertical)
                     .font(.system(size: 13, design: .monospaced)).autocorrectionDisabled().textInputAutocapitalization(.never)
             }

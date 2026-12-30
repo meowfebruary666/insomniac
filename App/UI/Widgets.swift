@@ -399,8 +399,12 @@ private struct ControlsWidget: View {
             let looks = widget.options.buttons
             // Sized so every button that shows fits, whatever shape the widget is dragged to.
             let parts = ["shuffle", "back", "play", "next", "repeat"].filter { looks[$0]?.hidden != true }
-            let widths = parts.reduce(0.0) { $0 + ($1 == "play" ? 1.35 : 1) * (looks[$1]?.size ?? 1) * (looks[$1]?.wide ?? 1) * style.keys.size * style.keys.wide }
-            let tallest = parts.map { ($0 == "play" ? 1.35 : 1) * (looks[$0]?.size ?? 1) * style.keys.size }.max() ?? 1
+            // A button's own size counts before the one said for all of them, like in Key.
+            let sizes: [(high: Double, wide: Double)] = parts.map { part in
+                let look = (looks[part] ?? ButtonLook()).over(style.keys), high: Double = (part == "play" ? 1.35 : 1) * look.size
+                return (high, high * look.wide)
+            }
+            let widths: Double = sizes.reduce(0) { $0 + $1.wide }, tallest: Double = max(0.1, sizes.map(\.high).max() ?? 1)
             let gaps = Double(max(0, parts.count - 1)) * 8
             let size = max(12, min((geometry.size.width - gaps - 8) / max(1, widths), (geometry.size.height - 4) / tallest, 56 * widget.look.scale))
             let repeating = music.queue.repeating
@@ -620,7 +624,7 @@ private struct ModuleView: View {
 
 private extension ModuleView {
     @ViewBuilder func sign(_ page: Page, _ number: Int, _ on: Bool) -> some View {
-        let color = on ? style.accent.color : style.text.opacity(0.6)
+        let color: Color = on ? style.accent.color : style.text.opacity(0.6)
         switch module.pagesShow {
         case .dots: Capsule().fill(color).frame(width: on && !upright ? 20 : 8, height: on && upright ? 20 : 8).frame(minWidth: 24, minHeight: 28)
         case .lines: Rectangle().fill(color).frame(width: upright ? 3 : 20, height: upright ? 20 : 3).frame(minWidth: 26, minHeight: 28)
@@ -645,19 +649,21 @@ private struct CoverWidget: View {
     var body: some View {
         GeometryReader { geometry in
             let options = widget.options, pile = min(5, max(0, options.pileUp)), reflects = options.reflect > 0
-            let whole = min(geometry.size.width, geometry.size.height / (reflects ? 1.32 : 1))
-            let side = whole / (1 + Double(pile) * 0.07)
+            let high = Double(geometry.size.height) / (reflects ? 1.32 : 1), whole: Double = min(Double(geometry.size.width), high)
+            let side: Double = whole / (1 + Double(pile) * 0.07)
             let moves = (options.spin || options.beat > 0) && music.playing && !still
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !moves)) { context in
                 let time = context.date.timeIntervalSinceReferenceDate, round = max(0.3, options.spinSeconds)
-                let beat = options.beat > 0 && music.playing ? 1 + options.beat * 0.06 * pow(abs(sin(time.truncatingRemainder(dividingBy: 1000) * Double.pi)), 6) : 1
+                let wave: Double = pow(abs(sin(time.truncatingRemainder(dividingBy: 1000) * Double.pi)), 6)
+                let beat: Double = options.beat > 0 && music.playing ? 1 + options.beat * 0.06 * wave : 1
+                let turn: Double = options.spin ? time.truncatingRemainder(dividingBy: round) / round * 360 : 0
                 VStack(spacing: 4) {
                     ZStack {
                         ForEach(Array(music.queue.upcoming.prefix(pile).enumerated().reversed()), id: \.element.id) { n, entry in
                             Art(address: entry.track.thumb).frame(width: side, height: side).clipShape(.rect(cornerRadius: min(style.radius, side / 2)))
                                 .opacity(0.8 - Double(n) * 0.13).offset(x: side * 0.07 * Double(n + 1)).scaleEffect(1 - Double(n + 1) * 0.06, anchor: .trailing)
                         }
-                        disc(side, options.spin ? time.truncatingRemainder(dividingBy: round) / round * 360 : 0)
+                        disc(side, turn)
                         if options.arm { Arm(color: style.text, down: music.playing).frame(width: side, height: side).animation(.smooth(duration: 0.8), value: music.playing) }
                     }
                     .offset(x: pile == 0 ? 0 : -side * 0.035 * Double(pile))
@@ -849,9 +855,9 @@ private struct SungLines: View {
             .scrollIndicators(.hidden)
             .scrollPosition($spot)
             .mask {
-                let soft = options.lyricsFade ? 0.16 : 0
-                LinearGradient(stops: [.init(color: options.lyricsFade ? .clear : .black, location: 0), .init(color: .black, location: soft), .init(color: .black, location: 1 - soft), .init(color: options.lyricsFade ? .clear : .black, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
+                let soft: Double = options.lyricsFade ? 0.16 : 0, end: Color = options.lyricsFade ? .clear : .black
+                let stops: [Gradient.Stop] = [.init(color: end, location: 0), .init(color: .black, location: soft), .init(color: .black, location: 1 - soft), .init(color: end, location: 1)]
+                LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
             }
             .onScrollPhaseChange { _, new in
                 if [.tracking, .interacting, .decelerating].contains(new) { places.fingers = true } else if places.fingers {
@@ -861,7 +867,7 @@ private struct SungLines: View {
             }
             .onChange(of: now) { if options.lyricsMove == .lines { follow(high * at, .smooth(duration: seconds)) } }
             .onChange(of: music.time) { if options.lyricsMove == .flow, music.playing { follow(high * at, .linear(duration: 0.55), ahead: 0.5) } }
-            .task(id: "\(lines.count) \(Int(high)) \(options.lyricsMove) \(options.lyricsAt)") {
+            .task(id: "\(music.queue.current?.id.uuidString ?? "") \(lines.count) \(Int(high)) \(options.lyricsMove) \(options.lyricsAt)") {
                 // The lines have to be laid out before anything can be found.
                 try? await Task.sleep(for: .seconds(0.15))
                 if !Task.isCancelled, options.lyricsMove != .still { follow(high * at, nil) }

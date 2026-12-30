@@ -8,12 +8,15 @@ There is also a [version for PC](pc/README.md), written in Rust.
 
 Tap the plus, or hold two fingers anywhere. Drag widgets to move them, drag the corner to resize, tap one to change it.
 
-- **Widgets:** search bar, song list, library bar, mini player, cover, title, lyrics, play buttons, single buttons, progress, volume, text, pictures and videos, clock, a cat, panels and docks, your own HTML.
-- **Every widget:** colours, glass, border, shadow, corners, font, size, boldness, spacing, opacity, angle.
-- **Every button:** symbol (or emoji), colours, glass, shape, border, size, hidden or not.
-- **Every piece of text:** wording, colour, font, size, boldness, italics, letter spacing, glow.
-- **Background:** colour, gradient, moving aurora, the song's cover, your photo or video. Each page can have its own.
-- **The desktop:** pages side by side or up and down, or one endless canvas you drag and zoom (the idea is vxwm's). Seven kinds of tiling, gaps, panels and docks on any side, drawers, an overview, page and widget animations.
+- **Widgets:** search bar, song list, library bar, mini player, cover, title, lyrics, play buttons, single buttons, progress, volume, text, pictures and videos, clock, calendar, gauges, dancing bars, a terminal greeting, terminal toys (falling letters, pipes, bonsai, fire and more), a cat, empty boxes, panels and docks, your own HTML.
+- **Every widget, or all at once, or one sort at a time:** colours, glass, gradients, patterns, corners, outlines like arrows and tickets, up to three borders in ten styles, shadows, glow, title bar, tilt, slant, font, size, and another look while music plays.
+- **Every button:** symbol (or emoji) and words, colours, glass, shape, border, size, and other looks while pressed or on.
+- **Every piece of text:** wording, colour, gradient, outline, glow, font, size, boldness, spacing, box, and what happens when it is too long.
+- **Colours:** 66 schemes, 16 colours that change everywhere at once, your own pasted ones, or those of the song's cover.
+- **Animations:** 41 ready-made ones, or your own from as many moments as you like, for widgets, buttons, text, songs, messages, the plus and the page dots.
+- **Lyrics:** move with the song line by line or all the time, fill with colour while sung, and guess the timing when nobody wrote it down.
+- **Background:** colour, gradient, moving aurora, the song's cover, your photos and videos in turns, patterns, or a drawn place: panel blocks in winter, a stairwell, a carpet, space, a poster. Each page can have its own. Snow, rain, petals, scanlines, grain and more go over it.
+- **The desktop:** pages side by side or up and down, or one endless canvas you drag and zoom (the idea is vxwm's). Thirteen kinds of tiling, gaps, panels, islands and docks on any side, drawers, an overview, page and widget animations.
 - **Gestures:** taps, holds and swipes on any widget, and multi-finger gestures, corners and shaking anywhere. Each runs a list of actions.
 - **Rules:** when something happens (a song starts, it is 22:00, the battery is low), do a list of actions.
 - **Every setting:** one searchable list built from the layout itself, and the same as a text config to edit, share and paste.
@@ -42,6 +45,7 @@ flow = canvas
 - Labels block many songs from YouTube's player in other apps. The app then plays the artist's own upload elsewhere, when there is one.
 - Many label songs on SoundCloud only play 30 seconds in other apps. They say "preview".
 - Search uses the private addresses of both websites, so a change on their side can break it.
+- iPhones do not let an app hear what its web players play, so the dancing bars make up their own moves.
 - Lyrics come from lrclib.net, only while a lyrics widget exists.
 
 ## Building
