@@ -125,7 +125,7 @@ struct GaugeView: View {
         let one = color?.color ?? looks.accent.color, two = color2?.color ?? one, empty = track?.color ?? looks.text.opacity(0.18)
         let side = Double(min(size.width, size.height)), line = max(1, min(width, side / 2))
         let paint = LinearGradient(colors: [one, two], startPoint: .leading, endPoint: .trailing)
-        let words = Words(own: look, text: said, size: max(9, min(22, side * 0.15)), weight: 0.3, lines: nil).multilineTextAlignment(.center).minimumScaleFactor(0.5)
+        let words = Words(own: look, text: said, size: max(9, min(22, side * 0.15)), weight: 0.3, lines: nil).multilineTextAlignment(.center).minimumScaleFactor(0.35)
         switch style {
         case .ring, .arc:
             let whole = style == .ring ? 1.0 : 0.75, from = style == .ring ? -90.0 : 135.0
@@ -215,7 +215,7 @@ struct ClockFace: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: [.hands, .rings, .binary].contains(o.clockStyle) ? .center : o.alignment)
                 if o.date {
-                    Words(widget: widget, part: "date", text: Facts.write(date, o.dateFormat, usual: date.formatted(.dateTime.weekday(.wide).day().month(.wide))), size: max(11, side * 0.1), color: style.dim)
+                    Words(widget: widget, part: "date", text: Facts.write(date, o.dateFormat, usual: date.formatted(.dateTime.weekday(.wide).day().month(.wide))), size: max(11, side * 0.1), color: style.dim).minimumScaleFactor(0.5)
                         .frame(maxWidth: .infinity, alignment: [.hands, .rings, .binary].contains(o.clockStyle) ? .center : o.alignment)
                 }
             }
@@ -330,8 +330,14 @@ struct FetchWidget: View {
         TimelineView(.everyMinute) { context in
             GeometryReader { room in
                 let lines = Facts.fill(widget.options.facts, parts(context.date)).components(separatedBy: "\n")
-                let size = max(8, min(Double(room.size.width) / 30, Double(room.size.height) / Double(max(6, lines.count + 2)) / 1.25))
-                HStack(alignment: .top, spacing: size * 1.4) {
+                let picture = widget.options.art.isEmpty ? [] : widget.options.art.components(separatedBy: "\n")
+                let upright = room.size.height > room.size.width * 1.1 && !picture.isEmpty
+                // As big as fits, counted in letters, which are all as wide as each other.
+                let art = Double(picture.map(\.count).max() ?? 0) * 0.62, facts = Double(min(22, max(10, lines.map(\.count).max() ?? 0))) * 0.62 + 3
+                let wide = upright ? max(art, facts) : art + facts + 1.4
+                let rows = Double(lines.count) + 2, high = upright ? rows + Double(picture.count) + 1.4 : max(rows, Double(picture.count))
+                let size = min(22, max(6, min(Double(room.size.width) / wide, Double(room.size.height) / high / 1.3)))
+                (upright ? AnyLayout(VStackLayout(alignment: .leading, spacing: size * 1.4)) : AnyLayout(HStackLayout(alignment: .top, spacing: size * 1.4))) {
                     if !widget.options.art.isEmpty { Words(own: mono("art"), text: widget.options.art, size: size, weight: 0.3, color: style.accent.color, lines: nil).fixedSize() }
                     VStack(alignment: .leading, spacing: size * 0.25) {
                         ForEach(lines.indices, id: \.self) { n in line(lines[n], first: n == 0, size) }

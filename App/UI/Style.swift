@@ -149,6 +149,8 @@ struct Words: View {
     @Environment(\.style) private var style
     @Environment(\.motion) private var motion
     @Environment(\.accessibilityReduceMotion) private var still
+    /// How small it may get, as the view around it said.
+    @Environment(\.minimumScaleFactor) private var least
 
     init(own: TextLook, text: String, size: Double = 15, weight: Double = 0, titled: Bool = false, color: Color? = nil, lines: Int? = 1, sung: Double? = nil) {
         (self.own, self.text, self.size, self.weight, self.titled, self.color, self.lines, self.sung) = (own, text, size, weight, titled, color, lines, sung)
@@ -198,7 +200,7 @@ struct Words: View {
         }
     }
     @ViewBuilder private func painted(_ look: TextLook, _ lines: Int?) -> some View {
-        let words = plain(look).lineLimit(lines).lineSpacing(max(0, look.tall)).minimumScaleFactor(look.long == .shrink ? 0.3 : 1)
+        let words = plain(look).lineLimit(lines).lineSpacing(max(0, look.tall)).minimumScaleFactor(look.long == .shrink ? 0.3 : least)
         let first = look.color?.color ?? color ?? style.text
         let dark: Color = look.shadow?.color ?? .clear, light: Color = look.glow?.color ?? .clear
         let soft: Double = look.shadow == nil ? 0 : max(0, look.shadowBlur), far: Double = look.glow == nil ? 0 : 8 * max(0, look.glowSize)

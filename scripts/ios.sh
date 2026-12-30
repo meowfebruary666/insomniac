@@ -74,7 +74,7 @@ looks)
     for tiling in centre rows whirl deck tabs zoom; do shot "tiling-$tiling" 8 -demo tide -widgets clock,calendar,gauge,fetch -config "pages.1.tile.kind=$tiling"; done
     shot widgets-new 12 -demo dusk -scheme nord -widgets bars,fetch,toy,calendar,gauge -config 'pages.1.tile.kind=grid;pages.1.widgets.3.options.toy=pipes'
     shot widgets-clocks 9 -demo dusk -scheme gruvbox-dark-hard -widgets clock,clock,clock,clock,clock,shape -config 'pages.1.tile.kind=grid;pages.1.widgets.1.options.clockStyle=hands;pages.1.widgets.2.options.clockStyle=rings;pages.1.widgets.3.options.clockStyle=binary;pages.1.widgets.4.options.clockStyle=words;pages.1.widgets.5.options.clockStyle=stacked;pages.1.widgets.6.look.trim.pattern=tiles'
-    shot edit-gauge 8 -demo dusk -widgets gauge -arrange YES -pick gauge ;;
+    shot edit-gauge 8 -demo dusk -widgets gauge -arrange YES -pick gauge -config 'pages.1.tile.kind=grid' ;;
 sound)
     for from in sc yt; do
         shot "$from-playing" 45 -demo dusk -page 1 -find "daft punk one more time" -from $from

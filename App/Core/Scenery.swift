@@ -295,7 +295,7 @@ enum Scenery {
         let mast = wide * dice.from(0.16, 0.4), steel = a.mixed(black, 0.5)
         out.append(Mark(lines: [[p(mast - 46, 850), p(mast, 560), p(mast + 46, 850)], [p(mast - 33, 780), p(mast + 33, 780)], [p(mast - 22, 710), p(mast + 22, 710)], [p(mast - 11, 640), p(mast + 11, 640)]], stroke: steel, width: 5))
         let dish = (0...16).map { n -> CGPoint in let t = Double(n) / 16 * .pi - 0.75; return p(mast + 8 + cos(t + .pi / 2) * -52, 556 + sin(t + .pi / 2) * 52) }
-        out.append(Mark(lines: [dish], fill: light))
+        out.append(Mark(lines: [dish], fill: light.mixed(a, 0.45)))
         out.append(Mark(lines: [oval(mast + 34, 540, 5, 5)], fill: c))
         return out
     }

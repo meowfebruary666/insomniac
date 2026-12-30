@@ -5,10 +5,13 @@ struct Cut: Shape {
     let trim: Trim
     let radius: Double
 
+    /// How far a leaning side leans. Tall widgets lean no further than a finger's width.
+    static func lean(_ size: CGSize) -> Double { min(Double(size.height) * 0.45, Double(size.width) * 0.22, 34) }
+
     func path(in rect: CGRect) -> Path {
         let w = Double(rect.width), h = Double(rect.height)
         guard w > 0, h > 0 else { return Path() }
-        let k = min(h * 0.45, w * 0.22)
+        let k = Cut.lean(rect.size)
         func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: Double(rect.minX) + x, y: Double(rect.minY) + y) }
         switch trim.shape ?? .none {
         case .none: return corners(rect)
@@ -88,6 +91,16 @@ struct Cut: Shape {
 extension Trim {
     /// Whether the outline is anything but plain round corners.
     var cuts: Bool { corner != nil || (shape ?? .none) != .none || topLeft != nil || topRight != nil || bottomLeft != nil || bottomRight != nil }
+    /// Room at the sides, so a leaning outline does not cut through words.
+    func room(_ size: CGSize) -> (left: Double, right: Double) {
+        let k = Cut.lean(size) * 0.7
+        return switch shape ?? .none {
+        case .slant, .slantBack, .tab, .bowl, .hexagon, .chevron: (k, k)
+        case .arrow: (0, k)
+        case .arrowBack: (k, 0)
+        default: (0, 0)
+        }
+    }
     func outline(_ radius: Double) -> AnyShape { cuts ? AnyShape(Cut(trim: self, radius: radius)) : AnyShape(.rect(cornerRadius: max(0, radius))) }
 }
 

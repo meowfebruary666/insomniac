@@ -301,7 +301,7 @@ private struct PageWidgets: View {
             let under = piled && !widget.floats && widget.id != top
             WidgetFrame(widget: widget, canvas: canvas, rect: places[widget.id] ?? .zero,
                         place: page.tile.kind != .free && !widget.floats ? .tile : endless ? .endless : .page,
-                        index: index, under: under ? page.id : nil, level: under ? -Double(tiles.firstIndex(of: widget.id) ?? 0) - 1 : 0)
+                        index: index, under: under ? page.id : nil, level: under ? -Double(tiles.firstIndex(of: widget.id) ?? 0) - 1 : 0, card: piled && !widget.floats)
                 .environment(\.isScrollEnabled, true)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
         }
@@ -573,6 +573,8 @@ struct WidgetFrame: View {
     /// The page whose pile it lies in, under the chosen one.
     var under: UUID?
     var level = 0.0
+    /// Lies in a pile, so what is under it must not shine through.
+    var card = false
     @Environment(Studio.self) private var studio
     @Environment(Music.self) private var music
     @State private var start: CGRect?
@@ -590,11 +592,17 @@ struct WidgetFrame: View {
         let split = widget.kind == .panel && widget.options.islands != .none
         let style = dressed(Style(theme, look, cover: studio.coverColor), sort, restless: moves.lasts)
         let shape = look.trim.outline(min(max(0, style.radius), min(rect.width, rect.height) / 2))
-        let material = split ? Finish.none : style.material
+        let ground: Finish = theme.material == .none ? .regular : theme.material
+        let material: Finish = split ? .none : card && style.material == .none ? ground : style.material
         let bare = split || material == .none && look.border == nil && look.trim.fill2 == nil
         // The theme's border goes around widgets that have a body, not around loose words and buttons.
         let border = split ? nil : look.border ?? (bare ? nil : theme.border)
-        let head = look.head, kind = head.kind ?? .none, title = Facts.fill(head.says ?? "{widget}", ["widget": widget.kind.name, "song": music.track?.title ?? "", "artist": music.track?.artist ?? ""])
+        let head = look.head, tall = max(8, head.height ?? 30)
+        // A bar would leave nothing of a widget this low.
+        let kind: Head.Kind = head.kind == .bar && Double(rect.height) < tall + 40 ? .none : head.kind ?? .none
+        let filled: Bool = [.cover, .picture, .shape, .code, .toy].contains(widget.kind)
+        let sides: (left: Double, right: Double) = filled ? (0, 0) : look.trim.room(rect.size)
+        let title = Facts.fill(head.says ?? "{widget}", ["widget": widget.kind.name, "song": music.track?.title ?? "", "artist": music.track?.artist ?? ""])
         // Loose glass buttons cast a shadow past their widget, which would otherwise end in a straight line.
         let loose = bare && [.controls, .button, .panel].contains(widget.kind)
         let frame = Dressed(shape: shape, trim: split ? Trim() : look.trim, material: material, tint: style.glass, border: border, border2: look.border2 ?? (look.border == nil ? theme.border2 : nil),
@@ -603,7 +611,7 @@ struct WidgetFrame: View {
         VStack(spacing: 0) {
             if kind == .bar, !(head.below ?? false) { HeadBar(head: head, title: title) }
             WidgetBody(widget: worn(look, sort)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(EdgeInsets(top: look.trim.padTop ?? 0, leading: look.trim.padLeft ?? 0, bottom: look.trim.padBottom ?? 0, trailing: look.trim.padRight ?? 0))
+                .padding(EdgeInsets(top: look.trim.padTop ?? 0, leading: look.trim.padLeft ?? sides.left, bottom: look.trim.padBottom ?? 0, trailing: look.trim.padRight ?? sides.right))
             if kind == .bar, head.below ?? false { HeadBar(head: head, title: title) }
         }
             .environment(\.style, style)
