@@ -197,10 +197,14 @@ final class Music {
         engine.load(track)
         // A player that never starts must say so instead of sitting at 0:00.
         watchdog?.cancel()
+        let patience = min(60, max(3, habits.patience))
         watchdog = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(15))
+            try? await Task.sleep(for: .seconds(patience))
             // SoundCloud sometimes says it plays while nothing moves.
-            if !Task.isCancelled, let self, state == .loading || state == .playing && time == 0 { handle(.failed, why: .whyStuck) }
+            if !Task.isCancelled, let self, state == .loading || state == .playing && time == 0 {
+                engine.reset()
+                handle(.failed, why: .whyStuck)
+            }
         }
     }
     private func handle(_ event: Engine.Event, why: Notice = .whyBroken) {
@@ -224,7 +228,7 @@ final class Music {
         case .refused: Task { await tryOther(track, why: .whyRefused) }
         case .failed:
             // One upload's problem is not the song's. Try the others before giving up.
-            if standIn != nil || others == nil && habits.otherUploads {
+            if standIn != nil || others == nil && (habits.otherUploads || habits.anyUpload) {
                 Task { await tryOther(track, why: why) }
                 return
             }
@@ -247,7 +251,7 @@ final class Music {
         watchdog?.cancel()
         state = .loading
         if others == nil {
-            let found = habits.otherUploads ? await Search.otherVersions(of: track) : []
+            let found = habits.otherUploads || habits.anyUpload ? await Search.otherVersions(of: track, own: habits.otherUploads, any: habits.anyUpload) : []
             // Another song may have been picked meanwhile.
             guard queue.current?.id == entry else { return }
             others = found.filter { $0.id != standIn?.id }
@@ -259,7 +263,7 @@ final class Music {
         others?.removeFirst()
         standIn = next
         (time, duration) = (0, next.duration)
-        say(.otherVersion, ["song": track.title, "from": track.source.name, "source": next.source == .youtube ? "YouTube" : next.source.name])
+        say(Search.isSame(next, as: track) ? .otherVersion : .anyVersion, ["song": track.title, "from": track.source.name, "who": next.artist, "source": next.source == .youtube ? "YouTube" : next.source.name])
         sound(next)
     }
 

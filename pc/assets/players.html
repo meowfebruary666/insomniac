@@ -10,7 +10,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
 #sc{position:absolute;left:-400px;bottom:0;width:300px;height:166px;border:0}
 </style>
 <div id="yt"><div id="yt-frame"></div></div>
-<iframe id="sc" title="SoundCloud player" allow="autoplay"></iframe>
+<iframe id="sc" title="SoundCloud player" allow="autoplay; encrypted-media"></iframe>
 <script>
 // One interface over the two official embedded players. Every message carries the number of the song it is about.
 let now = { n: 0, source: '', ref: '' }
@@ -118,6 +118,13 @@ const orders = {
   },
   // Starts a player before its first song, so the first click does not wait for it.
   warm: ({ source, ref }) => { engine(source, ref).catch(() => {}) },
+  // A SoundCloud player that hangs stays that way, so the next song gets a new one.
+  reset() {
+    const old = document.getElementById('sc'), fresh = old.cloneNode()
+    fresh.removeAttribute('src')
+    old.replaceWith(fresh)
+    ready.sc = starting.sc = null
+  },
   play: () => ready[now.source]?.play(),
   pause: () => ready[now.source]?.pause(),
   seek: ({ to }) => ready[now.source]?.seek(to),
@@ -125,4 +132,9 @@ const orders = {
 }
 addEventListener('message', (e) => { if (e.source === parent && orders[e.data?.order]) orders[e.data.order](e.data) })
 parent.postMessage({ player: true, n: 0, open: true }, '*')
+// Many label songs are copy-protected and need one of these from the browser.
+const lock = [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]
+Promise.all(['com.widevine.alpha', 'com.microsoft.playready.recommendation'].map((name) =>
+  Promise.resolve().then(() => navigator.requestMediaKeySystemAccess(name, lock)).then(() => name, () => null)))
+  .then((all) => parent.postMessage({ player: true, n: 0, unlocks: all.filter(Boolean) }, '*'))
 </script>

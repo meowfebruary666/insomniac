@@ -52,20 +52,35 @@ enum Search {
 
     // MARK: The same song elsewhere
 
-    /// Labels keep many songs out of other apps. These are the artist's own other uploads of the same recording, which may be allowed.
-    static func otherVersions(of track: Track) async -> [Track] {
+    /// Labels keep many songs out of other apps. These are other uploads of the same recording, which may be allowed: the artist's own first, then anybody's.
+    static func otherVersions(of track: Track, own: Bool, any: Bool) async -> [Track] {
         let query = "\(track.artist) \(track.title)"
         async let first = attempt { try await soundCloud(query) }
         async let second = attempt { try await youTube(query, only: videos) }
         let (sc, yt) = await (first ?? [], second ?? [])
-        return [sc, yt].flatMap { found in
-            found.filter { isSame($0, as: track) }.sorted { abs($0.duration - track.duration) < abs($1.duration - track.duration) }.prefix(2)
-        }
+        return rank([sc, yt], for: track, own: own, any: any)
     }
+    static func rank(_ found: [[Track]], for track: Track, own: Bool, any: Bool) -> [Track] {
+        func pick(_ wanted: (Track) -> Bool) -> [Track] {
+            found.flatMap { $0.filter(wanted).sorted { abs($0.duration - track.duration) < abs($1.duration - track.duration) }.prefix(2) }
+        }
+        return (own ? pick { isSame($0, as: track) } : []) + (any ? pick { !isSame($0, as: track) && isCopy($0, of: track) } : [])
+    }
+    /// Somebody else's upload of the very same recording: it names the artist and the song, says nothing else, and is as long.
+    static func isCopy(_ other: Track, of track: Track) -> Bool {
+        guard other.id != track.id, !other.preview, abs(other.duration - track.duration) <= 4 else { return false }
+        let wanted = words(withoutBrackets(track.title)), artist = words(track.artist.components(separatedBy: CharacterSet(charactersIn: ",&")).first ?? "")
+        let title = words(other.title)
+        guard !wanted.isEmpty, !artist.isEmpty, wanted.union(artist).isSubset(of: title) else { return false }
+        return title.isSubset(of: words(track.title).union(words(track.artist)).union(plain))
+    }
+    /// Words that say nothing about how a song sounds.
+    private static let plain: Set<String> = ["official", "video", "audio", "music", "lyrics", "lyric", "hd", "hq", "4k", "original", "full", "song", "track", "with", "by", "the", "remastered"]
+    private static func withoutBrackets(_ text: String) -> String { text.replacingOccurrences(of: #"[(\[].*?[)\]]"#, with: " ", options: .regularExpression) }
 
     static func isSame(_ other: Track, as track: Track) -> Bool {
         guard other.id != track.id, !other.preview, abs(other.duration - track.duration) <= 15 else { return false }
-        let wanted = words(track.title.replacingOccurrences(of: #"[(\[].*?[)\]]"#, with: " ", options: .regularExpression))
+        let wanted = words(withoutBrackets(track.title))
         let artist = words(track.artist.components(separatedBy: CharacterSet(charactersIn: ",&")).first ?? "")
         let title = words(other.title)
         guard !wanted.isEmpty, wanted.isSubset(of: title), !artist.isEmpty, artist.isSubset(of: words(other.artist)) else { return false }
@@ -74,7 +89,7 @@ enum Search {
     }
     private static let changed: Set<String> = [
         "remix", "cover", "live", "karaoke", "instrumental", "slowed", "sped", "speed", "nightcore", "reverb", "8d", "acoustic", "mashup",
-        "bootleg", "edit", "flip", "loop", "reaction", "tutorial", "piano", "tribute", "vip", "rework", "mix", "acapella", "bass", "boosted", "concert", "session", "scenes",
+        "bootleg", "edit", "flip", "loop", "reaction", "tutorial", "piano", "tribute", "vip", "rework", "mix", "acapella", "bass", "boosted", "concert", "session", "scenes", "remake", "version",
     ]
     private static func words(_ text: String) -> Set<String> {
         let plain = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()

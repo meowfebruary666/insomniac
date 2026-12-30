@@ -84,6 +84,8 @@ final class Engine: NSObject {
         call("players.load(n, source, ref)", ["n": number, "source": track.source.rawValue, "ref": track.ref])
     }
     func warm(_ track: Track) { call("players.warm(source, ref)", ["source": track.source.rawValue, "ref": track.ref]) }
+    /// Throws away a SoundCloud player that hangs.
+    func reset() { call("players.reset()") }
     func play() { call("players.play()") }
     func pause() { call("players.pause()") }
     func seek(_ seconds: Double) { call("players.seek(s)", ["s": seconds]) }

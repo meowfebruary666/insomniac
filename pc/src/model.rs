@@ -927,6 +927,8 @@ settings! {
         youtube: bool = true, "search YouTube Music";
         soundcloud: bool = true, "search SoundCloud";
         otherUploads: bool = true, "try the artist's other uploads";
+        anyUpload: bool = true, "then anybody's upload of the same recording";
+        patience: f64 = 10.0, "wait for a song to start (seconds)" in 3.0..60.0;
         skipBroken: bool = true, "skip songs that do not play";
         goOn: bool = true, "go on to the next song";
         restartAfter: f64 = 3.0, "previous restarts after (seconds)" in 0.0..60.0;

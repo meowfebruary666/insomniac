@@ -593,6 +593,10 @@ struct Habits: Codable, Equatable {
     var soundcloud = true
     /// Play another upload by the artist when a song cannot be played here.
     var otherUploads = true
+    /// After those, anybody's upload of the very same recording.
+    var anyUpload = true
+    /// Seconds a song gets to start before something else is tried.
+    var patience = 10.0
     var skipBroken = true
     /// Go on to the next song when one ends.
     var goOn = true

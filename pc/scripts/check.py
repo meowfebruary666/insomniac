@@ -309,6 +309,12 @@ if part == "sound":
     after = listen("next")
     check(after["url"] != now and after["time"] > 5, "next goes on")
     do("set", "habits.otherUploads = off")
+    do("set", "habits.anyUpload = off")
+    # A copy-protected song, with nothing to fall back on. Whether it plays depends on the computer, so this only tells.
+    do("set", "habits.youtube = off")
+    print(do("play", "a-ha take on me"))
+    print("protected:", listen("protected", 15).get("time", 0) > 5, flush=True)
+    do("set", "habits.youtube = on")
     print(do("play", "daft punk something about us"))
     listen("youtube-alone", 25)
 

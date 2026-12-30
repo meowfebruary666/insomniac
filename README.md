@@ -42,7 +42,7 @@ flow = canvas
 
 - Needs iOS 26 or newer.
 - YouTube only allows its own visible player, so its video sits on the cover, or floats when a page has no cover of at least 200 points. Its look cannot be changed.
-- Labels block many songs from YouTube's player in other apps. The app then plays the artist's own upload elsewhere, when there is one.
+- Labels block many songs from YouTube's player in other apps. The app then plays another upload of the same recording, the artist's own first.
 - Many label songs on SoundCloud only play 30 seconds in other apps. They say "preview".
 - Search uses the private addresses of both websites, so a change on their side can break it.
 - iPhones do not let an app hear what its web players play, so the dancing bars make up their own moves.

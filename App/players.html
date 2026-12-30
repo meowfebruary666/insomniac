@@ -10,7 +10,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
 #sc{position:absolute;left:-400px;bottom:0;width:300px;height:166px;border:0}
 </style>
 <div id="yt"><div id="yt-frame"></div></div>
-<iframe id="sc" title="SoundCloud player" allow="autoplay"></iframe>
+<iframe id="sc" title="SoundCloud player" allow="autoplay; encrypted-media"></iframe>
 <script>
 // One interface over the two official embedded players. Every message carries the number of the song it is about.
 let now = { n: 0, source: '', ref: '' }
@@ -114,6 +114,13 @@ window.players = {
   },
   // Starts a player before its first song, so the first tap does not wait for it.
   warm: (source, ref) => { engine(source, ref).catch(() => {}) },
+  // A SoundCloud player that hangs stays that way, so the next song gets a new one.
+  reset() {
+    const old = document.getElementById('sc'), fresh = old.cloneNode()
+    fresh.removeAttribute('src')
+    old.replaceWith(fresh)
+    ready.sc = starting.sc = null
+  },
   play: () => ready[now.source]?.play(),
   pause: () => ready[now.source]?.pause(),
   seek: (s) => ready[now.source]?.seek(s),

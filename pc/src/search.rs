@@ -41,6 +41,9 @@ pub struct Track {
     /// How long the whole song is, when only a part of it plays.
     #[serde(default)]
     pub full: f64,
+    /// Copy-protected, so it only plays where the browser can unlock it.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -78,21 +81,45 @@ fn interleave(a: Vec<Track>, b: Vec<Track>) -> Vec<Track> {
 
 // MARK: The same song elsewhere
 
-/// Labels keep many songs out of other apps. These are the artist's own other uploads of the same recording, which may be allowed.
-pub async fn other_versions(track: &Track) -> Vec<Track> {
+/// Labels keep many songs out of other apps. These are other uploads of the same recording, which may be allowed: the artist's own first, then anybody's.
+pub async fn other_versions(track: &Track, own: bool, any: bool) -> Vec<Track> {
     let query = format!("{} {}", track.artist, track.title);
     let (sc, yt) = tokio::join!(sound_cloud(&query), you_tube(&query, VIDEOS));
-    [sc, yt]
-        .into_iter()
-        .flat_map(|found| {
-            let mut same: Vec<Track> = found.unwrap_or_default().into_iter().filter(|t| is_same(t, track)).collect();
-            same.sort_by(|a, b| (a.duration - track.duration).abs().total_cmp(&(b.duration - track.duration).abs()));
-            same.truncate(2);
-            same
-        })
-        .collect()
+    rank(&[sc.unwrap_or_default(), yt.unwrap_or_default()], track, own, any)
 }
-fn is_same(other: &Track, track: &Track) -> bool {
+fn rank(found: &[Vec<Track>], track: &Track, own: bool, any: bool) -> Vec<Track> {
+    let pick = |wanted: &dyn Fn(&Track) -> bool| -> Vec<Track> {
+        let mut all = vec![];
+        for from in found {
+            let mut same: Vec<Track> = from.iter().filter(|t| wanted(t)).cloned().collect();
+            same.sort_by(|a, b| (a.locked, (a.duration - track.duration).abs()).partial_cmp(&(b.locked, (b.duration - track.duration).abs())).unwrap_or(std::cmp::Ordering::Equal));
+            same.truncate(2);
+            all.extend(same);
+        }
+        all
+    };
+    let mut all = if own { pick(&|t| is_same(t, track)) } else { vec![] };
+    if any {
+        all.extend(pick(&|t| !is_same(t, track) && is_copy(t, track)));
+    }
+    all
+}
+/// Somebody else's upload of the very same recording: it names the artist and the song, says nothing else, and is as long.
+fn is_copy(other: &Track, track: &Track) -> bool {
+    if other.id == track.id || other.preview || other.locked || (other.duration - track.duration).abs() > 4.0 {
+        return false;
+    }
+    let wanted = words(&without_brackets(&track.title));
+    let artist = words(track.artist.split([',', '&']).next().unwrap_or(""));
+    let title = words(&other.title);
+    !wanted.is_empty() && !artist.is_empty() && wanted.is_subset(&title) && artist.is_subset(&title) && {
+        let own = &words(&track.title) | &words(&track.artist);
+        title.iter().all(|w| own.contains(w) || PLAIN.contains(&w.as_str()))
+    }
+}
+/// Words that say nothing about how a song sounds.
+const PLAIN: [&str; 17] = ["official", "video", "audio", "music", "lyrics", "lyric", "hd", "hq", "4k", "original", "full", "song", "track", "with", "by", "the", "remastered"];
+pub fn is_same(other: &Track, track: &Track) -> bool {
     if other.id == track.id || other.preview || (other.duration - track.duration).abs() > 15.0 {
         return false;
     }
@@ -204,6 +231,7 @@ fn parse_youtube(json: &Value) -> Vec<Track> {
                 thumb,
                 url: format!("https://music.youtube.com/watch?v={id}"),
                 preview: false,
+                locked: false,
                 full: 0.0,
             })
         })
@@ -271,6 +299,7 @@ fn parse_soundcloud(json: &Value) -> Vec<Track> {
                 url: url.into(),
                 preview: item["policy"] == "SNIP",
                 full: (item["full_duration"].as_f64().unwrap_or(0.0) / 1000.0).round(),
+                locked: item["media"]["transcodings"].as_array().is_some_and(|all| !all.is_empty() && all.iter().all(|t| t["format"]["protocol"].as_str().is_some_and(|p| p.contains("encrypted")))),
             })
         })
         .collect();
@@ -440,7 +469,7 @@ pub mod tests {
     use super::*;
 
     pub fn track(id: &str, title: &str, artist: &str, duration: f64) -> Track {
-        Track { id: id.into(), source: Source::SoundCloud, reference: id.into(), title: title.into(), artist: artist.into(), duration, art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: 0.0 }
+        Track { id: id.into(), source: Source::SoundCloud, reference: id.into(), title: title.into(), artist: artist.into(), duration, art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: 0.0, locked: false }
     }
 
     #[test]
@@ -450,6 +479,16 @@ pub mod tests {
         assert!(!is_same(&track("3", "Halo (Slowed)", "Beyonce", 262.0), &song));
         assert!(!is_same(&track("4", "Halo", "Some Fan", 261.0), &song));
         assert!(!is_same(&track("5", "Halo", "Beyonce", 300.0), &song));
+        // Others may help out, but only with the very same recording.
+        assert!(is_copy(&track("6", "Beyoncé - Halo (Official Video)", "Some Fan", 262.0), &song));
+        assert!(!is_copy(&track("7", "Beyoncé - Halo (Kygo Remix)", "Some Fan", 261.0), &song));
+        assert!(!is_copy(&track("8", "Beyoncé - Halo", "Some Fan", 270.0), &song));
+        assert!(!is_copy(&track("9", "Halo", "Some Fan", 261.0), &song));
+        let locked = Track { locked: true, ..track("10", "Halo", "Beyonce", 261.0) };
+        let found = [vec![track("6", "Beyoncé - Halo", "Some Fan", 262.0), locked, track("2", "Halo", "Beyonce", 259.0)]];
+        let ids = |own, any| rank(&found, &song, own, any).into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(true, true), ["2", "10", "6"]);
+        assert_eq!((ids(true, false).len(), ids(false, true)), (2, vec!["6".to_string()]));
     }
     #[test]
     fn reads_both_websites() {
@@ -464,6 +503,8 @@ pub mod tests {
         let item = |id: u64, policy: &str| json!({ "id": id, "title": "T", "permalink_url": "https://soundcloud.com/a/b", "policy": policy, "embeddable_by": "all", "duration": 61400, "artwork_url": "https://i/x-large.jpg", "user": { "username": "U" } });
         let found = parse_soundcloud(&json!({ "collection": [item(1, "SNIP"), item(2, "ALLOW"), item(3, "BLOCK")] }));
         assert_eq!(found.iter().map(|t| (t.reference.as_str(), t.preview, t.duration)).collect::<Vec<_>>(), [("2", false, 61.0), ("1", true, 61.0)]);
+        let media = |protocols: &[&str]| parse_soundcloud(&json!({ "collection": [{ "id": 1, "title": "T", "permalink_url": "https://soundcloud.com/a/b", "embeddable_by": "all", "media": { "transcodings": protocols.iter().map(|p| json!({ "format": { "protocol": p } })).collect::<Vec<_>>() } }] }))[0].locked;
+        assert_eq!([media(&["cbc-encrypted-hls", "ctr-encrypted-hls"]), media(&["hls", "ctr-encrypted-hls"]), media(&[])], [true, false, false]);
         assert_eq!(client_id(&format!(r#"x"apiClient","data":{{"id":"{}"}}"#, "a".repeat(32))).unwrap().len(), 32);
     }
     #[test]

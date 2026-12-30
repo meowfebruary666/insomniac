@@ -270,6 +270,14 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(Search.isSame(song("One More Time", "Daft Punk", 321, preview: true), as: track))
         XCTAssertFalse(Search.isSame(song("One More Time (Live)", "Daft Punk", 321), as: track))
         XCTAssertFalse(Search.isSame(song("Around the World", "Daft Punk", 321), as: track))
+        // Others may help out, but only with the very same recording.
+        let fan = song("Daft Punk - One More Time (Official Audio)", "some fan", 321), own = song("One More Time (Official Video)", "Daft Punk", 323)
+        XCTAssertTrue(Search.isCopy(fan, of: track))
+        XCTAssertFalse(Search.isCopy(song("Daft Punk - One More Time (Valmer Edit)", "some fan", 321), of: track))
+        XCTAssertFalse(Search.isCopy(song("Daft Punk - One More Time", "some fan", 330), of: track))
+        XCTAssertFalse(Search.isCopy(song("One More Time", "some fan", 321), of: track))
+        XCTAssertEqual(Search.rank([[fan, own]], for: track, own: true, any: true).map(\.artist), ["Daft Punk", "some fan"])
+        XCTAssertEqual(Search.rank([[fan, own]], for: track, own: false, any: true).map(\.artist), ["some fan"])
     }
 
     func testLyrics() throws {

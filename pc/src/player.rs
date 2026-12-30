@@ -75,6 +75,10 @@ struct Inner {
     sleep: Option<u64>,
     waiting: Vec<Value>,
     ready: bool,
+    /// The browser says it can unlock nothing.
+    no_keys: bool,
+    /// A protected song hung here before, so the next one gets less time.
+    locks_hang: bool,
     log: Vec<String>,
 }
 
@@ -329,15 +333,25 @@ impl Music {
     fn sound(mut self, track: &Track) {
         self.inner.with_mut(|i| (i.number, i.started) = (i.number + 1, Some(Instant::now())));
         let number = self.inner.peek().number;
+        let (locked, hangs) = (track.locked, self.inner.peek().locks_hang);
+        if locked && self.inner.peek().no_keys {
+            self.log("locked".into());
+            return self.failed(Notice::whyLocked);
+        }
+        let patience = self.habits.peek().patience.clamp(3.0, 60.0);
+        let patience = if locked && hangs { patience.min(4.0) } else { patience };
         self.sound_level();
         self.order(json!({ "order": "load", "n": number, "source": track.source.id(), "ref": track.reference }));
         // A player that never starts must say so instead of sitting at 0:00.
         spawn_forever(async move {
-            sleep(Duration::from_secs(15)).await;
+            sleep(Duration::from_secs_f64(patience)).await;
             let state = self.state.now();
             // SoundCloud sometimes says it plays while nothing moves.
             if self.inner.peek().number == number && (state == State::Loading || state == State::Playing && self.time.now() == 0.0) {
-                self.failed(Notice::whyStuck);
+                self.log(format!("stuck{}", if locked { ", locked" } else { "" }));
+                self.inner.write().locks_hang |= locked;
+                self.order(json!({ "order": "reset" }));
+                self.failed(if locked { Notice::whyLocked } else { Notice::whyStuck });
             }
         });
     }
@@ -356,6 +370,10 @@ impl Music {
             self.inner.write().ready = true;
             let waiting = std::mem::take(&mut self.inner.write().waiting);
             return waiting.into_iter().for_each(|o| self.order(o));
+        }
+        if let Some(unlocks) = message["unlocks"].as_array() {
+            self.inner.write().no_keys = unlocks.is_empty();
+            return self.log(format!("unlocks: {}", message["unlocks"]));
         }
         if message["n"].as_u64() != Some(self.inner.peek().number) || self.queue.peek().current().is_none() {
             return;
@@ -401,7 +419,7 @@ impl Music {
     }
     fn failed(mut self, why: Notice) {
         // One upload's problem is not the song's. Try the others before giving up.
-        if self.stand_in.peek().is_some() || self.inner.peek().others.is_none() && self.habits.peek().otherUploads {
+        if self.stand_in.peek().is_some() || self.inner.peek().others.is_none() && self.looks_elsewhere() {
             return self.try_other(why);
         }
         let Some(track) = self.track() else { return };
@@ -418,6 +436,9 @@ impl Music {
             self.say(Notice::songFailed, &parts);
         }
     }
+    fn looks_elsewhere(self) -> bool {
+        self.habits.peek().otherUploads || self.habits.peek().anyUpload
+    }
     fn try_other(mut self, why: Notice) {
         let Some((entry, track)) = self.queue.peek().current().map(|e| (e.id, e.track.clone())) else { return };
         self.inner.with_mut(|i| {
@@ -428,13 +449,17 @@ impl Music {
         self.state.set(State::Loading);
         spawn_forever(async move {
             if self.inner.peek().others.is_none() {
-                let found = if self.habits.peek().otherUploads { search::other_versions(&track).await } else { vec![] };
+                let (own, any) = (self.habits.peek().otherUploads, self.habits.peek().anyUpload);
+                let found = if own || any { search::other_versions(&track, own, any).await } else { vec![] };
                 // Another song may have been picked meanwhile.
                 if !self.is_on(entry) {
                     return;
                 }
                 let tried = self.stand_in.peek().as_ref().map(|t| t.id.clone());
                 self.inner.write().others = Some(found.into_iter().filter(|t| Some(&t.id) != tried.as_ref()).collect());
+            }
+            if self.inner.peek().no_keys {
+                self.inner.with_mut(|i| i.others.iter_mut().for_each(|all| all.retain(|t| !t.locked)));
             }
             let next = self.inner.write().others.as_mut().filter(|o| !o.is_empty()).map(|o| o.remove(0));
             let Some(next) = next else {
@@ -444,7 +469,8 @@ impl Music {
             self.time.set(0.0);
             self.duration.set(next.duration);
             self.fit_lyrics();
-            self.say(Notice::otherVersion, &[("song", &track.title), ("from", track.source.name()), ("source", if next.source == Source::YouTube { "YouTube" } else { next.source.name() })]);
+            let theirs = search::is_same(&next, &track);
+            self.say(if theirs { Notice::otherVersion } else { Notice::anyVersion }, &[("song", &track.title), ("from", track.source.name()), ("who", &next.artist), ("source", if next.source == Source::YouTube { "YouTube" } else { next.source.name() })]);
             self.sound(&next);
             self.stand_in.set(Some(next));
         });
@@ -476,7 +502,7 @@ impl Music {
     #[cfg(debug_assertions)]
     pub fn rehearse(mut self, guess: bool) {
         let words = "The kettle hums, the hallway light is low\nNine floors of windows and nowhere to go\nSnow on the wires and salt on the stairs\nSomebody's radio, nobody cares\n\nOh, leave one window on for me\nI'm coming home on the last trolley\nCount every light until it's three\nAnd leave one window on for me\n\nThe lift is broken, it was broken before\nTwo cats are guarding the basement door\nA coat on the hook and tea gone cold\nWe were the future, or so we were told";
-        let track = |n: usize| Track { id: format!("rehearsal-{n}"), title: ["One Window On", "Last Trolley", "Salt on the Stairs", "Nobody's Radio", "Tea Gone Cold", "Two Cats"][n].into(), artist: "The Rehearsal".into(), duration: 60.0, source: Source::SoundCloud, reference: String::new(), art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: Default::default() };
+        let track = |n: usize| Track { id: format!("rehearsal-{n}"), title: ["One Window On", "Last Trolley", "Salt on the Stairs", "Nobody's Radio", "Tea Gone Cold", "Two Cats"][n].into(), artist: "The Rehearsal".into(), duration: 60.0, source: Source::SoundCloud, reference: String::new(), art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: Default::default(), locked: false };
         let mut time = 1.0;
         let lines = words.lines().enumerate().map(|(n, line)| { let at = time; time += 2.0 + (n % 3) as f64; (at, line.to_string()) }).collect();
         self.queue.write().play((0..6).map(track).collect(), 0);

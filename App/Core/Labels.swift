@@ -529,6 +529,8 @@ enum Labels {
     youtube | search YouTube Music
     soundcloud | search SoundCloud
     otherUploads | try the artist's other uploads
+    anyUpload | then anybody's upload of the same recording
+    patience | wait for a song to start (seconds) | 3 60
     skipBroken | skip songs that do not play
     goOn | go on to the next song
     restartAfter | previous restarts after (seconds) | 0 60
