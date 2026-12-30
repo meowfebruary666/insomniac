@@ -95,7 +95,13 @@ final class SwipeTests: XCTestCase {
         shoot("edit-moment")
         let slider = app.sliders["left or right"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        if slider.exists { slider.adjust(toNormalizedSliderPosition: 0.8) }
+        // Away from the bottom edge, where a finger would leave the app.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66)))
+        sleep(1)
+        let before = slider.value as? String
+        slider.adjust(toNormalizedSliderPosition: 0.65)
+        sleep(1)
         shoot("edit-moment-moved")
+        XCTAssertNotEqual(slider.value as? String, before, "the slider does not move")
     }
 }

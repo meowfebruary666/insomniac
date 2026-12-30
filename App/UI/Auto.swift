@@ -305,6 +305,10 @@ struct ClipPreview: View {
                 .overlay { Image(systemName: "music.note").font(.system(size: 32, weight: .semibold)).foregroundStyle(.background) }
                 .modifier(Posed(pose: held ?? pose(context.date), anchor: clip?.origin.point ?? .center, dyes: true))
         }
+        .background {
+            // Where it ends up, so a moment that cannot be seen still has a place.
+            if held != nil { RoundedRectangle(cornerRadius: 18).strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])).frame(width: 84, height: 84) }
+        }
         .frame(maxWidth: .infinity).frame(height: 170).clipped().accessibilityHidden(true)
     }
     private func pose(_ date: Date) -> Pose {
