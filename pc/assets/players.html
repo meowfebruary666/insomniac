@@ -132,9 +132,10 @@ const orders = {
 }
 addEventListener('message', (e) => { if (e.source === parent && orders[e.data?.order]) orders[e.data.order](e.data) })
 parent.postMessage({ player: true, n: 0, open: true }, '*')
-// Many label songs are copy-protected and need one of these from the browser.
+// Many label songs are copy-protected and need one of the first two from the browser.
+// Every browser has the third, so when that is missing too the question itself went wrong.
 const lock = [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]
-Promise.all(['com.widevine.alpha', 'com.microsoft.playready.recommendation'].map((name) =>
+Promise.all(['com.widevine.alpha', 'com.microsoft.playready.recommendation', 'org.w3.clearkey'].map((name) =>
   Promise.resolve().then(() => navigator.requestMediaKeySystemAccess(name, lock)).then(() => name, () => null)))
   .then((all) => parent.postMessage({ player: true, n: 0, unlocks: all.filter(Boolean) }, '*'))
 </script>

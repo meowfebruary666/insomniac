@@ -372,7 +372,8 @@ impl Music {
             return waiting.into_iter().for_each(|o| self.order(o));
         }
         if let Some(unlocks) = message["unlocks"].as_array() {
-            self.inner.write().no_keys = unlocks.is_empty();
+            // Only an answer that names nothing but the one every browser has is a real no.
+            self.inner.write().no_keys = unlocks.len() == 1 && unlocks[0] == "org.w3.clearkey";
             return self.log(format!("unlocks: {}", message["unlocks"]));
         }
         if message["n"].as_u64() != Some(self.inner.peek().number) || self.queue.peek().current().is_none() {

@@ -277,6 +277,11 @@ if part == "sound":
         print(json.dumps(last), flush=True)
         return last
 
+    # A copy-protected song, with nothing to fall back on. Whether it plays depends on the computer, so this only tells.
+    do("set", "habits.otherUploads = off"), do("set", "habits.anyUpload = off"), do("set", "habits.youtube = off")
+    print(do("play", "a-ha take on me"))
+    print("protected:", listen("protected", 15).get("time", 0) > 5, flush=True)
+    do("set", "habits.otherUploads = on"), do("set", "habits.anyUpload = on"), do("set", "habits.youtube = on")
     for source in ["soundcloud", "youtube"]:
         do("set", f"habits.soundcloud = {'on' if source == 'soundcloud' else 'off'}")
         do("set", f"habits.youtube = {'on' if source == 'youtube' else 'off'}")
@@ -310,11 +315,6 @@ if part == "sound":
     check(after["url"] != now and after["time"] > 5, "next goes on")
     do("set", "habits.otherUploads = off")
     do("set", "habits.anyUpload = off")
-    # A copy-protected song, with nothing to fall back on. Whether it plays depends on the computer, so this only tells.
-    do("set", "habits.youtube = off")
-    print(do("play", "a-ha take on me"))
-    print("protected:", listen("protected", 15).get("time", 0) > 5, flush=True)
-    do("set", "habits.youtube = on")
     print(do("play", "daft punk something about us"))
     listen("youtube-alone", 25)
 
