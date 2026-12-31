@@ -107,8 +107,10 @@ final class SwipeTests: XCTestCase {
         func look(_ when: String) -> (part: Double, frame: CGRect)? {
             for round in 0..<8 {
                 if let seen = try? slider.snapshot() {
-                    let part = (seen.value as? String).flatMap { Double($0.filter { $0.isNumber || $0 == "." }) }.map { $0 / 100 }
-                    return (part ?? Double(slider.normalizedSliderPosition), seen.frame)
+                    // It answers with a percentage or with the setting itself, which goes from -600 to 600.
+                    let said = "\(seen.value ?? "")", number = Double(said.filter { $0.isNumber || ".-".contains($0) })
+                    if let number { return (said.contains("%") ? number / 100 : (number + 600) / 1200, seen.frame) }
+                    return (Double(slider.normalizedSliderPosition), seen.frame)
                 }
                 shoot("slider-gone-\(gone.count)")
                 gone.append("\(when), look \(round + 1)")
