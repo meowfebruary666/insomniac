@@ -37,6 +37,7 @@ jobs:
           - { part: screens, mac: macos-15 }
           - { part: looks, mac: macos-26 }
           - { part: sound, mac: macos-26 }
+          - { part: hands, mac: macos-26 }
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen

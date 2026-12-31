@@ -61,10 +61,9 @@ final class SwipeTests: XCTestCase {
     /// Scrolls the editor until something is there, then taps it.
     private func press(_ name: String) {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        // Down first, then back up in case it went past. Holding still at the end keeps the list from flying on.
-        for go in 0..<20 where !(row.exists && row.isHittable) {
-            let low = CGVector(dx: 0.5, dy: 0.85), high = CGVector(dx: 0.5, dy: 0.62)
-            app.coordinate(withNormalizedOffset: go < 8 ? low : high).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: go < 8 ? high : low), withVelocity: .slow, thenHoldForDuration: 0.3)
+        // Holding still at the end keeps the list from flying past the row. Dragging back down would close the editor's sheet.
+        for _ in 0..<20 where !(row.exists && row.isHittable) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         XCTAssertTrue(row.exists, "no \(name)")
         if !row.exists { shoot("lost-\(name.prefix(12))") }
@@ -101,13 +100,15 @@ final class SwipeTests: XCTestCase {
         // Away from the bottom edge, where a finger would leave the app.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66)))
         sleep(1)
-        let before = slider.value as? String
-        // A slow machine can miss a drag. One that never moves still fails.
-        for _ in 0..<3 where slider.value as? String == before {
-            slider.adjust(toNormalizedSliderPosition: 0.65)
-            sleep(2)
+        // By hand, five times to and fro, so that one missed drag shows up as one.
+        var at = 0.5
+        for (round, to) in [0.7, 0.4, 0.8, 0.3, 0.65].enumerated() {
+            let before = slider.value as? String
+            slider.coordinate(withNormalizedOffset: CGVector(dx: at, dy: 0.5)).press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            sleep(1)
+            XCTAssertNotEqual(slider.value as? String, before, "drag \(round) from \(at) to \(to) did not move the slider at \(slider.frame)")
+            if slider.value as? String != before { at = to }
         }
         shoot("edit-moment-moved")
-        XCTAssertNotEqual(slider.value as? String, before, "the slider does not move")
     }
 }

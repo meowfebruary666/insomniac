@@ -1,5 +1,5 @@
 #!/bin/bash
-# ios.sh build: the app as an unsigned IPA. screens and looks: screenshots. sound: whether songs really play, and the unit tests.
+# ios.sh build: the app as an unsigned IPA. screens and looks: screenshots. sound: whether songs really play. hands: the unit tests and real swipes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate
@@ -88,7 +88,14 @@ sound)
     xcrun simctl io "$device" screenshot build/Screenshots/lyrics-later.png
     report lyrics
     shot bar-list 45 -demo tide -page 0 -desktop taskbar -find "daft punk" -from sc
-    report bar-list
-    TEST_RUNNER_SHOTS="$PWD/build/Screenshots" xcodebuild test "${simulator[@]}" ;;
+    report bar-list ;;
+hands)
+    TEST_RUNNER_SHOTS="$PWD/build/Screenshots" xcodebuild test "${simulator[@]}" -resultBundlePath build/Tests.xcresult || crashed=1
+    # What went wrong, in the tests' own words. The quiet log leaves that out.
+    xcrun xcresulttool get test-results summary --path build/Tests.xcresult | python3 -c '
+import json, sys
+all = json.load(sys.stdin)
+print("tests:", all.get("passedTests"), "passed,", all.get("failedTests"), "failed")
+for one in all.get("testFailures", []): print("FAILED", one.get("testName"), "|", one.get("failureText"))' ;;
 esac
 exit $crashed
