@@ -91,7 +91,7 @@ pub fn Board() -> Element {
 }
 
 #[component]
-fn PageWidgets(at: usize) -> Element {
+pub fn PageWidgets(at: usize) -> Element {
     let studio = use_context::<Studio>();
     let placed = studio.placed(at);
     let single = studio.layout.read().pages.get(at).is_some_and(|p| matches!(p.tile.kind, TileKind::single | TileKind::tabs));

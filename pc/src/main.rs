@@ -3,6 +3,7 @@ mod anim;
 mod cli;
 mod command;
 mod desk;
+mod export;
 mod home;
 mod live;
 mod model;

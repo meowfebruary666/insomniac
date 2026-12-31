@@ -64,6 +64,7 @@ choices! {
         page = "go to a page", nextPage = "next page", previousPage = "previous page", home = "go home", overview = "overview", drawer = "open or close a drawer",
         nextWidget = "next widget", previousWidget = "previous widget", zoomIn = "zoom in", zoomOut = "zoom out",
         tiling = "next tiling", rice = "put on a rice", scheme = "change the colours", paint = "colours from the song's cover", moves = "change the animations", theme = "change the theme", desktop = "change the desktop", setup = "switch to a saved setup", widget = "show or hide a widget", undo = "undo",
+        launcher = "open the launcher", menu = "open a menu of mine", lock = "lock the screen", mode = "switch to other shortcuts", sound = "make a sound", wallpaper = "put the background on the desktop",
         mood = "switch a look for a moment", wait = "wait (seconds)", message = "show a message", set = "change any setting", swap = "switch a setting back and forth", picture = "next background picture", run = "run a command", customise = "customise", fullscreen = "full screen", onTop = "keep the window on top", minimise = "minimise", close = "close the app",
     }
     /// Things the mouse does.
@@ -138,6 +139,27 @@ choices! {
     pub enum HeadSide { top = "on top", bottom = "below", left = "on the left", right = "on the right" }
     pub enum HeadButtons { line = "a small line", none = "nothing", dots = "dots", squares = "squares", symbols = "symbols" }
     pub enum DotStyle { dots = "dots", numbers = "numbers", names = "names", lines = "lines" }
+    /// What there is to see while the app starts.
+    pub enum BootShow { none = "nothing", log = "a list of what starts", logo = "a drawing in letters", bar = "a name and a line that fills", typed = "words being typed", page = "one of my pages", scene = "only a background" }
+    pub enum LockShow { clock = "the time", page = "one of my pages", bounce = "words that bounce around", cover = "the cover and the song", nothing = "only the background" }
+    pub enum LockOpens { touch = "any key or click", hold = "holding the mouse", slide = "pushing it up", word = "a word I type" }
+    pub enum PopShow { line = "a line", column = "a column", blocks = "blocks", ring = "a ring", number = "a number", letters = "letters, like in a terminal" }
+    pub enum MenuShape { list = "a list", row = "a row", grid = "a grid", ring = "a ring" }
+    /// When a sound is made.
+    pub enum Heard {
+        click = "a click", key = "a key while typing", hover = "the mouse comes over a button", page = "another page", message = "a message", menu = "a menu or the launcher opens",
+        opens = "the app opens", locks = "it locks", unlocks = "it unlocks", song = "a new song starts", plays = "music starts", pauses = "music stops", liked = "you like a song", asked = "only when a button or key asks",
+    }
+    pub enum Tone { tick = "tick", blip = "blip", drop = "drop of water", bell = "bell", wood = "wood", typewriter = "typewriter", hiss = "hiss", chord = "chord", rise = "going up", fall = "going down", old = "old computer", file = "my own file" }
+    pub enum Ends { round = "round", butt = "cut off", square = "square" }
+    pub enum SwitchLook { pill = "round, with a knob", square = "square, with a knob", line = "a line with a knob", lamp = "a lamp", check = "[x]", words = "on and off" }
+    pub enum SliderLook { usual = "the usual one", thin = "a thin line", thick = "thick, without a knob", block = "a line with a block", notch = "marks along it" }
+    /// How the colours are made out of a picture.
+    pub enum Maker { calm = "calm", vivid = "strong", pastel = "pastel", grey = "almost grey", opposite = "with the opposite colour", neighbours = "only colours next to it", rainbow = "all around the circle", ink = "one colour and black" }
+    pub enum ExportKind {
+        own = "my own text", css = "CSS", json = "JSON", kitty = "kitty", alacritty = "alacritty", windowsTerminal = "Windows Terminal", vscode = "VS Code", foot = "foot", ghostty = "ghostty", xresources = "Xresources",
+        rofi = "rofi", waybar = "waybar, eww and YASB", hyprland = "Hyprland", polybar = "polybar", rainmeter = "Rainmeter", komorebi = "komorebi", vim = "Vim and Neovim", base16 = "base16",
+    }
     pub enum Behind { none = "clear", blur = "blurred", mica = "tinted by the wallpaper" }
 }
 
@@ -296,6 +318,10 @@ settings! {
         blue: Color = Color::hex(0x8fb4f0, 1.0), "blue";
         purple: Color = Color::hex(0xc3a2f0, 1.0), "purple";
         brown: Color = Color::hex(0x9a7560, 1.0), "brown";
+        maker: Maker = Maker::calm, "colours out of a picture are";
+        strength: f64 = 1.0, "how strong they are" in 0.0..2.0;
+        darkness: f64 = 1.0, "how dark the background is" in 0.0..2.0;
+        turned: f64 = 0.0, "turned around the circle" in -180.0..180.0;
     }
     /// Weather and old screens, over everything.
     pub struct Effects {
@@ -322,6 +348,10 @@ settings! {
         sepia: f64 = 0.0, "everything like an old photo" in 0.0..1.0;
         invert: f64 = 0.0, "everything inverted" in 0.0..1.0;
         split: f64 = 0.0, "red and blue drift apart" in 0.0..8.0;
+        duo: f64 = 0.0, "only two colours" in 0.0..1.0;
+        duoDark: Color = Color::hex(0x1b1024, 1.0), "dark one";
+        duoLight: Color = Color::hex(0xffd9b8, 1.0), "light one";
+        levels: f64 = 0.0, "fewer shades (0 is all of them)" in 0.0..12.0;
         scanSize: f64 = 3.0, "screen lines, size" in 2.0..20.0;
         curve: f64 = 0.0, "curved like a tube" in 0.0..1.0;
         css: String = String::new(), "your own CSS";
@@ -688,6 +718,185 @@ settings! {
         name: String = String::new(), "which";
         target: Option<String> = None, "widget";
     }
+    /// While the app starts, like plymouth or the lines of a kernel.
+    pub struct Boot {
+        show: BootShow = BootShow::none, "while it starts, show";
+        seconds: f64 = 2.5, "for (seconds)" in 0.3..20.0;
+        text: String = "[ ok ] woke up\n[ ok ] {system}\n[ ok ] {memory} of memory\n[ ok ] {liked} songs you like\n[ ok ] {colours}\n[ .. ] sleep: failed".into(), "its lines";
+        name: String = "insomniac".into(), "its name";
+        art: String = String::new(), "its drawing";
+        page: String = String::new(), "the page";
+        x: f64 = 0.5, "left to right" in 0.0..1.0;
+        y: f64 = 0.5, "top to bottom" in 0.0..1.0;
+        align: Align = Align::leading, "lines start at the";
+        width: f64 = 320.0, "width" in 40.0..1600.0;
+        skips: bool = true, "a click or key skips it";
+        fades: f64 = 0.6, "fades out in (seconds)" in 0.0..5.0;
+        back: Option<Backdrop> = None;
+        look: TextLook = TextLook::default();
+        barLook: BarLook = BarLook::default();
+        surface: Surface = Surface::default();
+    }
+    /// Lock screen, login screen and screensaver. It keeps nobody out who knows the computer, it is there to look good.
+    pub struct Lock {
+        after: f64 = 0.0, "by itself after (minutes, 0 is never)" in 0.0..120.0;
+        playing: bool = false, "also while music plays";
+        opens: bool = false, "when the app opens, like a login screen";
+        with: LockOpens = LockOpens::touch, "opens with";
+        word: String = String::new(), "the word";
+        hint: String = "press any key".into(), "it says";
+        wrong: String = "no".into(), "when the word is wrong";
+        full: bool = false, "fills the whole screen";
+        show: LockShow = LockShow::clock, "shows";
+        page: String = String::new(), "the page";
+        big: String = "{time}".into(), "in big";
+        small: String = "{date}".into(), "below that";
+        song: bool = true, "and the song";
+        x: f64 = 0.5, "left to right" in 0.0..1.0;
+        y: f64 = 0.4, "top to bottom" in 0.0..1.0;
+        bounce: f64 = 1.0, "bounces this fast" in 0.1..6.0;
+        dim: f64 = 0.35, "darkens" in 0.0..1.0;
+        blur: f64 = 24.0, "blurs" in 0.0..80.0;
+        cursor: bool = false, "keep showing the mouse";
+        back: Option<Backdrop> = None;
+        bigLook: TextLook = TextLook { size: 5.0, ..TextLook::default() };
+        smallLook: TextLook = TextLook::default();
+        songLook: TextLook = TextLook::default();
+        hintLook: TextLook = TextLook { solid: 0.6, ..TextLook::default() };
+        surface: Surface = Surface::default();
+        field: Surface = Surface::default();
+    }
+    /// One place to find anything, like rofi, fuzzel or Spotlight.
+    pub struct Launcher {
+        songs: bool = true, "finds songs";
+        actions: bool = true, "finds things to do";
+        pages: bool = true, "finds pages and widgets";
+        looks: bool = true, "finds colours, themes and setups";
+        settings: bool = true, "finds settings";
+        commands: bool = true, "runs commands after a >";
+        prompt: String = String::new(), "in front of what you type";
+        empty: String = "a song, a page, a setting…".into(), "says when nothing is typed";
+        symbols: bool = true, "show the symbols";
+        kinds: bool = true, "say what each one is";
+        rows: f64 = 9.0, "most to show" in 1.0..60.0;
+        columns: f64 = 1.0, "next to each other" in 1.0..8.0;
+        width: f64 = 620.0, "width" in 160.0..2400.0;
+        x: f64 = 0.5, "left to right" in 0.0..1.0;
+        y: f64 = 0.2, "top to bottom" in 0.0..1.0;
+        below: bool = false, "type below the list";
+        dim: f64 = 0.4, "darken behind it" in 0.0..1.0;
+        blur: f64 = 0.0, "blur behind it" in 0.0..60.0;
+        surface: Surface = Surface::default();
+        field: Surface = Surface::default();
+        row: Surface = Surface::default();
+        chosen: State = State::default();
+        kindLook: TextLook = TextLook { solid: 0.55, ..TextLook::default() };
+    }
+    /// What pops up when something changes, like wob, dunst or SwayOSD.
+    pub struct Popups {
+        volume: bool = false, "for the volume";
+        song: bool = false, "for a new song";
+        page: bool = false, "for another page";
+        look: bool = false, "for other colours or a theme";
+        keys: bool = true, "for keys that wait for more keys";
+        show: PopShow = PopShow::line, "how full it is, as";
+        symbol: bool = true, "show the symbol";
+        words: bool = true, "show the words";
+        cover: bool = true, "show the cover of the song";
+        down: bool = false, "below each other";
+        seconds: f64 = 1.6, "stays (seconds)" in 0.3..15.0;
+        x: f64 = 0.5, "left to right" in 0.0..1.0;
+        y: f64 = 0.88, "top to bottom" in 0.0..1.0;
+        width: f64 = 260.0, "width" in 40.0..1600.0;
+        symbolSize: f64 = 22.0, "symbol size" in 6.0..300.0;
+        songText: String = "{song}\n{artist}".into(), "says for a song";
+        pageText: String = "{page}".into(), "says for a page";
+        lookText: String = "{colours}".into(), "says for a look";
+        text: TextLook = TextLook::default();
+        barLook: BarLook = BarLook::default();
+        surface: Surface = Surface::default();
+    }
+    /// A menu the user made: a power menu, a wheel of songs, anything.
+    pub struct OwnMenu {
+        name: String = "my menu".into(), "name";
+        shape: MenuShape = MenuShape::list, "it is";
+        columns: f64 = 3.0, "columns" in 1.0..12.0;
+        atMouse: bool = false, "opens at the mouse";
+        x: f64 = 0.5, "left to right" in 0.0..1.0;
+        y: f64 = 0.5, "top to bottom" in 0.0..1.0;
+        size: f64 = 64.0, "size of each" in 16.0..400.0;
+        gap: f64 = 8.0, "space between them" in 0.0..200.0;
+        reach: f64 = 130.0, "ring, how wide" in 30.0..900.0;
+        turned: f64 = 0.0, "ring, turned" in -180.0..180.0;
+        middle: String = String::new(), "ring, in the middle";
+        symbols: bool = true, "show the symbols";
+        names: bool = true, "show the names";
+        title: String = String::new(), "title";
+        dim: f64 = 0.35, "darken behind it" in 0.0..1.0;
+        blur: f64 = 0.0, "blur behind it" in 0.0..60.0;
+        stays: bool = false, "stays open after a click";
+        surface: Surface = Surface::default();
+        each: Surface = Surface::default();
+        hover: State = State::default();
+        items: Vec<MenuItem> = vec![];
+    }
+    pub struct Sound {
+        on: bool = true, "on";
+        when: Heard = Heard::click, "with";
+        tone: Tone = Tone::tick, "sounds like";
+        soundFile: String = String::new(), "my file";
+        name: String = String::new(), "name, for buttons and keys";
+        pitch: f64 = 1.0, "higher or lower" in 0.1..6.0;
+        long: f64 = 1.0, "longer or shorter" in 0.1..8.0;
+        loud: f64 = 0.6, "how loud" in 0.0..1.0;
+        varies: f64 = 0.05, "a little different every time" in 0.0..1.0;
+    }
+    pub struct Sounds {
+        on: bool = true, "sounds";
+        loud: f64 = 0.5, "all of them, how loud" in 0.0..1.0;
+        list: Vec<Sound> = vec![];
+    }
+    /// The symbols everywhere, like an icon theme.
+    pub struct Symbols {
+        thick: f64 = 2.0, "lines, how thick" in 0.4..5.0;
+        filled: bool = false, "filled";
+        solid: f64 = 1.0, "how solid the filling is" in 0.0..1.0;
+        ends: Ends = Ends::round, "lines end";
+        size: f64 = 1.0, "size" in 0.4..2.0;
+        swaps: Vec<Rename> = vec![];
+    }
+    /// Switches, sliders, boxes, what is marked, and the little hints.
+    pub struct Controls {
+        switches: SwitchLook = SwitchLook::pill, "switches are";
+        switchOn: Option<Color> = None, "switch that is on";
+        switchOff: Option<Color> = None, "switch that is off";
+        switchKnob: Option<Color> = None, "its knob";
+        sliders: SliderLook = SliderLook::usual, "sliders are";
+        sliderFill: Option<Color> = None, "slider, filled";
+        sliderTrack: Option<Color> = None, "slider, the rest";
+        sliderKnob: Option<Color> = None, "slider, its knob";
+        fieldCorners: f64 = 9.0, "corners of boxes" in 0.0..40.0;
+        fieldBorder: Option<Color> = None, "line around boxes";
+        fieldWidth: f64 = 1.0, "its width" in 0.0..8.0;
+        caret: Option<Color> = None, "line where you type";
+        marked: Option<Color> = None, "marked text";
+        markedText: Option<Color> = None, "its letters";
+        focus: Option<Color> = None, "line around what the keys are on";
+        focusWidth: f64 = 2.0, "its width" in 0.0..12.0;
+        focusGap: f64 = 2.0, "its distance" in -12.0..24.0;
+        focusLine: LineStyle = LineStyle::solid, "it is";
+        hints: bool = false, "hints of my own";
+        hintAfter: f64 = 0.5, "hints come after (seconds)" in 0.0..5.0;
+        hint: Surface = Surface::default();
+    }
+    /// The colours for another program, written again whenever they change. Like pywal and matugen.
+    pub struct Export {
+        on: bool = true, "on";
+        kind: ExportKind = ExportKind::css, "written for";
+        exportName: String = String::new(), "name of the file (empty is the usual one)";
+        template: String = "accent is {accent}, background is {back}".into(), "its text";
+        command: String = String::new(), "then run";
+    }
     pub struct Bind {
         touch: Touch = Touch::doubleTap, "when";
         steps: Vec<Step> = vec![];
@@ -698,6 +907,9 @@ settings! {
     pub struct Key {
         keys: String = String::new(), "keys";
         everywhere: bool = false, "also outside insomniac";
+        /// Like the modes of i3 and sway: these keys only work after the mode was switched on.
+        mode: String = String::new(), "only in the mode called";
+        says: String = String::new(), "what it is called when keys are shown";
         steps: Vec<Step> = vec![];
         extra: bool = false;
     }
@@ -1036,6 +1248,11 @@ settings! {
         text: Vec<Play> = vec![];
         cover: Vec<Play> = vec![];
         dots: Vec<Play> = vec![];
+        launcher: Vec<Play> = vec![];
+        lock: Vec<Play> = vec![];
+        popup: Vec<Play> = vec![];
+        ownMenu: Vec<Play> = vec![];
+        boot: Vec<Play> = vec![];
     }
     pub struct Habits {
         tap: Tap = Tap::from, "clicking a song";
@@ -1063,6 +1280,15 @@ settings! {
         cursor: Cursor = Cursor::default();
         touch: TouchEffect = TouchEffect::default();
         chrome: Chrome = Chrome::default();
+        controls: Controls = Controls::default();
+        symbols: Symbols = Symbols::default();
+        boot: Boot = Boot::default();
+        lock: Lock = Lock::default();
+        launcher: Launcher = Launcher::default();
+        popups: Popups = Popups::default();
+        menus: Vec<OwnMenu> = vec![];
+        sounds: Sounds = Sounds::default();
+        exports: Vec<Export> = vec![];
         desk: Desk = Desk::default();
         motion: Motion = Motion::default();
         animations: Vec<Animation> = vec![];
@@ -1307,6 +1533,12 @@ impl Action {
             setup => "bookmark",
             widget => "eye",
             undo => "undo-2",
+            launcher => "text-search",
+            menu => "square-menu",
+            lock => "lock",
+            mode => "keyboard",
+            sound => "bell",
+            wallpaper => "wallpaper",
             mood => "wand-sparkles",
             wait => "hourglass",
             message => "message-circle",
@@ -1327,7 +1559,7 @@ impl Action {
         match self {
             page | drawer => &["page"],
             forward | rewind | sleep | louder | quieter | wait => &["amount"],
-            theme | rice | scheme | moves | desktop | setup | message | mood | set | swap | run => &["name"],
+            theme | rice | scheme | moves | desktop | setup | message | mood | set | swap | run | menu | mode | sound => &["name"],
             widget => &["target"],
             _ => &[],
         }
@@ -1379,6 +1611,7 @@ impl Layout {
             keys: vec![
                 key("space", Action::play),
                 key("ctrl+f", Action::find),
+                key("ctrl+k", Action::launcher),
                 key("ctrl+e", Action::customise),
                 key("ctrl+z", Action::undo),
                 key("ctrl+right", Action::next),

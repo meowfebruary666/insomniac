@@ -19,8 +19,29 @@ const combo = (e) => {
   return [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift', e.metaKey && 'meta', key.toLowerCase()].filter(Boolean).join('+')
 }
 const editing = /^(ctrl\+(shift\+)?(left|right|up|down|a|c|v|x|y|z)|left|right|up|down)$/
+// Someone is here. Said every few seconds at most, for the lock screen that comes by itself.
+let said = 0
+const here = () => { if (performance.now() - said > 3000) { said = performance.now(); post({ awake: true }) } }
+for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(kind, here, { capture: true, passive: true })
+
 addEventListener('keydown', (e) => {
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
+  const locked = app().dataset.locked
+  if (locked) {
+    // Nothing behind the lock hears a key. Escape always opens it, so nobody is ever locked out.
+    if (e.target.closest?.('.lock') && e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (e.key === 'Escape' || locked === 'boot' || locked === 'touch') post({ unlock: true })
+    return
+  }
+  const menu = document.querySelector('.own-menu')
+  if (menu) {
+    const all = [...menu.querySelectorAll('button')], at = all.indexOf(document.activeElement), step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key], number = Number(e.key)
+    if (step) { e.preventDefault(); return all[(at + step + all.length) % all.length]?.focus() }
+    if (number && all[number - 1]) { e.preventDefault(); return all[number - 1].click() }
+  }
+  if (app().dataset.chord) { e.preventDefault(); return post({ keys: combo(e) }) }
   const keys = combo(e), field = e.target.closest?.('input, textarea, select')
   if (field?.dataset.capture !== undefined) return
   const terminal = e.target.closest?.('.terminal')
@@ -88,6 +109,24 @@ addEventListener('pointerup', (e) => {
   const touch = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'swipeLeft' : 'swipeRight') : dy < 0 ? 'swipeUp' : 'swipeDown'
   if (wants(was.el, touch)) { was.done = true; report(was.el, touch) }
 }, true)
+
+// Opening the lock: anything, holding, or pushing it up.
+let push = null
+addEventListener('pointerdown', (e) => {
+  const lock = e.target.closest?.('.lock')
+  if (!lock) return
+  const how = lock.dataset.opens, mine = push = { y: e.clientY }
+  if (how === 'touch') post({ unlock: true })
+  if (how === 'hold') setTimeout(() => { if (push === mine) post({ unlock: true }) }, 700)
+}, true)
+addEventListener('pointermove', (e) => {
+  const lock = push && document.querySelector('.lock[data-opens=slide]')
+  if (!lock) return
+  const up = Math.max(0, push.y - e.clientY)
+  lock.style.transform = `translateY(${-up}px)`
+  if (up > innerHeight * 0.28) { push = null; post({ unlock: true }) }
+}, true)
+addEventListener('pointerup', () => { push = null; document.querySelector('.lock')?.style.removeProperty('transform') }, true)
 
 // Dragging belongs to whatever was pressed until the button is let go, also over the players and on a slow computer.
 let held = null
@@ -355,6 +394,94 @@ function paint(c, all, w, h, scale, d, one, two) {
   c.fill()
 }
 
+// Hints of the app's own instead of the grey ones of the system.
+let hinting
+addEventListener('pointerover', (e) => {
+  const wait = app().dataset.hints, hint = document.getElementById('hint')
+  clearTimeout(hinting)
+  hint?.removeAttribute('data-on')
+  if (wait === undefined || !hint) return
+  const el = e.target.closest?.('[title], [data-title]')
+  if (!el) return
+  if (el.title) { el.dataset.title = el.title; el.removeAttribute('title') }
+  if (el.dataset.title) hinting = setTimeout(() => {
+    if (!el.isConnected) return
+    hint.textContent = el.dataset.title
+    const box = el.getBoundingClientRect(), w = hint.offsetWidth, h = hint.offsetHeight, below = box.bottom + 8 + h < innerHeight
+    hint.style.left = `${Math.min(Math.max(6, box.x + box.width / 2 - w / 2), innerWidth - w - 6)}px`
+    hint.style.top = `${below ? box.bottom + 8 : Math.max(6, box.y - h - 8)}px`
+    hint.dataset.on = ''
+  }, Number(wait) * 1000)
+})
+addEventListener('pointerdown', () => { clearTimeout(hinting); document.getElementById('hint')?.removeAttribute('data-on') }, true)
+
+// Sounds: made here from nothing, or the user's own files.
+let speaker = null, sounds = [], soundsText = ''
+const noise = (c, seconds) => {
+  const made = c.createBuffer(1, Math.max(1, c.sampleRate * seconds), c.sampleRate), all = made.getChannelData(0)
+  for (let n = 0; n < all.length; n++) all[n] = Math.random() * 2 - 1
+  return Object.assign(c.createBufferSource(), { buffer: made })
+}
+function sound(it) {
+  const pitch = it.pitch * (1 + (Math.random() - 0.5) * it.varies)
+  if (it.tone === 'file') {
+    if (!it.file) return
+    const own = Object.assign(new Audio(it.file), { volume: Math.min(1, it.loud), playbackRate: Math.min(4, Math.max(0.25, pitch)), preservesPitch: false })
+    return own.play().catch(() => {})
+  }
+  const c = speaker ??= new AudioContext(), now = c.currentTime + 0.005, out = c.createGain()
+  c.resume()
+  out.gain.value = it.loud
+  out.connect(c.destination)
+  const part = (from, start, seconds, loud, filter) => {
+    const gain = c.createGain(), end = now + start + seconds * it.long
+    gain.gain.setValueAtTime(0, now + start)
+    gain.gain.linearRampToValueAtTime(loud, now + start + 0.004)
+    gain.gain.exponentialRampToValueAtTime(0.0001, end)
+    let last = from
+    if (filter) { last = Object.assign(c.createBiquadFilter(), { type: filter[0] }); last.frequency.value = filter[1] * pitch; last.Q.value = filter[2] ?? 1; from.connect(last) }
+    last.connect(gain).connect(out)
+    from.start(now + start)
+    from.stop(end + 0.02)
+  }
+  const note = (type, from, to, start, seconds, loud) => {
+    const it2 = Object.assign(c.createOscillator(), { type })
+    it2.frequency.setValueAtTime(from * pitch, now + start)
+    if (to !== from) it2.frequency.exponentialRampToValueAtTime(to * pitch, now + start + seconds * it.long)
+    part(it2, start, seconds, loud)
+  }
+  const hush = (start, seconds, loud, filter) => part(noise(c, seconds * it.long + 0.03), start, seconds, loud, filter)
+  const made = {
+    tick: () => hush(0, 0.025, 0.7, ['highpass', 3500]),
+    blip: () => note('sine', 780, 1040, 0, 0.09, 0.5),
+    drop: () => note('sine', 420, 1500, 0, 0.13, 0.6),
+    bell: () => [[1, 0.5, 1.3], [2.76, 0.22, 0.9], [5.4, 0.1, 0.5]].forEach(([n, loud, seconds]) => note('sine', 660 * n, 660 * n, 0, seconds, loud)),
+    wood: () => { note('triangle', 260, 190, 0, 0.07, 0.8); hush(0, 0.02, 0.3, ['bandpass', 1800]) },
+    typewriter: () => { hush(0, 0.035, 0.9, ['bandpass', 2300, 0.8]); note('sine', 150, 90, 0, 0.06, 0.5) },
+    hiss: () => hush(0, 0.35, 0.35, ['lowpass', 2400]),
+    chord: () => [262, 330, 392, 523].forEach((n, at) => note('triangle', n, n, at * 0.035, 0.7, 0.22)),
+    rise: () => note('sine', 330, 880, 0, 0.24, 0.45),
+    fall: () => note('sine', 880, 300, 0, 0.26, 0.45),
+    old: () => [440, 660, 550].forEach((n, at) => note('square', n, n, at * 0.07, 0.07, 0.16)),
+  }
+  made[it.tone]?.()
+}
+/// Everything that belongs to this moment. One that is asked for has a name.
+function heardAt(when, name) {
+  const text = app()?.dataset.sounds ?? ''
+  if (text !== soundsText) { soundsText = text; sounds = text ? JSON.parse(text) : [] }
+  for (const it of sounds) if (it.when === when && (name === undefined || it.name === name) || name && it.name === name) sound(it)
+}
+const pressable = 'button, select, .row, input[type=range], input[type=color], .handles'
+addEventListener('pointerdown', (e) => { if (e.target.closest?.(pressable)) heardAt('click') }, true)
+addEventListener('keydown', (e) => { if (!e.repeat && e.target.closest?.('input, textarea, .terminal')) heardAt('key') }, true)
+let hovered = null
+addEventListener('pointerover', (e) => {
+  const el = e.target.closest?.('button, .row') ?? null
+  if (el && el !== hovered) heardAt('hover')
+  hovered = el
+})
+
 const site = document.getElementById('players')?.src.replace(/\/players\.html.*/, '')
 const terminals = makeTerminals(post, () => performance.now() - heard.when < 300 ? heard.bars : null, () => document.head.append(Object.assign(document.createElement('script'), { src: `${site}/xterm.js` })))
 
@@ -374,6 +501,9 @@ for (;;) {
   if (order.show) document.getElementById(order.show)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
   if (order.center) glide(order)
   if (order.cue) cue(order.cue)
+  if (order.leave) document.querySelector(order.leave)?.blur()
+  if (order.sound) heardAt(order.sound, order.sound === 'asked' ? order.name ?? '' : undefined)
+  if (order.play) sound(order.play)
   if (order.term) {
     if (order.say) terminals.say(order.term, order.say)
     if (order.answer) terminals.answer(order.term, order.answer, order.value)

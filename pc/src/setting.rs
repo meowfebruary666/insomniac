@@ -473,7 +473,8 @@ pub fn text<T: Setting + Default>(setup: &T, all: bool, title: impl Fn(&str) -> 
         if all { BTreeMap::new() } else { entries(&setup.plain(&T::default())).into_iter().map(|e| (e.path(), e.value)).collect() };
     let (mut out, mut section) = (String::new(), String::new());
     for entry in entries(setup) {
-        let must = MUST.contains(&entry.key.as_str()) && entry.section.contains('.');
+        // A background of its own that is still plain has to be written too, or it would be gone after the next start.
+        let must = MUST.contains(&entry.key.as_str()) && entry.section.contains('.') || entry.key == "back.kind";
         if !all && !must && normal.get(&entry.path()) == Some(&entry.value) {
             continue;
         }

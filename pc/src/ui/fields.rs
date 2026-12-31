@@ -27,7 +27,37 @@ fn quoted(text: &str) -> String {
 
 /// Long sets of settings are cut into chapters. A set is known by one setting only it has; what is in no chapter stays on top.
 type Chapter = (&'static str, &'static str, &'static [&'static str]);
-const CHAPTERS: [(&str, &[Chapter]); 13] = [
+const CHAPTERS: [(&str, &[Chapter]); 18] = [
+    // Lock
+    ("bounce", &[
+        ("words and place", "type", &["show", "page", "big", "small", "song", "x", "y", "bounce"]),
+        ("how it opens", "lock-open", &["with", "word", "hint", "wrong", "cursor"]),
+        ("behind it", "image", &["dim", "blur"]),
+    ]),
+    // Launcher
+    ("prompt", &[
+        ("what it finds", "search", &["songs", "actions", "pages", "looks", "settings", "commands"]),
+        ("size and place", "move", &["rows", "columns", "width", "x", "y", "below", "dim", "blur"]),
+    ]),
+    // Popups
+    ("songText", &[
+        ("what they say", "type", &["words", "songText", "pageText", "lookText", "symbol", "symbolSize", "cover"]),
+        ("size and place", "move", &["width", "x", "y", "down", "seconds"]),
+    ]),
+    // OwnMenu
+    ("reach", &[
+        ("ring", "circle-dot", &["reach", "turned", "middle"]),
+        ("place and what is behind", "move", &["atMouse", "x", "y", "dim", "blur", "stays"]),
+    ]),
+    // Controls
+    ("sliderKnob", &[
+        ("switches", "toggle-right", &["switches", "switchOn", "switchOff", "switchKnob"]),
+        ("sliders", "sliders-horizontal", &["sliders", "sliderFill", "sliderTrack", "sliderKnob"]),
+        ("boxes to type in", "text-cursor", &["fieldCorners", "fieldBorder", "fieldWidth", "caret"]),
+        ("marked text", "type", &["marked", "markedText"]),
+        ("line around what the keys are on", "keyboard", &["focus", "focusWidth", "focusGap", "focusLine"]),
+        ("hints under the mouse", "message-circle", &["hints", "hintAfter"]),
+    ]),
     // Terminal
     ("artRamp", &[
         ("shell, prompt and my own words", "square-terminal", &["shell", "folder", "prompt", "greeting", "myWords", "shortcuts", "copies", "scrollback"]),
@@ -90,7 +120,7 @@ const CHAPTERS: [(&str, &[Chapter]); 13] = [
     ("fallsWind", &[
         ("weather, petals and leaves", "snowflake", &["snow", "rain", "weatherColor", "falls", "fallsText", "fallsColor", "fallsMany", "fallsSize", "fallsSpeed", "fallsWind", "fallsFront"]),
         ("old screens", "tv", &["scanlines", "scanSize", "curve", "split", "flicker", "grain", "vignette"]),
-        ("light and colours of the whole app", "sun", &["warm", "bright", "contrast", "colorful", "hue", "sepia", "invert"]),
+        ("light and colours of the whole app", "sun", &["warm", "bright", "contrast", "colorful", "hue", "sepia", "invert", "duo", "duoDark", "duoLight", "levels"]),
         ("your own CSS", "code", &["css"]),
     ]),
     // WindowLook
@@ -114,7 +144,9 @@ const CHAPTERS: [(&str, &[Chapter]); 13] = [
     ("buttonsLeft", &[("decoration", "circle-dot", &["buttons", "buttonsLeft", "color1", "color2", "color3"]), ("words", "type", &["says", "align", "font", "size", "letters"])]),
 ];
 /// Sets inside of sets, and what they are about.
-const PARTS: [(&str, &str, &str); 23] = [
+const PARTS: [(&str, &str, &str); 34] = [
+    ("bigLook", "the big words", "type"), ("smallLook", "the small words", "type"), ("songLook", "the song", "music"), ("hintLook", "what it says below", "type"), ("field", "the box you type in", "text-cursor"),
+    ("row", "every line in it", "rows-3"), ("chosen", "the chosen line", "mouse-pointer-2"), ("kindLook", "what each one is", "type"), ("barLook", "its line", "sliders-horizontal"), ("each", "every entry", "square"), ("hint", "the hint's box", "message-circle"),
     ("hover", "under the mouse", "mouse-pointer-2"), ("pressed", "while it is pressed", "mouse-pointer-click"), ("on", "while it is on", "toggle-right"), ("head", "title bar", "app-window"),
     ("text", "every text", "type"), ("button", "every button", "circle-dot"), ("bar", "every progress and volume line", "sliders-horizontal"), ("surface", "its own box", "square"),
     ("island", "the islands", "square"), ("betweenLook", "how that looks", "type"), ("rowBox", "every row or tab", "rows-3"), ("rowHover", "row under the mouse", "mouse-pointer-2"), ("rowOn", "row that is chosen or plays", "play"),
@@ -212,7 +244,7 @@ pub fn Field(entry: Entry, #[props(default)] becomes: Option<EventHandler<String
     } };
     let unset = entry.optional && entry.value.write() == "same";
     let leaf = entry.leaf().to_string();
-    let wide = matches!(leaf.as_str(), "code" | "css" | "art" | "facts" | "command");
+    let wide = matches!(leaf.as_str(), "code" | "css" | "art" | "facts" | "command" | "template") || leaf == "text" && path.starts_with("boot.");
     let inside = match entry.value.clone() {
         Value::Color(color) => rsx! { ColorField { color, set } },
         Value::Number(number) => rsx! { NumberField { number, range: entry.range, set } },
@@ -225,11 +257,15 @@ pub fn Field(entry: Entry, #[props(default)] becomes: Option<EventHandler<String
             let put = EventHandler::new(move |text: String| set.call(quoted(&text)));
             match leaf.as_str() {
                 "font" | "titleFont" | "bodyFont" => rsx! { FontField { font: text, put } },
+                "soundFile" => rsx! { button { class: "wide", onclick: move |_| pick_file(studio, "Sounds", &["mp3", "wav", "ogg", "opus", "m4a", "flac"], move |name| put.call(name)), if text.is_empty() { "choose…" } else { "{text}" } } },
+                "page" => rsx! { PageField { page: text, put } },
                 "file" => rsx! { FileField { file: text, put } },
                 "symbol" => rsx! { SymbolField { symbol: text, put } },
                 "keys" => rsx! { KeyField { keys: text, put } },
                 "code" | "css" => rsx! { TextBox { long: true, value: text, placeholder: if leaf == "css" { "box-shadow: 0 0 40px hotpink;" } else { "<b>hello</b>" }, put } },
                 "command" => rsx! { CommandField { command: text, put } },
+                "template" => rsx! { TextBox { long: true, value: text, label: entry.label.clone(), put } },
+                "text" if wide => rsx! { TextBox { long: true, value: text, label: entry.label.clone(), put } },
                 "art" | "facts" => rsx! { TextBox { long: true, class: if leaf == "art" { "art-text" } else { "" }, value: text, label: entry.label.clone(), put } },
                 _ => rsx! { TextBox { value: text, label: entry.label.clone(), put } },
             }
@@ -314,6 +350,18 @@ fn FontField(font: String, put: EventHandler<String>) -> Element {
             for name in fonts.iter() {
                 option { key: "{name}", value: name.clone(), selected: font == *name, "{name}" }
             }
+        }
+    }
+}
+/// One of the user's pages, by its name.
+#[component]
+fn PageField(page: String, put: EventHandler<String>) -> Element {
+    let studio = use_context::<Studio>();
+    let names: Vec<String> = studio.base.read().pages.iter().map(|p| p.name.clone()).collect();
+    rsx! {
+        select { onchange: move |e| put.call(e.value()),
+            if !names.contains(&page) { option { value: page.clone(), selected: true, "choose…" } }
+            for name in names { option { key: "{name}", value: name.clone(), selected: name == page, "{name}" } }
         }
     }
 }
@@ -450,6 +498,9 @@ fn OneStep(path: String, step: Step, at: usize, count: usize) -> Element {
         Action::moves => anim::SETS.iter().map(|s| (s.0.into(), s.0.into())).collect(),
         Action::theme => next.chain(Preset::all().iter().map(|p| (p.name.into(), p.name.into()))).collect(),
         Action::desktop => DESKTOPS.iter().map(|d| (d.id.into(), d.like.into())).collect(),
+        Action::menu => layout.menus.iter().map(|m| (m.name.clone(), m.name.clone())).collect(),
+        Action::mode => std::iter::once((String::new(), "the usual ones".to_string())).chain(layout.keys.iter().map(|k| k.mode.trim().to_string()).filter(|m| !m.is_empty()).collect::<std::collections::BTreeSet<_>>().into_iter().map(|m| (m.clone(), m))).collect(),
+        Action::sound => layout.sounds.list.iter().filter(|s| !s.name.is_empty()).map(|s| (s.name.clone(), s.name.clone())).collect(),
         Action::mood => layout.moods.iter().map(|m| (m.name.clone(), m.name.clone())).collect(),
         Action::setup => studio.setups.read().iter().map(|n| (n.clone(), n.clone())).collect(),
         _ => vec![],

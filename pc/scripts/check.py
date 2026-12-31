@@ -1,4 +1,4 @@
-"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|options|hands|terminal|sound|speed"""
+"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|options|hands|terminal|system|sound|speed"""
 import ctypes, json, os, pathlib, subprocess, sys, time
 from PIL import ImageGrab
 
@@ -324,6 +324,91 @@ if part == "speed":
         time.sleep(2)
         for tab in ["desktop", "theme", "pages", "theme"]:
             settle(f"{theme}, bend {lens}, {tab}", "tab", tab)
+
+if part == "system":
+    # What a desktop has around its windows: launcher, lock, menus, pop-ups, keys one after the other, start-up.
+    do("start"), do("scheme", "gruvbox dark medium")
+    count = conf().count("[keys.")
+    do("set", """[popups]
+volume = on
+page = on
+look = on
+[lock]
+hint = "press any key"
+[menus.1]
+name = "power"
+shape = ring
+middle = "power"
+[menus.1.items.1]
+name = "lock"
+[menus.1.items.1.steps.1]
+action = lock
+[menus.1.items.2]
+name = "next"
+[menus.1.items.2.steps.1]
+action = next
+[menus.1.items.3]
+name = "sleep"
+symbol = "moon"
+[menus.1.items.4]
+name = "snow"
+symbol = "snowflake"
+[menus.1.items.4.steps.1]
+action = set
+name = "effects.snow = 0.4"
+[exports.1]
+kind = windowsTerminal
+[exports.2]
+kind = own
+exportName = "mine.txt"
+template = "accent {accent}"
+""")
+    keys = len([l for l in conf().splitlines() if l.startswith("keys = ")])
+    do("set", f"""[keys.{keys + 1}]
+keys = "ctrl+x r"
+says = "corners"
+[keys.{keys + 1}.steps.1]
+action = set
+name = "theme.radius = 7"
+[keys.{keys + 2}]
+keys = "g"
+mode = "colours"
+[keys.{keys + 2}.steps.1]
+action = scheme
+name = "nord"
+""")
+    time.sleep(1.5)
+    check((home / "colours/windows-terminal.json").exists() and "accent #" in (home / "colours/mine.txt").read_text(), "colours are written for other programs")
+    at(700, 430)
+    do("launcher"), time.sleep(0.8), write("dracula"), time.sleep(0.8), shot("launcher"), key(0x0D)
+    check('name = "dracula"' in conf(), "the launcher puts on colours")
+    do("launcher"), time.sleep(0.8), write("theme.radius = 3"), time.sleep(0.6), key(0x0D)
+    check("radius = 3" in conf(), "the launcher changes a setting")
+    do("launcher"), time.sleep(0.8), key(0x1B), time.sleep(0.4), shot("launcher-closed")
+    key(0x11, 0x58), time.sleep(0.6), shot("keys"), key(0x52)
+    check("radius = 7" in conf(), "two keys, one after the other")
+    do("mode", "colours"), time.sleep(0.6), shot("mode"), key(0x47)
+    check('name = "nord"' in conf(), "keys of a mode")
+    key(0x1B)
+    do("menu", "power"), time.sleep(0.8), shot("ring"), key(0x34), time.sleep(0.6)
+    check("snow = 0.4" in conf(), "a menu of my own does things")
+    do("set", "effects.snow = 0")
+    for look in ["line", "column", "blocks", "ring", "number", "letters"]:
+        do("set", f"popups.show = {look}"), do("quieter", "7"), time.sleep(0.5), shot(f"popup-{look}")
+    do("lock"), time.sleep(1.2), shot("lock"), key(0x41), time.sleep(0.8), shot("unlocked")
+    do("set", '[lock]\nshow = bounce\nbig = "DVD"\nwith = word\nword = "cat"\n[lock.back]\nkind = scene\nscene = blocks')
+    do("lock"), time.sleep(1.5), shot("lock-word"), write("dog"), key(0x0D), time.sleep(0.6), shot("lock-wrong"), write("cat"), key(0x0D), time.sleep(0.8), shot("lock-open")
+    do("set", "[effects]\nduo = 1\nlevels = 5"), time.sleep(0.8), shot("duo")
+    do("set", "[effects]\nduo = 0\nlevels = 0\n[symbols]\nthick = 1\nends = square\n[symbols.swaps.1]\nname = \"play\"\nto = \"cat\"\n[controls]\nswitches = check\nsliders = block\nhints = on")
+    do("set", '[sounds.list.1]\nwhen = click\ntone = bell\n[sounds.list.2]\nwhen = asked\ntone = old\nname = "hey"'), do("sound", "hey")
+    do("tab", "app"), time.sleep(0.8), shot("editor-app"), do("tab", "theme"), time.sleep(0.8), shot("editor-theme"), do("customise")
+    # It starts again, this time with a list of what starts.
+    do("set", "[boot]\nshow = log\nseconds = 6"), conf(), do("close"), time.sleep(2)
+    app = subprocess.Popen([exe], stderr=open(shots / "errors2.txt", "w"))
+    for n in range(6):
+        time.sleep(1), shot(f"boot-{n}")
+    time.sleep(5), shot("booted")
+    check("state" in do("status"), "it starts with a start-up screen")
 
 if part == "sound":
     do("start")

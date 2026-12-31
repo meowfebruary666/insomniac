@@ -22,15 +22,21 @@ pub fn allowed(command: &str) -> bool {
 }
 /// Asks in a window of the system. Yes is remembered for exactly these letters.
 pub fn ask(command: String) {
+    let about = format!("{command}\n\nIt can do anything on this computer that you can. Only say yes if you know what it does. Commands from other people's setups can be harmful.");
+    ask_for(command, "Run this command?", about, || {});
+}
+/// Asks for anything else that reaches outside of the app, and goes on when it is allowed.
+pub fn ask_for(what: String, title: &'static str, about: String, then: impl FnOnce() + 'static) {
     dioxus::core::spawn_forever(async move {
         let asked = rfd::AsyncMessageDialog::new()
             .set_level(rfd::MessageLevel::Warning)
-            .set_title("Run this command?")
-            .set_description(format!("{command}\n\nIt can do anything on this computer that you can. Only say yes if you know what it does. Commands from other people's setups can be harmful."))
+            .set_title(title)
+            .set_description(about)
             .set_buttons(rfd::MessageButtons::YesNo);
         if asked.show().await == rfd::MessageDialogResult::Yes {
-            ALLOWED.write().insert(command);
+            ALLOWED.write().insert(what);
             _ = home::write(&file(), &serde_json::to_string_pretty(&*ALLOWED.peek()).unwrap_or_default());
+            then();
         }
     });
 }

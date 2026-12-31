@@ -36,11 +36,11 @@ impl Palette {
         [p.back, p.raised, p.chosen, p.faded, p.soft, p.text, p.light, p.bright, p.red, p.orange, p.yellow, p.green, p.teal, p.blue, p.purple, p.brown]
     }
     pub fn named(name: &str, c: &Colors) -> Self {
-        Self { name: name.into(), back: c[0], raised: c[1], chosen: c[2], faded: c[3], soft: c[4], text: c[5], light: c[6], bright: c[7], red: c[8], orange: c[9], yellow: c[10], green: c[11], teal: c[12], blue: c[13], purple: c[14], brown: c[15] }
+        Self { name: name.into(), back: c[0], raised: c[1], chosen: c[2], faded: c[3], soft: c[4], text: c[5], light: c[6], bright: c[7], red: c[8], orange: c[9], yellow: c[10], green: c[11], teal: c[12], blue: c[13], purple: c[14], brown: c[15], ..Self::default() }
     }
 }
 /// What a colour is called in a rice, like `@yellow`.
-const NAMES: [&str; 16] = ["back", "raised", "chosen", "faded", "soft", "text", "light", "bright", "red", "orange", "yellow", "green", "teal", "blue", "purple", "brown"];
+pub const NAMES: [&str; 16] = ["back", "raised", "chosen", "faded", "soft", "text", "light", "bright", "red", "orange", "yellow", "green", "teal", "blue", "purple", "brown"];
 
 /// Every colour anywhere in the setup that came from the old palette becomes the new one, and keeps how solid it was.
 pub fn recolour(layout: &mut Layout, from: &Colors, to: &Colors) {
@@ -62,7 +62,8 @@ pub fn paint(layout: &mut Layout, name: &str, new: &Colors) {
     let old = layout.palette.colors();
     let slot = (8..16).find(|n| old[*n].solid() == layout.theme.accent.solid());
     recolour(layout, &old, new);
-    layout.palette = Palette::named(name, new);
+    let how = layout.palette.clone();
+    layout.palette = Palette { maker: how.maker, strength: how.strength, darkness: how.darkness, turned: how.turned, ..Palette::named(name, new) };
     let (theme, back, chrome) = (&mut layout.theme, &mut layout.back, &mut layout.chrome);
     // Something close to the background would not be seen on it.
     let clear = |c: Color| (c.luminance() - new[0].luminance()).abs() > 0.12;
@@ -88,17 +89,36 @@ pub fn unpaint(layout: &mut Layout) {
 }
 
 /// Sixteen colours that go with one, the way pywal and matugen make them from a wallpaper.
-pub fn from_color(color: Color, light: bool) -> Colors {
+pub fn from_color(color: Color, light: bool, how: &Palette) -> Colors {
     let (hue, much, _) = parts(color);
+    let hue = hue + how.turned;
     let much = much.clamp(0.0, 1.0);
-    let ground = |lightness: f64, part: f64| from_parts(hue, much * part, if light { 1.0 - lightness } else { lightness });
+    let strong = how.strength.max(0.0);
+    // How strong the background, the text and the bright colours are, and how far those lean towards the picture.
+    let (back, bright_much, lean) = match how.maker {
+        Maker::calm => (1.0, 0.32 + much * 0.38, 0.22),
+        Maker::vivid => (1.5, 0.75 + much * 0.25, 0.1),
+        Maker::pastel => (0.7, 0.45 + much * 0.2, 0.3),
+        Maker::grey => (0.15, 0.08 + much * 0.14, 0.3),
+        Maker::opposite => (1.0, 0.45 + much * 0.35, 0.0),
+        Maker::neighbours => (1.1, 0.4 + much * 0.4, 0.86),
+        Maker::rainbow => (0.8, 0.7 + much * 0.2, 0.0),
+        Maker::ink => (0.0, 0.5 + much * 0.4, 1.0),
+    };
+    let ground = |lightness: f64, part: f64| {
+        let lightness = if lightness < 0.5 { (lightness * how.darkness.max(0.0)).min(0.45) } else { lightness };
+        from_parts(hue, (much * part * back * strong).min(1.0), if light { 1.0 - lightness } else { lightness })
+    };
+    let (dark, pale) = match how.maker { Maker::pastel => (0.5, 0.82), Maker::vivid => (0.42, 0.62), _ => (0.4, 0.7) };
     let bright = |own: f64| {
         // Leans towards the picture, and stays the colour it is called.
         let away = (hue - own + 540.0).rem_euclid(360.0) - 180.0;
-        from_parts(own + away * 0.22, 0.32 + much * 0.38, if light { 0.4 } else { 0.7 })
+        from_parts(own + away * lean, (bright_much * strong).min(1.0), if light { dark } else { pale })
     };
     let mut out = [ground(0.075, 0.42), ground(0.125, 0.4), ground(0.19, 0.38), ground(0.42, 0.26), ground(0.66, 0.22), ground(0.88, 0.3), ground(0.93, 0.3), ground(0.97, 0.3), bright(4.0), bright(26.0), bright(46.0), bright(110.0), bright(175.0), bright(215.0), bright(280.0), bright(20.0)];
-    out[13] = from_parts(hue, much.max(0.25), if light { 0.38 } else { 0.7 });
+    let first = |hue: f64| from_parts(hue, (much.max(0.25) * strong * if how.maker == Maker::grey { 0.3 } else { 1.0 }).min(1.0), if light { dark - 0.02 } else { pale });
+    out[13] = first(hue);
+    if how.maker == Maker::opposite { (out[9], out[14]) = (first(hue + 180.0), first(hue + 150.0)) }
     out[15] = from_parts(20.0, 0.25, 0.42);
     out
 }
@@ -287,7 +307,7 @@ pub fn wear(layout: &mut Layout, rice: &Rice, canvas: Size, cover: Option<Color>
     let colors = match scheme(rice.scheme) {
         Some(scheme) => &scheme.colors,
         None => {
-            from_cover = from_color(cover.unwrap_or(Color::hex(0xb9a6ff, 1.0)), false);
+            from_cover = from_color(cover.unwrap_or(Color::hex(0xb9a6ff, 1.0)), false, &Palette::default());
             &from_cover
         }
     };
@@ -437,9 +457,11 @@ mod tests {
         assert_eq!((name.as_str(), colors[0].solid(), colors[15].solid()), ("nord", "#2e3440".into(), "#0f1e2d".into()));
         assert!(read_scheme(&"#aabbcc ".repeat(16)).is_some() && read_scheme("#aabbcc").is_none());
         for light in [false, true] {
-            let made = from_color(Color::hex(0xd0402a, 1.0), light);
-            assert!((made[5].luminance() - made[0].luminance()).abs() > 0.4);
-            assert_eq!(made.map(|c| Color::parse(&c.to_string()).unwrap()), made);
+            for maker in Maker::ALL.iter().copied() {
+                let made = from_color(Color::hex(0xd0402a, 1.0), light, &Palette { maker, ..Palette::default() });
+                assert!((made[5].luminance() - made[0].luminance()).abs() > 0.4, "{maker:?}");
+                assert_eq!(made.map(|c| Color::parse(&c.to_string()).unwrap()), made);
+            }
         }
     }
 }

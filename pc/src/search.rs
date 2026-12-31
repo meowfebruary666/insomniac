@@ -503,7 +503,10 @@ fn parse_lrc(lrc: &str) -> Vec<(f64, String)> {
 
 /// The most vivid colour of a cover, bright enough to read on black.
 pub async fn cover_color(address: String) -> Option<crate::setting::Color> {
-    picture_color(&WEB.get(address).send().await.ok()?.bytes().await.ok()?)
+    picture_color(&picture(address).await?)
+}
+pub async fn picture(address: String) -> Option<Vec<u8>> {
+    Some(WEB.get(address).send().await.ok()?.bytes().await.ok()?.to_vec())
 }
 pub fn picture_color(bytes: &[u8]) -> Option<crate::setting::Color> {
     let picture = image::load_from_memory(bytes).ok()?.thumbnail(24, 24).to_rgb8();

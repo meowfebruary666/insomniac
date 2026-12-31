@@ -26,6 +26,10 @@ A music player for Windows where you can customise everything, written in Rust. 
 - **Keys, mouse and rules:** any key, click, flick or screen corner can run any list of actions. Keys can also work while another app is in front.
 - **Your own CSS:** for one widget, or for the whole app.
 
+- **Around the windows:** a start-up screen, a lock screen that comes by itself, a launcher for everything (`ctrl+k`), pop-ups for the volume and new songs, menus of your own as a list, a grid or a ring, and sounds. Symbols, switches, sliders and hints can be swapped for others.
+- **Keys like in i3:** several keys one after the other (`ctrl+x s`) and modes where other keys work. What can come next is shown.
+- **The same colours elsewhere:** insomniac writes them for Windows Terminal, VS Code, kitty, komorebi, Rainmeter and more into the folder `colours`, or fills in a text of your own.
+
 ## The terminal
 
 Add a **terminal** and the plus, the dots and the other widgets make room for it. It is a real one: PowerShell (or any other shell you choose) with your own prompt, history and programs. The player is in there as words you type:

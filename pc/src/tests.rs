@@ -17,6 +17,13 @@ fn full() -> Layout {
     layout.motion.widgets.push(Play { when: Cue::song, seconds: Some(2.0), ..Play::default() });
     layout.links.push(Link { setting: "theme.radius".into(), among: "1 | 2".into(), ..Link::default() });
     layout.moods.push(Mood { changes: vec![Tweak { setting: "theme.titleFont".into(), becomes: "\"a # b\"".into() }], ..Mood::default() });
+    layout.menus.push(OwnMenu { shape: MenuShape::ring, items: vec![MenuItem { steps: vec![Step::new(Action::lock)], ..MenuItem::default() }], ..OwnMenu::default() });
+    layout.sounds.list.push(Sound { tone: Tone::bell, ..Sound::default() });
+    layout.exports.push(Export { kind: ExportKind::kitty, command: "echo \"hi\"".into(), ..Export::default() });
+    layout.symbols.swaps.push(Rename { name: "play".into(), to: "▶".into() });
+    (layout.boot.show, layout.boot.back) = (BootShow::log, Some(Backdrop::default()));
+    layout.lock.back = Some(Backdrop { kind: BackKind::scene, ..Backdrop::default() });
+    layout.keys.push(Key { keys: "ctrl+x s".into(), mode: "songs".into(), says: "like it".into(), ..Key::default() });
     layout.chrome.plusSteps.push(Step::new(Action::rice));
     layout.chrome.menuItems.push(MenuItem { steps: vec![Step::new(Action::paint)], ..MenuItem::default() });
     layout.chrome.renames.push(Rename { name: "customise".into(), to: "\"mine\"".into() });

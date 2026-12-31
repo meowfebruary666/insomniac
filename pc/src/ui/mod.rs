@@ -3,6 +3,7 @@ pub mod dress;
 pub mod fields;
 pub mod panel;
 pub mod parts;
+pub mod system;
 pub mod toys;
 pub mod widgets;
 
@@ -13,7 +14,7 @@ use crate::model::Action;
 use crate::player::{Music, State};
 use crate::search::{Source, cover_color};
 use crate::setting::{Color, Value as Setting, entries};
-use crate::studio::{Studio, tidy_keys};
+use crate::studio::{Popup, Studio, presses, tidy_keys};
 use dioxus::desktop::{HotKeyState, tao::window::ResizeDirection, window};
 use dioxus::html::HasFileData;
 use crate::setting::Now;
@@ -29,6 +30,7 @@ const STYLE: &str = concat!(include_str!("../../assets/xterm.css"), include_str!
 pub fn App() -> Element {
     let music = use_context_provider(Music::new);
     let studio = use_context_provider(|| Studio::new(music));
+    use_context_provider(|| Swaps(Memo::new(move || studio.layout.read().symbols.swaps.iter().filter(|s| !s.name.is_empty() && !s.to.is_empty()).map(|s| (s.name.clone(), s.to.clone())).collect())));
     use_hook(|| listen(studio));
     follow(studio);
 
@@ -36,7 +38,12 @@ pub fn App() -> Element {
     let beat = if (music.state)() == State::Playing { "running" } else { "paused" };
     let vars = format!("{} --beat: {beat}; {}", root_vars(&layout, (studio.cover)()), over_everything(&layout.effects));
     let arranging = (studio.arranging)();
-    let keys = layout.keys.iter().map(|k| tidy_keys(&k.keys)).collect::<Vec<_>>().join(" ");
+    // Only the first press of every shortcut that works right now. While one is half typed, every key counts.
+    let mode = (studio.mode)();
+    let keys = layout.keys.iter().filter(|k| k.mode.trim() == mode).filter_map(|k| presses(&k.keys).split(' ').next().map(String::from)).collect::<Vec<_>>().join(" ");
+    let (locked, booting) = ((studio.locked)(), (studio.booting)() > 0);
+    let controls = layout.controls.clone();
+    let hint = surface(&controls.hint);
     let binds = names(&layout.binds);
     let look = layout.window.clone();
     let full = (studio.fullscreen)();
@@ -58,7 +65,13 @@ pub fn App() -> Element {
             style: "{vars} border-radius: {corners}px;",
             "data-keys": keys,
             "data-arranging": arranging,
-            "data-mouse": studio.follows(&[Follow::mouseX, Follow::mouseY]).then_some("yes"),
+            "data-chord": (!(studio.chord)().is_empty()).then_some("yes"),
+            "data-locked": if booting { Some("boot") } else if locked { Some(layout.lock.with.id()) } else { None },
+            "data-sounds": system::sounds(&layout),
+            "data-switches": controls.switches.id(),
+            "data-sliders": if controls.sliders != SliderLook::usual || controls.sliderFill.is_some() || controls.sliderTrack.is_some() || controls.sliderKnob.is_some() { controls.sliders.id() },
+            "data-hints": controls.hints.then_some(controls.hintAfter),
+            "data-mouse": (studio.follows(&[Follow::mouseX, Follow::mouseY]) || layout.menus.iter().any(|m| m.atMouse)).then_some("yes"),
             ondragover: |e| e.prevent_default(),
             ondrop: move |e| {
                 e.prevent_default();
@@ -79,6 +92,13 @@ pub fn App() -> Element {
             }
             if arranging { panel::Panel {} }
             board::Toast {}
+            system::KeyHints {}
+            system::PopupBox {}
+            if (studio.launching)() && !locked { system::LauncherBox {} }
+            if (studio.own_menu)().is_some() && !locked { system::OwnMenuBox {} }
+            if locked { system::LockScreen {} }
+            if booting { system::BootScreen {} }
+            div { id: "hint", class: hint.0, style: hint.1, role: "tooltip" }
             OldScreen {}
             if (studio.menu)().is_some() { panel::ContextMenu {} }
             div { id: "pop", hidden: true, Pop {} }
@@ -239,6 +259,7 @@ fn listen(studio: Studio) {
             sleep(Duration::from_millis(300)).await;
             ticks += 1;
             studio.watch();
+            studio.rest();
             crate::term::keep(&studio.base.peek());
             for (words, reply) in crate::cli::inbox() {
                 let answer = studio.ordered(words).await;
@@ -284,6 +305,8 @@ fn hear(mut studio: Studio, message: &Value) {
     } else if let Some(keys) = message["keys"].as_str() {
         let arranging = studio.arranging.now();
         match keys {
+            "escape" if studio.close_front() => {}
+            _ if studio.locked.now() => studio.awake.set(std::time::Instant::now()),
             "escape" => {
                 if studio.menu.peek().is_some() {
                     studio.menu.set(None);
@@ -313,6 +336,14 @@ fn hear(mut studio: Studio, message: &Value) {
         studio.let_go(x, y, message["alt"] == true);
     } else if let Some((x, y)) = pair(&message["editor"]) {
         studio.edit("", |layout| (layout.chrome.editorFloats, layout.chrome.editorX, layout.chrome.editorY) = (true, x, y));
+    } else if message["awake"] == true {
+        studio.awake.set(std::time::Instant::now());
+    } else if message["unlock"] == true {
+        if studio.booting.now() > 0 {
+            if studio.layout.peek().boot.skips { studio.booting.set(0) }
+        } else {
+            studio.unlock();
+        }
     } else if message["rested"] == true {
         studio.settle();
     } else if let Some(touch) = message["touch"].as_str().and_then(Touch::from_id) {
@@ -368,6 +399,40 @@ fn follow(studio: Studio) {
             words.set(layout.chrome.words.clone());
         }
     });
+    // Other programs get the colours too, once they have been still for a moment.
+    let mut coming = use_signal(|| 0u64);
+    use_effect(move || {
+        let layout = studio.base.read();
+        _ = (studio.cover)();
+        if layout.exports.is_empty() { return }
+        drop(layout);
+        *coming.write() += 1;
+        let mine = coming.now();
+        spawn(async move {
+            sleep(Duration::from_millis(700)).await;
+            if coming.now() == mine { crate::export::write(&studio.base.peek(), studio.cover.now()) }
+        });
+    });
+    // What pops up and what is heard when something changes. Nothing does so by itself when the app opens.
+    let changed = |what: Popup, now: Memo<String>, sound: Option<Heard>| {
+        let mut before = use_signal(|| None::<String>);
+        use_effect(move || {
+            let now = now();
+            let old = before.write().replace(now.clone());
+            if old.is_some_and(|old| old != now) {
+                studio.pop(what);
+                sound.into_iter().for_each(|s| studio.sound(s));
+            }
+        });
+    };
+    changed(Popup::Volume, use_memo(move || format!("{:.0} {}", (music.volume)(), (music.muted)())), None);
+    changed(Popup::Song, use_memo(move || music.queue.read().current().map(|e| e.id.to_string()).unwrap_or_default()), Some(Heard::song));
+    changed(Popup::Page, use_memo(move || (studio.page)().to_string()), Some(Heard::page));
+    changed(Popup::Look, use_memo(move || { let layout = studio.base.read(); format!("{} {}", layout.palette.name, layout.theme.name) }), None);
+    let message = use_memo(move || (music.message)().is_some());
+    use_effect(move || if message() { studio.sound(Heard::message) });
+    let opened = use_memo(move || (studio.menu)().is_some() || (studio.launching)() || (studio.own_menu)().is_some());
+    use_effect(move || if opened() { studio.sound(Heard::menu) });
     let window_look = use_memo(move || {
         let layout = studio.layout.read();
         let look = layout.window.clone();
@@ -422,7 +487,10 @@ fn follow(studio: Studio) {
         let now = music.liked.read().len();
         let more = now > *liked.peek();
         liked.set(now);
-        if more { studio.happened(Moment::liked) }
+        if more {
+            studio.happened(Moment::liked);
+            studio.sound(Heard::liked);
+        }
     });
     let on = use_memo(move || (music.state)() == State::Playing);
     let mut before = use_signal(|| false);
@@ -431,6 +499,7 @@ fn follow(studio: Studio) {
         if before.now() != now {
             before.set(now);
             studio.happened(if now { Moment::plays } else { Moment::pauses });
+            studio.sound(if now { Heard::plays } else { Heard::pauses });
             studio.page_order(serde_json::json!({ "cue": if now { "plays" } else { "pauses" } }));
         }
     });
@@ -545,6 +614,15 @@ fn root_vars(layout: &Layout, cover: Option<Color>) -> String {
     if theme.othersSize != 1.0 { out += &format!("--others-size: {};", theme.othersSize) }
     if (theme.othersColor, theme.othersLight, theme.othersBlur) != (1.0, 1.0, 0.0) { out += &format!("--others-filter: saturate({}) brightness({}) blur({}px);", theme.othersColor, theme.othersLight, theme.othersBlur) }
     out += &format!("--back: {};", css(layout.back.color.with(1.0)));
+    let (symbols, controls) = (&layout.symbols, &layout.controls);
+    out += &format!("--sym-thick: {}; --sym-size: {}; --sym-ends: {}; --sym-joins: {};", symbols.thick, symbols.size, symbols.ends.id(), if symbols.ends == Ends::round { "round" } else { "miter" });
+    if symbols.filled { out += &format!("--sym-fill: color-mix(in srgb, currentColor {:.0}%, transparent);", symbols.solid * 100.0) }
+    for (name, color) in [("switch-on", controls.switchOn), ("switch-off", controls.switchOff), ("switch-knob", controls.switchKnob), ("slider-fill", controls.sliderFill), ("slider-track", controls.sliderTrack), ("slider-knob", controls.sliderKnob), ("caret", controls.caret), ("marked", controls.marked), ("marked-text", controls.markedText), ("focus", controls.focus)] {
+        if let Some(color) = color { out += &format!("--{name}: {};", css(color)) }
+    }
+    let line = match controls.focusLine { LineStyle::brackets | LineStyle::neon => "solid", other => other.id() };
+    out += &format!("--focus-width: {}px; --focus-gap: {}px; --focus-line: {line}; --field-corners: {}px;", controls.focusWidth, controls.focusGap, controls.fieldCorners);
+    if let Some(color) = controls.fieldBorder { out += &format!("--field-border: inset 0 0 0 {}px {};", controls.fieldWidth, css(color)) }
     out += &format!("--others: {}; --rim: {}; --rim-width: {}px;", theme.others, theme.border.map_or("transparent".into(), css), theme.borderWidth);
     if let Some(cursor) = cursor_css(&layout.cursor) {
         out += &format!("--cursor: {cursor};");

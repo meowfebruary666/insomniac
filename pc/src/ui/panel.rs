@@ -196,6 +196,33 @@ fn ThemeTab() -> Element {
         }
         Fields { entries: under("theme", &layout.theme).into_iter().filter(|e| e.key != "name").collect::<Vec<_>>() }
         Group { title: "colours for all of it", symbol: "swatch-book", Schemes {} }
+        Group { title: "symbols everywhere", symbol: "shapes",
+            Fields { entries: under("symbols", &Symbols { swaps: vec![], ..layout.symbols.clone() }) }
+            p { class: "hint", "Swap any symbol for another one, or for any letter or emoji: play for ▶, heart for 🐈." }
+            for (at , swap) in layout.symbols.swaps.iter().enumerate() {
+                div { key: "{at}", class: "item",
+                    Fields { entries: under(&format!("symbols.swaps.{}", at + 1), swap) }
+                    Order { path: "symbols.swaps.{at + 1}", at, count: layout.symbols.swaps.len() }
+                }
+            }
+            More { path: "symbols.swaps", label: "swap a symbol" }
+        }
+        Group { title: "switches, sliders and hints", symbol: "toggle-right", Fields { entries: under("controls", &layout.controls) } }
+        Group { title: "the same colours in other programs", symbol: "share-2",
+            p { class: "hint", "Writes files with your colours whenever they change, into the folder colours next to insomniac.conf. Nothing of another program is touched: point that program at the file, or let a command do it." }
+            for (at , export) in layout.exports.iter().enumerate() {
+                div { key: "{at}", class: "item",
+                    Fields { entries: under(&format!("exports.{}", at + 1), export).into_iter().filter(|e| e.key != "command" && (e.key != "template" || export.kind == ExportKind::own)).collect::<Vec<_>>() }
+                    p { class: "hint", "colours/{crate::export::written(export, &layout, None).0}" }
+                    span { class: "label", "then run" }
+                    CommandField { command: export.command.clone(), put: move |text: String| studio.set(&format!("exports.{}.command", at + 1), &json!(text).to_string()) }
+                    Order { path: "exports.{at + 1}", at, count: layout.exports.len() }
+                }
+            }
+            More { path: "exports", label: "another program" }
+            button { class: "wide", onclick: move |_| studio.act(&Step::new(Action::wallpaper)), Symbol { name: "wallpaper" } "my background on the desktop too" }
+            button { class: "wide", onclick: |_| open_folder(), Symbol { name: "folder-open" } "open the folder" }
+        }
         Group { title: "gaps on every page", symbol: "layout-dashboard",
             for (label , now , put) in gaps {
                 div { key: "{label}", class: "field", role: "group", aria_label: label,
@@ -352,6 +379,7 @@ fn KeysTab() -> Element {
             }
         }
         More { path: "keys", label: "new shortcut" }
+        p { class: "hint", "Keys can come one after the other, like ctrl+x s. Keys with a mode only work after \"switch to other shortcuts\" turned it on, like in i3 and sway; Escape leaves it. What can be pressed next is shown at the bottom." }
     }
 }
 #[component]
@@ -436,6 +464,72 @@ fn AppTab() -> Element {
             Group { title: "every page in it", symbol: "app-window", Fields { entries: under("chrome.overviewPage", &whole.overviewPage) } }
             Group { title: "how it moves", Plays { path: "motion.overview", plays: motion.overview.clone() } }
         }
+        Group { title: "start-up screen", symbol: "power",
+            p { class: "hint", "Shown while the app opens, like the lines of a kernel. Words in braces are filled in, like {{system}} or {{liked}}." }
+            Fields { entries: under("boot", &Boot { back: None, ..layout.boot.clone() }).into_iter().filter(|e| boot_uses(layout.boot.show, &e.key)).collect::<Vec<_>>() }
+            OwnBack { path: "boot.back", back: layout.boot.back.clone() }
+            Group { title: "how it moves", symbol: "clapperboard", small: true, Plays { path: "motion.boot", plays: motion.boot.clone() } }
+            button { class: "wide", disabled: layout.boot.show == BootShow::none, onclick: move |_| { let mut studio = studio; studio.booting.set(2) }, Symbol { name: "play" } "show it now" }
+        }
+        Group { title: "lock screen and screensaver", symbol: "lock",
+            p { class: "hint", "It is there to look good and keeps nobody out: Escape always opens it." }
+            button { class: "wide", onclick: move |_| studio.lock(), Symbol { name: "lock" } "lock now" }
+            Fields { entries: under("lock", &Lock { back: None, ..layout.lock.clone() }) }
+            OwnBack { path: "lock.back", back: layout.lock.back.clone() }
+            Group { title: "how it moves", symbol: "clapperboard", small: true, Plays { path: "motion.lock", plays: motion.lock.clone() } }
+        }
+        Group { title: "launcher", symbol: "text-search",
+            p { class: "hint", "One box that finds songs, pages, colours, settings and things to do, like rofi. Type > to run a command, or a setting with its new value, like theme.radius = 4." }
+            button { class: "wide", onclick: move |_| { let mut studio = studio; studio.customise(false); studio.launching.set(true) }, Symbol { name: "text-search" } "open it" }
+            if !layout.keys.iter().any(|k| k.steps.iter().any(|s| s.action == Action::launcher)) {
+                button { class: "wide add", onclick: move |_| studio.edit("", |layout| layout.keys.push(Key { keys: "ctrl+k".into(), steps: vec![Step::new(Action::launcher)], ..Key::default() })), Symbol { name: "plus" } "open it with ctrl+k" }
+            }
+            Fields { entries: under("launcher", &layout.launcher) }
+            Group { title: "how it moves", symbol: "clapperboard", small: true, Plays { path: "motion.launcher", plays: motion.launcher.clone() } }
+        }
+        Group { title: "pop-ups", symbol: "bell",
+            p { class: "hint", "For a moment, when something changes." }
+            Fields { entries: under("popups", &layout.popups) }
+            Group { title: "how they move", symbol: "clapperboard", small: true, Plays { path: "motion.popup", plays: motion.popup.clone() } }
+        }
+        Group { title: "menus of my own", symbol: "square-menu",
+            p { class: "hint", "A power menu, a wheel of songs, anything. A button, key, mouse corner or rule opens it with \"open a menu of mine\"." }
+            for (at , menu) in layout.menus.iter().enumerate() {
+                div { key: "{at}", class: "item",
+                    Fields { entries: under(&format!("menus.{}", at + 1), &OwnMenu { items: vec![], ..menu.clone() }) }
+                    Group { title: "what is in it", symbol: "list", small: true, open: true,
+                        for (n , item) in menu.items.iter().enumerate() {
+                            div { key: "{n}", class: "item",
+                                Fields { entries: under(&format!("menus.{}.items.{}", at + 1, n + 1), &MenuItem { steps: vec![], ..item.clone() }).into_iter().filter(|e| e.key != "place").collect::<Vec<_>>() }
+                                Steps { path: "menus.{at + 1}.items.{n + 1}.steps", steps: item.steps.clone() }
+                                Order { path: "menus.{at + 1}.items.{n + 1}", at: n, count: menu.items.len() }
+                            }
+                        }
+                        More { path: "menus.{at + 1}.items", label: "new entry" }
+                    }
+                    button { class: "wide", onclick: { let name = menu.name.clone(); move |_| studio.act(&Step { name: name.clone(), ..Step::new(Action::menu) }) }, Symbol { name: "eye" } "open it" }
+                    Order { path: "menus.{at + 1}", at, count: layout.menus.len() }
+                }
+            }
+            More { path: "menus", label: "new menu" }
+            Group { title: "how they move", symbol: "clapperboard", small: true, Plays { path: "motion.ownMenu", plays: motion.ownMenu.clone() } }
+        }
+        Group { title: "sounds", symbol: "volume-2",
+            Fields { entries: under("sounds", &Sounds { list: vec![], ..layout.sounds.clone() }) }
+            div { class: "step-line",
+                for (name , lines) in SOUND_SETS {
+                    button { key: "{name}", onclick: move |_| studio.edit("", |layout| { layout.sounds.list.clear(); _ = setting::apply(lines, layout) }), "{name}" }
+                }
+            }
+            for (at , sound) in layout.sounds.list.iter().enumerate() {
+                div { key: "{at}", class: "item",
+                    Fields { entries: under(&format!("sounds.list.{}", at + 1), sound).into_iter().filter(|e| (e.key != "soundFile" || sound.tone == Tone::file) && (e.key != "name" || sound.when == Heard::asked)).collect::<Vec<_>>() }
+                    button { class: "wide", onclick: { let sound = Sound { on: true, ..sound.clone() }; let loud = layout.sounds.loud; move |_| studio.page_order(json!({ "play": { "tone": sound.tone.id(), "pitch": sound.pitch, "long": sound.long, "loud": sound.loud * loud, "varies": sound.varies, "file": if sound.soundFile.is_empty() { String::new() } else { home::address(&sound.soundFile) } } })) }, Symbol { name: "play" } "hear it" }
+                    Order { path: "sounds.list.{at + 1}", at, count: layout.sounds.list.len() }
+                }
+            }
+            More { path: "sounds.list", label: "new sound" }
+        }
         Group { title: "drawers", symbol: "inbox",
             Fields { entries: under("chrome.drawer", &whole.drawer) }
             Group { title: "how they move", Plays { path: "motion.drawer", plays: motion.drawer.clone() } }
@@ -472,6 +566,44 @@ fn AppTab() -> Element {
     }
 }
 
+/// Ready-made sounds to start from.
+const SOUND_SETS: [(&str, &str); 5] = [
+    ("soft", "[sounds.list.1]\nwhen = click\ntone = wood\nloud = 0.4\n[sounds.list.2]\nwhen = page\ntone = hiss\nlong = 0.6\nloud = 0.3\n[sounds.list.3]\nwhen = message\ntone = drop\nloud = 0.5"),
+    ("typewriter", "[sounds.list.1]\nwhen = click\ntone = typewriter\n[sounds.list.2]\nwhen = key\ntone = typewriter\nvaries = 0.25\n[sounds.list.3]\nwhen = message\ntone = bell\npitch = 1.8\nloud = 0.4"),
+    ("old computer", "[sounds.list.1]\nwhen = click\ntone = tick\n[sounds.list.2]\nwhen = key\ntone = tick\npitch = 0.7\n[sounds.list.3]\nwhen = opens\ntone = old\n[sounds.list.4]\nwhen = message\ntone = old\npitch = 1.5\n[sounds.list.5]\nwhen = locks\ntone = fall\n[sounds.list.6]\nwhen = unlocks\ntone = rise"),
+    ("glass", "[sounds.list.1]\nwhen = click\ntone = bell\npitch = 2.4\nlong = 0.3\nloud = 0.25\n[sounds.list.2]\nwhen = opens\ntone = chord\n[sounds.list.3]\nwhen = liked\ntone = chord\npitch = 1.5\n[sounds.list.4]\nwhen = menu\ntone = blip\nloud = 0.3"),
+    ("silence", ""),
+];
+/// Only what this kind of start-up screen uses.
+fn boot_uses(show: BootShow, key: &str) -> bool {
+    match key {
+        "show" => true,
+        _ if show == BootShow::none => false,
+        "text" => matches!(show, BootShow::log | BootShow::typed),
+        "name" => show == BootShow::bar,
+        "art" => show == BootShow::logo,
+        "page" => show == BootShow::page,
+        key if key.starts_with("barLook") => show == BootShow::bar,
+        "x" | "y" | "align" | "width" => !matches!(show, BootShow::page | BootShow::scene),
+        _ => true,
+    }
+}
+/// A background that something only has when it is asked for.
+#[component]
+fn OwnBack(path: String, back: Option<Backdrop>) -> Element {
+    let studio = use_context::<Studio>();
+    let (gone, new) = (path.clone(), path.clone());
+    rsx! {
+        Group { title: "its own background", symbol: "image", small: true, open: back.is_some(),
+            if let Some(back) = back {
+                BackFields { path, back }
+                button { class: "wide", onclick: move |_| studio.change(&gone, Change::Remove), "without its own" }
+            } else {
+                button { class: "wide add", onclick: move |_| studio.change(&new, Change::Add), Symbol { name: "plus" } "give it its own" }
+            }
+        }
+    }
+}
 /// Nothing typed means the usual words.
 fn word(text: &str) -> String {
     if text.is_empty() { "same".into() } else { json!(text).to_string() }
@@ -524,7 +656,8 @@ fn SavedTab() -> Element {
 #[component]
 fn AllTab() -> Element {
     let studio = use_context::<Studio>();
-    let mut find = use_signal(String::new);
+    // The launcher can send someone here for one setting.
+    let mut find = studio.finding;
     let mut text = use_signal(|| None::<String>);
     let mut problems = use_signal(Vec::<setting::Problem>::new);
     let found = use_memo(move || {
@@ -802,6 +935,7 @@ fn Schemes() -> Element {
             button { onclick: move |_| studio.paint_from(true, false), Symbol { name: "pipette" } "from the cover" }
             button { onclick: move |_| studio.paint_from(true, true), Symbol { name: "sun" } "light, from the cover" }
         }
+        Group { title: "how colours are made out of a picture", symbol: "pipette", small: true, Fields { entries: under("palette", &layout.palette).into_iter().filter(|e| ["maker", "strength", "darkness", "turned"].contains(&e.key.as_str())).collect::<Vec<_>>() } }
         TextBox { value: "{find}", placeholder: "find colours, like nord", put: move |text| find.set(text) }
         div { class: "schemes",
             for s in rice::SCHEMES.iter().filter(|s| words.split_whitespace().all(|w| s.name.contains(w))) {
@@ -813,7 +947,7 @@ fn Schemes() -> Element {
         }
         Group { title: "each colour", symbol: "palette",
             p { class: "hint", "Change one, and everything painted with it changes too." }
-            Fields { entries: under("palette", &layout.palette) }
+            Fields { entries: under("palette", &layout.palette).into_iter().filter(|e| !["maker", "strength", "darkness", "turned"].contains(&e.key.as_str())).collect::<Vec<_>>() }
         }
         Group { title: "paste a colour scheme", symbol: "clipboard",
             p { class: "hint", "Any base16 file works, or just sixteen colours." }

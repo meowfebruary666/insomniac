@@ -33,9 +33,16 @@ pub fn icon(name: &str) -> Option<&'static str> {
     BY_NAME.get(name).copied()
 }
 
+/// Which symbols the user swapped for others.
+#[derive(Clone, Copy)]
+pub struct Swaps(pub Memo<HashMap<String, String>>);
+
 /// A symbol by name, or any text or emoji.
 #[component]
 pub fn Symbol(#[props(into)] name: String) -> Element {
+    // Any symbol can be another one everywhere, like in an icon theme.
+    let swaps = use_context::<Swaps>().0;
+    let name = swaps.read().get(&name).cloned().unwrap_or(name);
     match icon(&name) {
         Some(inside) => rsx! { svg { class: "symbol", view_box: "0 0 24 24", dangerous_inner_html: inside } },
         None => rsx! { span { class: "symbol text", "{name}" } },
@@ -237,8 +244,8 @@ pub fn Slider(
     let mut held = use_signal(|| None::<f64>);
     rsx! {
         input {
+            style: format!("--part: {:.2}%; {style}", if high > low { (held().unwrap_or(value) - low) / (high - low) * 100.0 } else { 0.0 }),
             class,
-            style,
             r#type: "range",
             min: low,
             max: high,
@@ -459,9 +466,26 @@ pub fn OldScreen() -> Element {
             if look.flicker > 0.0 { div { class: "flicker", style: "--dark: {look.flicker * 0.3};" } }
             if look.warm > 0.0 { div { style: "background: rgb(255 172 92 / {look.warm * 0.75}); mix-blend-mode: multiply;" } }
             if look.curve > 0.0 { div { class: "tube", style: "--curve-by: {look.curve};" } }
+            if look.duo > 0.0 || look.levels >= 2.0 { svg { class: "lens", dangerous_inner_html: duo(&look) } }
             if look.split > 0.0 { svg { class: "lens", dangerous_inner_html: split(look.split) } }
         }
     }
+}
+/// Only so many shades of every colour, and then only the way from one colour to another.
+fn duo(look: &Effects) -> String {
+    let mut inside = String::new();
+    if look.levels >= 2.0 {
+        let count = look.levels.round();
+        let table = (0..count as usize).map(|n| format!("{:.3}", n as f64 / (count - 1.0))).collect::<Vec<_>>().join(" ");
+        inside += &format!("<feComponentTransfer result='few'>{}</feComponentTransfer>", ["R", "G", "B"].map(|c| format!("<feFunc{c} type='discrete' tableValues='{table}'/>")).concat());
+    }
+    if look.duo > 0.0 {
+        let (dark, light) = (look.duoDark, look.duoLight);
+        let ways = [("R", dark.r, light.r), ("G", dark.g, light.g), ("B", dark.b, light.b)].map(|(c, a, b)| format!("<feFunc{c} type='table' tableValues='{a:.3} {b:.3}'/>")).concat();
+        let from = if look.levels >= 2.0 { "few" } else { "SourceGraphic" };
+        inside += &format!("<feColorMatrix in='{from}' type='saturate' values='0'/><feComponentTransfer result='two'>{ways}</feComponentTransfer><feComposite in='two' in2='{from}' operator='arithmetic' k1='0' k2='{0}' k3='{1}' k4='0'/>", look.duo.min(1.0), 1.0 - look.duo.min(1.0));
+    }
+    format!("<filter id='duo' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'>{inside}</filter>")
 }
 /// Red goes left and blue goes right, like a badly set screen.
 fn split(far: f64) -> String {
@@ -471,6 +495,7 @@ fn split(far: f64) -> String {
 pub fn over_everything(look: &Effects) -> String {
     let mut out = String::new();
     if look.split > 0.0 { out += "url(#split) " }
+    if look.duo > 0.0 || look.levels >= 2.0 { out += "url(#duo) " }
     for (name, value, normal) in [("brightness", look.bright, 1.0), ("contrast", look.contrast, 1.0), ("saturate", look.colorful, 1.0), ("sepia", look.sepia, 0.0), ("invert", look.invert, 0.0)] {
         if value != normal { out += &format!("{name}({value}) ") }
     }

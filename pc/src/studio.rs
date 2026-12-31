@@ -54,6 +54,14 @@ pub struct Drag {
     /// How fast it goes, for wobbling.
     pub push: (f64, f64),
 }
+/// What changed and is shown for a moment.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Popup {
+    Volume,
+    Song,
+    Page,
+    Look,
+}
 #[derive(Clone, Copy, PartialEq)]
 pub struct Menu {
     pub at: (f64, f64),
@@ -95,6 +103,21 @@ pub struct Studio {
     pub tab: Signal<Tab>,
     pub picked: Signal<Option<u64>>,
     pub menu: Signal<Option<Menu>>,
+    /// The start-up screen: 2 is shown, 1 is on its way out, 0 is gone.
+    pub booting: Signal<u8>,
+    pub locked: Signal<bool>,
+    /// Someone was here a moment ago.
+    pub awake: CopyValue<Instant>,
+    pub launching: Signal<bool>,
+    pub own_menu: Signal<Option<(String, (f64, f64))>>,
+    /// Which shortcuts work right now, and the first keys of one that has more than one.
+    pub mode: Signal<String>,
+    pub chord: Signal<String>,
+    chords: CopyValue<u64>,
+    pub popup: Signal<Option<Popup>>,
+    popups: CopyValue<u64>,
+    /// What the list of all settings should look for.
+    pub finding: Signal<String>,
     pub drag: Signal<Option<Drag>>,
     /// The part of the window below the bar on top.
     pub canvas: Signal<Size>,
@@ -123,6 +146,7 @@ pub struct Studio {
 impl Studio {
     pub fn new(music: Music) -> Self {
         let (layout, problems, recovered) = home::open();
+        let (boots, locks) = (layout.boot.show != BootShow::none && !recovered, layout.lock.opens && !recovered);
         let base = Signal::new(layout);
         let (live, showing) = (Signal::<Live>::default(), Signal::<Option<usize>>::default());
         let plan = Memo::new(move || if showing().is_some() { Plan::default() } else { Plan::of(&base.read()) });
@@ -144,6 +168,17 @@ impl Studio {
             tab: Signal::new(Tab::Add),
             picked: Signal::default(),
             menu: Signal::default(),
+            booting: Signal::new(if boots { 2 } else { 0 }),
+            locked: Signal::new(locks),
+            awake: CopyValue::new(Instant::now()),
+            launching: Signal::default(),
+            own_menu: Signal::default(),
+            mode: Signal::default(),
+            chord: Signal::default(),
+            chords: CopyValue::default(),
+            popup: Signal::default(),
+            popups: CopyValue::default(),
+            finding: Signal::default(),
             drag: Signal::default(),
             canvas: Signal::new(Size { w: 1180.0, h: 720.0 }),
             camera: Signal::new(Camera { x: 590.0, y: 360.0, zoom: 1.0 }),
@@ -838,7 +873,7 @@ impl Studio {
                 file.and_then(|f| std::fs::read(home::HOME.join("files").join(f)).ok()).and_then(|bytes| picture_color(&bytes))
             };
             match color {
-                Some(color) => self.edit("scheme", |layout| rice::paint(layout, if cover { "from the cover" } else { "from the picture" }, &rice::from_color(color, light))),
+                Some(color) => self.edit("scheme", |layout| rice::paint(layout, if cover { "from the cover" } else { "from the picture" }, &rice::from_color(color, light, &layout.palette.clone()))),
                 None => self.music.say(Notice::noPicture, &[]),
             }
         });
@@ -1107,6 +1142,27 @@ impl Studio {
                     Some((at, mood)) => self.edit("", |layout| layout.moods[at].on = !mood.on),
                 }
             }
+            Action::launcher => self.launching.toggle(),
+            Action::lock => self.lock(),
+            Action::menu => {
+                let name = self.layout.peek().menus.iter().find(|m| m.name == step.name || step.name.is_empty()).map(|m| m.name.clone());
+                match name {
+                    None => music.say(Notice::noMenu, &[]),
+                    Some(name) => {
+                        let open = self.own_menu.peek().as_ref().is_some_and(|m| m.0 == name);
+                        self.menu.set(None);
+                        self.own_menu.set((!open).then(|| (name, self.mouse.now())));
+                    }
+                }
+            }
+            Action::mode => {
+                let name = step.name.trim().to_string();
+                if !name.is_empty() && !self.layout.peek().keys.iter().any(|k| k.mode.trim() == name) { return music.say(Notice::noMode, &[("name", &name)]) }
+                let same = *self.mode.peek() == name;
+                self.mode.set(if same { String::new() } else { name });
+            }
+            Action::sound => self.page_order(json!({ "sound": "asked", "name": step.name })),
+            Action::wallpaper => self.wallpaper(),
             Action::message => music.tell(step.name.clone()),
             Action::customise => self.customise(!self.arranging.now()),
             Action::fullscreen => {
@@ -1160,9 +1216,122 @@ impl Studio {
             self.run(&steps);
         }
     }
-    pub fn typed(self, keys: &str) {
-        let steps: Vec<Step> = self.layout.peek().keys.iter().filter(|k| tidy_keys(&k.keys) == keys).flat_map(|k| k.steps.clone()).collect();
+    pub fn typed(mut self, keys: &str) {
+        let (before, mode) = (self.chord.peek().clone(), self.mode.peek().clone());
+        let pressed = if before.is_empty() { keys.to_string() } else { format!("{before} {keys}") };
+        let layout = self.layout.peek();
+        let own = || layout.keys.iter().filter(|k| k.mode.trim() == mode || k.everywhere && before.is_empty());
+        let steps: Vec<Step> = own().filter(|k| presses(&k.keys) == pressed).flat_map(|k| k.steps.clone()).collect();
+        let waits = steps.is_empty() && own().any(|k| presses(&k.keys).starts_with(&format!("{pressed} ")));
+        drop(layout);
+        *self.chords.write() += 1;
+        if waits {
+            self.chord.set(pressed);
+            let mine = self.chords.now();
+            spawn_forever(async move {
+                sleep(Duration::from_secs(5)).await;
+                if self.chords.now() == mine { self.chord.set(String::new()) }
+            });
+            return;
+        }
+        if !before.is_empty() { self.chord.set(String::new()) }
         self.run(&steps);
+    }
+    /// The keys that do something right now, and how the user calls that. After the first keys of a longer shortcut: what can come next.
+    pub fn next_keys(self) -> Vec<(String, String)> {
+        let (layout, before, mode) = (self.layout.read(), self.chord.read(), self.mode.read());
+        let start = if before.is_empty() { String::new() } else { format!("{before} ") };
+        let mut out: Vec<(String, String)> = vec![];
+        for key in layout.keys.iter().filter(|k| k.mode.trim() == *mode && !k.keys.trim().is_empty()) {
+            let presses = presses(&key.keys);
+            let Some(rest) = presses.strip_prefix(&start) else { continue };
+            let next = rest.split(' ').next().unwrap_or_default();
+            let says = if rest != next { "…".into() } else if key.says.is_empty() { key.steps.iter().map(|s| if s.name.is_empty() { s.action.name().to_string() } else { format!("{}: {}", s.action.name(), s.name) }).collect::<Vec<_>>().join(", ") } else { key.says.clone() };
+            if !next.is_empty() && !out.iter().any(|o| o.0 == next) { out.push((next.into(), says)) }
+        }
+        out
+    }
+
+    // MARK: Things on top of everything
+
+    /// Escape closes whatever is in front. False when nothing was.
+    pub fn close_front(mut self) -> bool {
+        if self.locked.now() {
+            self.unlock();
+        } else if self.launching.now() {
+            self.launching.set(false);
+        } else if self.own_menu.peek().is_some() {
+            self.own_menu.set(None);
+        } else if !self.chord.peek().is_empty() || !self.mode.peek().is_empty() {
+            self.chord.set(String::new());
+            self.mode.set(String::new());
+        } else {
+            return false;
+        }
+        true
+    }
+    pub fn lock(mut self) {
+        if self.locked.now() {
+            return;
+        }
+        self.customise(false);
+        self.launching.set(false);
+        self.own_menu.set(None);
+        self.locked.set(true);
+        self.sound(Heard::locks);
+        if self.layout.peek().lock.full && !self.fullscreen.now() { window().set_fullscreen(true) }
+    }
+    pub fn unlock(mut self) {
+        self.awake.set(Instant::now());
+        if !self.locked.now() {
+            return;
+        }
+        self.locked.set(false);
+        self.sound(Heard::unlocks);
+        if !self.fullscreen.now() { window().set_fullscreen(false) }
+    }
+    /// Locks by itself after a while without anybody. Asked again and again.
+    pub fn rest(self) {
+        let lock = &self.layout.peek().lock;
+        let playing = self.music.state.now() == crate::player::State::Playing;
+        if lock.after > 0.0 && !self.locked.now() && !self.arranging.now() && (lock.playing || !playing) && self.awake.now().elapsed().as_secs_f64() > lock.after * 60.0 {
+            self.lock();
+        }
+    }
+    pub fn sound(self, when: Heard) {
+        self.page_order(json!({ "sound": when.id() }));
+    }
+    pub fn pop(mut self, what: Popup) {
+        let popups = self.layout.peek().popups.clone();
+        let wanted = match what { Popup::Volume => popups.volume, Popup::Song => popups.song, Popup::Page => popups.page, Popup::Look => popups.look };
+        if !wanted || self.booting.now() > 0 {
+            return;
+        }
+        self.popup.set(Some(what));
+        *self.popups.write() += 1;
+        let mine = self.popups.now();
+        spawn_forever(async move {
+            sleep(Duration::from_secs_f64(popups.seconds.clamp(0.1, 60.0))).await;
+            if self.popups.now() == mine { self.popup.set(None) }
+        });
+    }
+    /// The background's picture, or else the song's cover, on the computer's own desktop.
+    fn wallpaper(self) {
+        const ASKED: &str = "insomniac: change the wallpaper";
+        if !crate::command::allowed(ASKED) {
+            return crate::command::ask_for(ASKED.into(), "Change your wallpaper?", "insomniac wants to put its background picture, or the cover of the song, on your desktop. Your old wallpaper can only be put back by you.".into(), move || self.wallpaper());
+        }
+        let file = self.layout.peek().back.file.clone().filter(|f| self.layout.peek().back.kind == BackKind::file && !home::is_video(f));
+        let thumb = self.music.track().map(|t| t.thumb).filter(|t| !t.is_empty());
+        spawn_forever(async move {
+            let bytes = match (file, thumb) {
+                (Some(file), _) => std::fs::read(home::HOME.join("files").join(file)).ok(),
+                (None, Some(address)) => crate::search::picture(address).await,
+                _ => None,
+            };
+            let done = bytes.is_some_and(|b| crate::export::wallpaper(&b));
+            self.music.say(if done { Notice::wallpaperSet } else { Notice::noWallpaper }, &[]);
+        });
     }
     pub fn happened(mut self, moment: Moment) {
         let (hour, minute) = crate::ui::widgets::time_now();
@@ -1231,6 +1400,12 @@ impl Studio {
     }
 }
 
+/// "Ctrl+K s" is two presses, one after the other.
+pub fn presses(keys: &str) -> String {
+    let mut keys = keys.trim().to_string();
+    while keys.contains(" +") || keys.contains("+ ") { keys = keys.replace(" +", "+").replace("+ ", "+") }
+    keys.split_whitespace().map(tidy_keys).collect::<Vec<_>>().join(" ")
+}
 /// "Shift + CTRL + k" and "ctrl+shift+k" are the same keys.
 pub fn tidy_keys(keys: &str) -> String {
     let lower = keys.to_lowercase();
@@ -1243,4 +1418,5 @@ pub fn tidy_keys(keys: &str) -> String {
 fn keys_can_be_written_any_way() {
     assert_eq!(tidy_keys(" Shift + CTRL+k"), "ctrl+shift+k");
     assert_eq!(tidy_keys("Super+Esc"), "meta+escape");
+    assert_eq!(presses(" Shift + CTRL+k  S "), "ctrl+shift+k s");
 }
