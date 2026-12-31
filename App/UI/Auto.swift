@@ -223,7 +223,7 @@ struct SchemeRows: View {
             }
         } header: { Text(studio.layout.palette.name) } footer: { Text("Change one and it changes everywhere it is used.") }
         Section {
-            Button("Take the colours from the song's cover", systemImage: "opticaldisc") { if let cover = studio.coverColor { withAnimation(studio.animation) { studio.layout.wear(Palette(from: cover)) } } }
+            Button("Take the colours from the song's cover", systemImage: "opticaldisc") { if let cover = studio.coverColor { withAnimation(studio.animation) { studio.layout.wear(Palette(from: cover, how: studio.layout.palette)) } } }
                 .disabled(studio.coverColor == nil)
             TextField("paste 16 colours, like 1e1e2e 181825 …", text: $own, axis: .vertical).font(.system(size: 13, design: .monospaced)).autocorrectionDisabled().textInputAutocapitalization(.never)
             if !own.isEmpty {
@@ -232,6 +232,7 @@ struct SchemeRows: View {
                 }
             }
         } footer: { Text(wrong ? "That has to be exactly 16 colours of six letters and numbers each." : "Any base16 scheme from the internet works.") }
+        Section { AutoRows(part: $studio.layout.palette, only: Groups.maker, place: "palette.") } header: { Text("how colours are made out of a cover") }
         Section("ready-made") {
             TextField("find a scheme", text: $find).autocorrectionDisabled().textInputAutocapitalization(.never)
             ForEach(Schemes.all.filter { find.isEmpty || $0.name.localizedCaseInsensitiveContains(find) }, id: \.name) { scheme in

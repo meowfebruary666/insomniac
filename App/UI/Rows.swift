@@ -170,6 +170,16 @@ private struct StepRow: View {
                     Text(studio.layout.moods.isEmpty ? "make one under rules first" : "choose").tag("")
                     ForEach(studio.layout.moods) { Text($0.name).tag($0.name) }
                 }
+            case .menu:
+                Picker("menu", selection: $step.name) {
+                    Text(studio.layout.menus.isEmpty ? "make one under app first" : "choose").tag("")
+                    ForEach(studio.layout.menus) { Text($0.name).tag($0.name) }
+                }
+            case .sound:
+                Picker("sound", selection: $step.name) {
+                    Text("choose").tag("")
+                    ForEach(studio.layout.sounds.list.filter { !$0.name.isEmpty }) { Text($0.name).tag($0.name) }
+                }
             case .set, .swap:
                 // A link would take over the whole row, picker and all.
                 Button("Choose the setting", systemImage: "magnifyingglass") { choosing = true }.buttonStyle(.borderless)
@@ -321,14 +331,15 @@ struct ModuleRows: View {
 /// Built from the layout itself, so whatever the app can do has a row here.
 struct AllTab: View {
     @Environment(Studio.self) private var studio
-    @State private var find = ""
-
     var body: some View {
+        @Bindable var studio = studio
         let layout = studio.layout
+        // The launcher can send someone here for one setting.
+        let find = studio.finding
         let entries = Config.entries(layout)
         let sections = entries.reduce(into: [String]()) { if $0.last != $1.section { $0.append($1.section) } }
         Section {
-            TextField("find a setting", text: $find).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField("find a setting", text: $studio.finding).autocorrectionDisabled().textInputAutocapitalization(.never)
             NavigationLink { ConfigText() } label: { Label("Edit it all as text", systemImage: "terminal") }
         } footer: { Text("\(entries.count) settings in your setup right now.") }
         if find.isEmpty {

@@ -15,8 +15,10 @@ Tap the plus, or hold two fingers anywhere. Drag widgets to move them, drag the 
 - **Colours:** 66 schemes, 16 colours that change everywhere at once, your own pasted ones, or those of the song's cover.
 - **Animations:** 41 ready-made ones, or your own from as many moments as you like, for widgets, buttons, text, songs, messages, the plus and the page dots.
 - **Lyrics:** move with the song line by line or all the time, fill with colour while sung, and guess the timing when nobody wrote it down.
-- **Background:** colour, gradient, moving aurora, the song's cover, your photos and videos in turns, patterns, or a drawn place: panel blocks in winter, a stairwell, a carpet, space, a poster. Each page can have its own. Snow, rain, petals, scanlines, grain and more go over it.
+- **Background:** colour, gradient, moving aurora, the song's cover, your photos and videos in turns, patterns, or a drawn place: panel blocks in winter, a courtyard with a climbing-frame rocket, a kitchen at night, a bus stop, a stairwell, a carpet, space, a poster. Each page can have its own. Snow, rain, petals, scanlines, grain and more go over it.
 - **The desktop:** pages side by side or up and down, or one endless canvas you drag and zoom (the idea is vxwm's). Thirteen kinds of tiling, gaps, panels, islands and docks on any side, drawers, an overview, page and widget animations.
+- **Around the pages:** a start-up screen, a lock screen and screensaver, a launcher that finds songs, pages, colours and settings, menus of your own (lists, grids, rings), pop-ups for volume and songs, and sounds. All of them start switched off or empty.
+- **Symbols and colours of everything:** swap any symbol for another or an emoji, say how colours are made out of a cover, or show the whole app in two colours.
 - **Gestures:** taps, holds and swipes on any widget, and multi-finger gestures, corners and shaking anywhere. Each runs a list of actions.
 - **Rules:** when something happens (a song starts, it is 22:00, the battery is low), do a list of actions.
 - **Every setting:** one searchable list built from the layout itself, and the same as a text config to edit, share and paste.

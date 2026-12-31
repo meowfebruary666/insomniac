@@ -112,6 +112,10 @@ enum Labels {
     shadowSize | shadow size | 0 80
     [Palette]
     name | name
+    maker | made out of a picture, they are
+    strength | how strong | 0 2
+    darkness | background, how light | 0 3
+    turned | all of them turned | -180 180
     back | background
     raised | raised
     chosen | chosen
@@ -129,6 +133,9 @@ enum Labels {
     purple | purple
     brown | brown
     [Effects]
+    duo | only two colours | 0 1
+    duoDark | the dark one
+    duoLight | the light one
     snow | snow | 0 1
     rain | rain | 0 1
     weatherColor | snow and rain
@@ -655,6 +662,113 @@ enum Labels {
     name | name
     symbol | symbol
     place | place in the row | 1 12
+    [Boot]
+    show | while it starts, show
+    seconds | for (seconds) | 0.3 20
+    text | its lines
+    name | its name
+    art | its drawing
+    page | the page
+    x | left to right | 0 1
+    y | top to bottom | 0 1
+    align | lines start at the
+    width | width | 40 400
+    skips | a tap skips it
+    fades | fades out in (seconds) | 0 5
+    [Lock]
+    after | by itself after (minutes, 0 is never) | 0 120
+    playing | also while music plays
+    opens | when the app opens
+    with | opens with
+    word | the word
+    hint | it says
+    wrong | when the word is wrong
+    show | shows
+    page | the page
+    big | in big
+    small | below that
+    song | and the song
+    x | left to right | 0 1
+    y | top to bottom | 0 1
+    bounce | bounces this fast | 0.1 6
+    dim | darkens | 0 1
+    blur | blurs | 0 80
+    [Launcher]
+    songs | finds songs
+    actions | finds things to do
+    pages | finds pages and widgets
+    looks | finds colours, themes and setups
+    settings | finds settings
+    prompt | in front of what you type
+    empty | says when nothing is typed
+    symbols | show the symbols
+    kinds | say what each one is
+    rows | most to show | 1 20
+    width | width | 160 1000
+    x | left to right | 0 1
+    y | top to bottom | 0 1
+    below | type below the list
+    dim | darken behind it | 0 1
+    blur | blur behind it | 0 60
+    [Popups]
+    volume | for the volume
+    song | for a new song
+    page | for another page
+    look | for other colours or a theme
+    show | how full it is, as
+    symbol | show the symbol
+    words | show the words
+    cover | show the cover of the song
+    down | below each other
+    seconds | stays (seconds) | 0.3 15
+    x | left to right | 0 1
+    y | top to bottom | 0 1
+    width | width | 40 400
+    symbolSize | symbol size | 6 300
+    songText | says for a song
+    pageText | says for a page
+    lookText | says for a look
+    [OwnMenu]
+    name | name
+    shape | it is
+    columns | columns | 1 8
+    atMouse | opens where the finger was
+    x | left to right | 0 1
+    y | top to bottom | 0 1
+    size | size of each | 24 200
+    gap | space between them | 0 60
+    reach | ring, how wide | 30 300
+    turned | ring, turned | -180 180
+    middle | ring, in the middle
+    symbols | show the symbols
+    names | show the names
+    title | title
+    dim | darken behind it | 0 1
+    blur | blur behind it | 0 60
+    stays | stays open after a tap
+    [MenuItem]
+    name | name
+    symbol | symbol
+    [Sound]
+    on | on
+    when | with
+    tone | sounds like
+    soundFile | my file
+    name | name, for buttons and gestures
+    pitch | higher or lower | 0.1 6
+    long | longer or shorter | 0.1 8
+    loud | how loud | 0 1
+    varies | a little different every time | 0 1
+    [Sounds]
+    on | sounds
+    loud | all of them, how loud | 0 1
+    [Symbols]
+    thick | lines, how thick | 0.4 5
+    filled | filled
+    size | size | 0.4 2
+    [Rename]
+    name | instead of
+    to | say
     [Shot]
     file | file
     """

@@ -542,3 +542,5 @@ Copyright (c) 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net)
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 
 This license is copied below, and is also available with a FAQ at:
+
+cacert.pem is the list of certificates Mozilla trusts, as packaged by certifi (https://github.com/certifi/python-certifi), under the Mozilla Public License 2.0.

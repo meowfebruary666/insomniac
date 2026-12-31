@@ -1,5 +1,5 @@
 #!/bin/bash
-# ios.sh build: the app as an unsigned IPA. screens and looks: screenshots. sound: whether songs really play. hands: the unit tests and real swipes.
+# ios.sh build: the app as an unsigned IPA. screens and looks and system: screenshots. sound: whether songs really play. hands: the unit tests and real swipes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate
@@ -7,7 +7,7 @@ args=(-project Insomniac.xcodeproj -scheme Insomniac -derivedDataPath "$PWD/buil
 if [[ "$1" == build ]]; then
     xcodebuild build "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
     app=build/DerivedData/Build/Products/Release-iphoneos/Insomniac.app
-    for file in players.html toys.js terminal.js phone.html xterm.js xterm.css iosevka-extra.woff2 commandDictionary.plist Frameworks/ios_system.framework/ios_system; do test -s "$app/$file" || { echo "missing $file"; exit 1; }; done
+    for file in players.html toys.js terminal.js phone.html xterm.js xterm.css iosevka-extra.woff2 cacert.pem commandDictionary.plist Frameworks/ios_system.framework/ios_system; do test -s "$app/$file" || { echo "missing $file"; exit 1; }; done
     mkdir -p build/ipa/Payload
     ditto "$app" build/ipa/Payload/Insomniac.app
     ditto -c -k --keepParent build/ipa/Payload build/insomniac-unsigned.ipa
@@ -70,6 +70,9 @@ looks)
     look stairwell 0 podyezd 'back.kind=scene;back.scene=stairwell;effects.vignette=0.7;effects.flicker=0.5;all.look.head.kind=bar;all.look.head.buttons=dots;all.look.head.fill=#38564c'
     look space 1 kosmos 'back.kind=scene;back.scene=space;effects.falls=dust;all.look.trim.corner=bevel;theme.border=#8fb4f0;all.look.trim.line=neon'
     look poster 0 plakat 'back.kind=scene;back.scene=poster;all.look.trim.shape=slant;theme.material=solid;all.look.trim.shadowSharp=on;theme.shadow=#000000;all.look.trim.shadowX=6;all.look.trim.shadowY=6'
+    look kitchen 1 elektronika 'back.kind=scene;back.scene=kitchen;back.lights=0.4'
+    look courtyard 1 panelki 'back.kind=scene;back.scene=courtyard'
+    look busstop 1 kosmos 'back.kind=scene;back.scene=busStop'
     look screen 1 elektronika 'effects.scanlines=0.7;effects.grain=0.4;effects.vignette=0.6;all.text.glow=#8ccfc4;all.bar.style=blocks;theme.titleFont=monospaced;all.button.trim.shape=hexagon'
     for tiling in centre rows whirl deck tabs zoom; do shot "tiling-$tiling" 8 -demo tide -widgets clock,calendar,gauge,fetch -config "pages.1.tile.kind=$tiling"; done
     shot widgets-new 12 -demo dusk -scheme nord -widgets bars,fetch,terminal,calendar,gauge -config 'pages.1.tile.kind=grid;pages.1.widgets.3.options.terminal.starts=pipes'
@@ -77,13 +80,32 @@ looks)
     shot edit-gauge 8 -demo dusk -widgets gauge -arrange YES -pick gauge -config 'pages.1.tile.kind=grid' ;;
 terminal)
     term() { shot "term-$1" "$2" -demo dusk -page 0 -scheme "$3" -widgets terminal -config "pages.1.widgets.1.options.terminal.alone=on;$4" -type "$5"; report "$1"; }
-    term tools 48 nord 'chrome.quiet=on' 'pwd;;echo one > a.txt;;echo two >> a.txt;;cat a.txt | sort -r;;ls -la;;uname -a;;fetch | grep ios;;mkdir folder && cd folder;;pwd;;curl -sI https://example.com | head -1'
+    term tools 48 nord 'chrome.quiet=on' 'pwd;;echo one > a.txt;;echo two >> a.txt;;cat a.txt | sort -r;;ls -la;;uname -a;;fetch | grep ios;;mkdir folder && cd folder;;pwd;;curl -sSI https://example.com | head -1'
+    if ! grep -q '^HTTP/' "$(xcrun simctl get_app_container "$device" app.insomniac.player data)/Library/Application Support/insomniac/report.txt"; then echo '::error::curl opened no secure page'; crashed=1; fi
     term search 55 kovyor 'chrome.quiet=on' 'search кино группа крови;;more;;play 2;;now;;liked'
     term player 45 gruvbox-dark-hard 'chrome.quiet=on' 'search daft punk one more time;;play 1;;player'
     term settings 40 dracula 'chrome.quiet=on' 'conf theme.radius 3;;conf theme.radius;;scheme;;commands;;cal'
     term bonsai 20 podyezd 'chrome.quiet=on' 'bonsai'
     shot term-widget 12 -demo tide -page 1 -widgets title,terminal,play -config 'pages.1.tile.kind=stack'
     shot term-edit 10 -demo dusk -widgets terminal -arrange YES -pick terminal ;;
+system)
+    # What lies on top of the pages.
+    top() { shot "top-$1" 9 -demo dusk -page 1 -scheme "$2" -config "$3" -then "$4"; }
+    items='menus.1.items.1.name=lock;menus.1.items.1.steps.1.action=lock;menus.1.items.2.name=next;menus.1.items.2.steps.1.action=next;menus.1.items.3.name=snow;menus.1.items.3.symbol=snowflake;menus.1.items.4.name=cat;menus.1.items.4.symbol=🐈;menus.1.items.5.name=play;menus.1.items.5.steps.1.action=play'
+    top launcher nord 'launcher.dim=0.4' launcher
+    top ring kovyor "menus.1.name=power;menus.1.shape=ring;menus.1.middle=power;$items" 'menu power'
+    top list podyezd "menus.1.name=power;menus.1.title=power;$items" 'menu power'
+    top grid dracula "menus.1.name=power;menus.1.shape=grid;$items" 'menu power'
+    top lock panelki 'lock.dim=0.35' lock
+    top lock-word panelki 'lock.show=bounce;lock.big="DVD";lock.with=word;lock.word="cat";lock.back.kind=scene;lock.back.scene=blocks' lock
+    top lock-page nord 'lock.show=page;lock.page="playing"' lock
+    for show in line ring letters column; do top "popup-$show" nord "popups.look=on;popups.volume=on;popups.seconds=15;popups.show=$show" 'scheme dracula'; done
+    top duo nord 'effects.duo=1' 'message hello'
+    top symbols nord 'symbols.thick=0.6;symbols.swaps.1.name="play";symbols.swaps.1.to="🐈"' 'message hello'
+    # Again, now that the setup has a start-up screen of its own.
+    top boot-set gruvbox-dark-medium 'boot.show=log;boot.seconds=12' 'message hello'
+    shot boot 4
+    shot booted 16 ;;
 sound)
     for from in sc yt; do
         shot "$from-playing" 45 -demo dusk -page 1 -find "daft punk one more time" -from $from

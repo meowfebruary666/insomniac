@@ -74,8 +74,9 @@ struct Backdrop: Codable, Equatable {
     /// How fast the aurora moves.
     var speed = 1.0
     enum Scene: String, Choice {
-        case blocks, stairwell, carpet, space, poster
-        static let said = ["blocks": "panel blocks in winter", "stairwell": "a stairwell", "carpet": "a carpet on the wall", "space": "space, as promised", "poster": "a poster"]
+        case blocks, courtyard, kitchen, busStop, stairwell, carpet, space, poster
+        static let said = ["blocks": "panel blocks in winter", "stairwell": "a stairwell", "carpet": "a carpet on the wall", "space": "space, as promised", "poster": "a poster",
+                           "courtyard": "a courtyard with a rocket", "kitchen": "a kitchen at night", "busStop": "a bus stop in the steppe"]
     }
     var scene = Scene.blocks
     /// Every number is another place of the same sort.
@@ -734,18 +735,28 @@ struct Layout: Codable, Equatable {
     var rules: [Rule] = []
     var links: [Link] = []
     var moods: [Mood] = []
+    // Around the pages, as on a desktop.
+    var symbols = Symbols()
+    var boot = Boot()
+    var lock = Lock()
+    var launcher = Launcher()
+    var popups = Popups()
+    var menus: [OwnMenu] = []
+    var sounds = Sounds()
 
     var isEmpty: Bool { pages.allSatisfy(\.widgets.isEmpty) }
     var widgets: [Widget] { pages.flatMap(\.widgets) }
     /// Names of the user's own files this layout needs.
     var files: Set<String> {
         var names = Set(widgets.compactMap(\.options.file))
-        let backs = [back] + pages.compactMap(\.back)
+        let backs = [back] + pages.compactMap(\.back) + [boot.back, lock.back].compactMap { $0 }
+        names.formUnion(sounds.list.map(\.soundFile).filter { !$0.isEmpty })
         for file in backs.compactMap(\.file) + backs.flatMap({ $0.pictures.compactMap(\.file) }) { names.insert(file) }
         let sorts = [all] + kinds.values
         var fonts = [theme.titleFont, theme.bodyFont, chrome.editorFont] + widgets.compactMap(\.look.font) + sorts.compactMap(\.look.font) + sorts.compactMap(\.text.font)
         fonts += widgets.flatMap { $0.options.texts.values.compactMap(\.font) } + widgets.compactMap(\.look.head.font) + sorts.compactMap(\.look.head.font)
         fonts += widgets.flatMap { $0.options.modules.compactMap(\.look.font) } + widgets.compactMap(\.options.betweenLook.font) + [chrome.welcomeText.font].compactMap { $0 }
+        fonts += [boot.look, lock.bigLook, lock.smallLook, lock.songLook, lock.hintLook, launcher.kindLook, popups.text].compactMap(\.font)
         for font in fonts where font.hasPrefix("file:") {
             names.insert(String(font.dropFirst(5)))
         }

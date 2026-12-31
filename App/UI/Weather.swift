@@ -100,6 +100,13 @@ struct Glassware: View {
 
     var body: some View {
         ZStack {
+            if effects.duo > 0 {
+                // First without any colour, then the light one over what is light and the dark one over what is dark.
+                let part = min(1, effects.duo)
+                Color.gray.opacity(part).blendMode(.saturation)
+                effects.duoLight.color.opacity(part).blendMode(.multiply)
+                effects.duoDark.color.opacity(part).blendMode(.screen)
+            }
             if effects.warm > 0 { Color(red: 1, green: 0.55, blue: 0.16).opacity(min(1, effects.warm) * 0.34).blendMode(.multiply) }
             if effects.scanlines > 0 {
                 Canvas { context, size in

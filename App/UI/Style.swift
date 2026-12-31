@@ -118,6 +118,7 @@ struct Press: ButtonStyle {
     @Environment(\.motion) private var motion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .onChange(of: configuration.isPressed) { _, down in if down { Speaker.heard(.click) } }
             .scaleEffect(configuration.isPressed ? motion.press : 1)
             .animation(.spring(duration: 0.25, bounce: 0.4), value: configuration.isPressed)
     }
@@ -129,8 +130,10 @@ struct Glyph: View {
     let size: Double
     var thick = 0.0
     var solid = false
+    @Environment(\.symbols) private var symbols
     var body: some View {
-        let weight = Font.Weight.near(0.3 + thick)
+        let name = symbols.shown(name), size = size * min(3, max(0.2, symbols.size)), solid = solid || symbols.filled
+        let weight = Font.Weight.near(0.3 + thick + (symbols.thick - 2) * 0.35)
         if UIImage(systemName: name) != nil {
             Image(systemName: name).font(.system(size: size, weight: weight)).symbolVariant(solid ? .fill : .none).contentTransition(.symbolEffect(.replace))
         } else {
@@ -361,6 +364,7 @@ struct Key: View {
                                   border: feel.border ?? look.border, borderWidth: feel.borderWidth ?? look.borderWidth, shadow: look.shadow, shadowSize: look.shadowSize, interactive: true))
                 .scaleEffect(size)
                 .rotationEffect(.degrees(feel.turn ?? 0)).offset(y: -(feel.lift ?? 0)).opacity(feel.solid ?? 1)
+                .onChange(of: down) { _, down in if down { Speaker.heard(.click) } }
                 .animation(.spring(duration: 0.25, bounce: 0.4), value: down)
         }
     }

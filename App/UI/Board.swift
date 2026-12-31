@@ -30,12 +30,16 @@ struct Board: View {
                 // Weather and old screens go over the widgets, but never over YouTube's player.
                 if studio.seen.effects.fallsFront { Falling(effects: studio.seen.effects) }
                 Glassware(effects: studio.seen.effects)
-                VideoDock(canvas: size, beside: stage?.video)
+                // Under the video too: YouTube wants its picture seen while it plays.
+                if studio.locked { LockScreen().ignoresSafeArea().transition(.opacity).zIndex(0.5) }
+                VideoDock(canvas: size, beside: stage?.video).zIndex(1)
+                if !studio.locked { Group {
                 if studio.seen.isEmpty, !studio.arranging { Welcome() }
                 if studio.endless { if desk.map, !studio.seen.isEmpty, stage == nil { MiniMap(canvas: size) } } else { PageDots(canvas: size) }
                 if let page = studio.seen.pages.first(where: { $0.id == studio.drawer }) { Drawer(page: page, canvas: size).transition(desk.drawerFrom.side.map { .move(edge: $0).combined(with: .opacity) } ?? .opacity) }
                 Plus(canvas: size)
                 if studio.overview { Overview(canvas: size).transition(.opacity) }
+                }.zIndex(2) }
             }
             .coordinateSpace(.named("board"))
             .onChange(of: size, initial: true) {

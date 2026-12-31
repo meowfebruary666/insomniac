@@ -19,6 +19,8 @@ final class Shell {
     private static let ready: Void = {
         initializeEnvironment()
         for (key, value) in ["HOME": home.path, "TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "en_US.UTF-8", "LC_CTYPE": "UTF-8", "CLICOLOR": "1", "TERM_PROGRAM": "insomniac"] { setenv(key, value, 1) }
+        // An iPhone has no list of certificates that curl could read, and without one it opens no https page.
+        if let list = Bundle.main.path(forResource: "cacert", ofType: "pem") { for key in ["SSL_CERT_FILE", "CURL_CA_BUNDLE"] { setenv(key, list, 1) } }
         setlocale(LC_CTYPE, "UTF-8")
         _ = ios_setMiniRoot(home.path)
         // Writing to a tool that is already gone must not end the app.

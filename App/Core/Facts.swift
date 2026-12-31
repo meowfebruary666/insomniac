@@ -67,33 +67,51 @@ extension Look {
 }
 
 extension Palette {
-    /// Sixteen colours that suit one, like the ones people make from their wallpaper.
-    init(from color: RGBA) {
+    /// Sixteen colours that suit one, like the ones people make from their wallpaper. `how` says in which way.
+    init(from color: RGBA, how: Palette = Palette()) {
         self.init()
         name = "from the cover"
-        let high = max(color.r, color.g, color.b), low = min(color.r, color.g, color.b), range = high - low, light = (high + low) / 2
+        (maker, strength, darkness, turned) = (how.maker, how.strength, how.darkness, how.turned)
+        let high = max(color.r, color.g, color.b), low = min(color.r, color.g, color.b), range = high - low, own = (high + low) / 2
         var hue = 0.0
         if range > 0 {
             if high == color.r { hue = ((color.g - color.b) / range).truncatingRemainder(dividingBy: 6) } else if high == color.g { hue = (color.b - color.r) / range + 2 } else { hue = (color.r - color.g) / range + 4 }
             hue *= 60
         }
-        let much = range == 0 ? 0 : min(1, range / max(0.001, 1 - abs(2 * light - 1)))
+        hue += how.turned
+        let much = range == 0 ? 0 : min(1, range / max(0.001, 1 - abs(2 * own - 1))), strong = max(0, how.strength)
+        // How strong the background and the bright colours are, and how far those lean towards the picture.
+        let (ground, bright, lean): (Double, Double, Double) = switch how.maker {
+        case .calm: (1, 0.32 + much * 0.38, 0.22)
+        case .vivid: (1.5, 0.75 + much * 0.25, 0.1)
+        case .pastel: (0.7, 0.45 + much * 0.2, 0.3)
+        case .grey: (0.15, 0.08 + much * 0.14, 0.3)
+        case .opposite: (1, 0.45 + much * 0.35, 0)
+        case .neighbours: (1.1, 0.4 + much * 0.4, 0.86)
+        case .rainbow: (0.8, 0.7 + much * 0.2, 0)
+        case .ink: (0, 0.5 + much * 0.4, 1)
+        }
+        let pale = how.maker == .pastel ? 0.82 : how.maker == .vivid ? 0.62 : 0.7
         func make(_ hue: Double, _ much: Double, _ light: Double) -> RGBA {
+            let turn = (hue.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360), much = min(1, max(0, much))
             func part(_ n: Double) -> Double {
-                let k = (n + (hue + 720) / 30).truncatingRemainder(dividingBy: 12)
+                let k = (n + turn / 30).truncatingRemainder(dividingBy: 12)
                 let value = light - much * min(light, 1 - light) * min(1, max(-1, min(k - 3, 9 - k)))
                 return (value * 255).rounded() / 255
             }
             return RGBA(part(0), part(8), part(4))
         }
-        func bright(_ own: Double) -> RGBA {
+        func base(_ light: Double, _ part: Double) -> RGBA { make(hue, much * part * ground * strong, light < 0.5 ? min(0.45, light * max(0, how.darkness)) : light) }
+        func named(_ own: Double) -> RGBA {
             // Leans towards the picture, and stays the colour it is called.
-            let away = (hue - own + 900).truncatingRemainder(dividingBy: 360) - 180
-            return make(own + away * 0.22, 0.32 + much * 0.38, 0.7)
+            let away = ((hue - own + 540).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) - 180
+            return make(own + away * lean, bright * strong, pale)
         }
-        (back, raised, chosen, faded) = (make(hue, much * 0.42, 0.075), make(hue, much * 0.4, 0.125), make(hue, much * 0.38, 0.19), make(hue, much * 0.26, 0.42))
-        (soft, text, self.light, self.bright) = (make(hue, much * 0.22, 0.66), make(hue, much * 0.3, 0.88), make(hue, much * 0.3, 0.93), make(hue, much * 0.3, 0.97))
-        (red, orange, yellow, green) = (bright(4), bright(26), bright(46), bright(110))
-        (teal, blue, purple, brown) = (bright(175), make(hue, max(much, 0.25), 0.7), bright(280), make(20, 0.25, 0.42))
+        func first(_ hue: Double) -> RGBA { make(hue, max(much, 0.25) * strong * (how.maker == .grey ? 0.3 : 1), pale) }
+        (back, raised, chosen, faded) = (base(0.075, 0.42), base(0.125, 0.4), base(0.19, 0.38), base(0.42, 0.26))
+        (soft, text, light, self.bright) = (base(0.66, 0.22), base(0.88, 0.3), base(0.93, 0.3), base(0.97, 0.3))
+        (red, orange, yellow, green) = (named(4), named(26), named(46), named(110))
+        (teal, blue, purple, brown) = (named(175), first(hue), named(280), make(20, 0.25, 0.42))
+        if how.maker == .opposite { (orange, purple) = (first(hue + 180), first(hue + 150)) }
     }
 }

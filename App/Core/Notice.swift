@@ -5,7 +5,7 @@ enum Notice: String, CaseIterable, Identifiable {
     case welcome, starter, needList, searching, searchMore, searchFirst, nothingFound, sourceDown, offline
     case noLiked, noRecent, noQueue, added, songFailed, skipping, otherVersion, anyVersion, pressAgain
     case noLyrics, lyricsLoading, lyricsDown, storageFull, badFile, badFont
-    case whyRefused, whyStuck, whyBroken, sleepSet, sleepOff, noTheme, noSetup, noMood, noDrawer, ruleLoop, recovered
+    case whyRefused, whyStuck, whyBroken, sleepSet, sleepOff, noTheme, noSetup, noMood, noMenu, noDrawer, ruleLoop, recovered
     var id: Self { self }
 
     var normal: String {
@@ -42,6 +42,7 @@ enum Notice: String, CaseIterable, Identifiable {
         case .noTheme: "there is no theme called {name}"
         case .noSetup: "there is no saved setup called {name}"
         case .noMood: "there is no look for a moment called {name}"
+        case .noMenu: "there is no menu called {name}"
         case .noDrawer: "make a page a drawer first, under pages"
         case .ruleLoop: "a rule kept starting itself, so it was switched off"
         case .recovered: "that setup kept crashing, so the last one that worked is back"

@@ -54,8 +54,36 @@ enum Groups {
     static let effects: [Group] = [
         ("falling through the screen", ["falls", "fallsText", "fallsColor", "fallsMany", "fallsSize", "fallsSpeed", "fallsWind", "fallsFront", "snow", "rain", "weatherColor"]),
         ("old screens", ["scanlines", "scanSize", "grain", "vignette", "flicker", "warm"]),
-        ("colours of everything", ["bright", "contrast", "colorful", "hue", "sepia", "invert"]),
+        ("colours of everything", ["bright", "contrast", "colorful", "hue", "sepia", "invert", "duo", "duoDark", "duoLight"]),
     ]
+    static let boot: [Group] = [
+        ("what it shows", ["show", "seconds", "name", "art", "skips", "fades"]),
+        ("place and look", ["x", "y", "width", "align", "look", "barLook", "surface"]),
+    ]
+    static let lock: [Group] = [
+        ("when", ["after", "playing", "opens"]),
+        ("how it opens", ["with", "word", "hint", "wrong"]),
+        ("what it shows", ["show", "big", "small", "song", "x", "y", "bounce", "dim", "blur"]),
+        ("looks", ["bigLook", "smallLook", "songLook", "hintLook", "surface", "field"]),
+    ]
+    static let launcher: [Group] = [
+        ("what it finds", ["songs", "actions", "pages", "looks", "settings"]),
+        ("what it says", ["prompt", "empty", "symbols", "kinds"]),
+        ("size and place", ["rows", "width", "x", "y", "below", "dim", "blur"]),
+        ("looks", ["surface", "field", "row", "kindLook"]),
+    ]
+    static let popups: [Group] = [
+        ("shown", ["volume", "song", "page", "look"]),
+        ("what they say", ["show", "words", "songText", "pageText", "lookText", "symbol", "symbolSize", "cover"]),
+        ("size and place", ["width", "x", "y", "down", "seconds"]),
+        ("looks", ["text", "barLook", "surface"]),
+    ]
+    static func menu(_ shape: MenuShape) -> [Group] {
+        [("menu", ["name", "title", "shape"] + (shape == .grid ? ["columns"] : shape == .ring ? ["reach", "turned", "middle"] : []) + ["size", "gap", "symbols", "names"]),
+         ("place", (["atMouse", "x", "y", "dim", "blur", "stays"])),
+         ("looks", ["surface", "each"])]
+    }
+    static let maker = ["maker", "strength", "darkness", "turned"]
     static let app: [Group] = [
         ("page dots", ["dots", "dotStyle", "dotOn", "dotOff", "dotSize", "dotLong", "dotGap", "dotsX", "dotsY", "dotsDown", "dotBox"]),
         ("messages", ["messageText", "messageFill", "messageFinish", "messageSize", "messageCorners", "messageAtBottom", "messageX", "messageY", "messageBox"]),
@@ -86,7 +114,8 @@ enum Groups {
 
     /// What a link to a whole part is called.
     static func name(_ key: String) -> String {
-        ["trim": "outline, borders, pattern, tilt", "head": "title bar", "playing": "while music plays", "pressed": "while it is pressed", "on": "while it is on", "dotBox": "box around them", "messageBox": "box around them",
+        ["bigLook": "the big words", "smallLook": "the small words", "songLook": "the song", "hintLook": "what it says below", "field": "the box you type in", "row": "every line in it", "kindLook": "what each one is", "barLook": "its line", "each": "every entry",
+         "trim": "outline, borders, pattern, tilt", "head": "title bar", "playing": "while music plays", "pressed": "while it is pressed", "on": "while it is on", "dotBox": "box around them", "messageBox": "box around them",
          "island": "ground of the pieces", "betweenLook": "what is between them", "rowBox": "box around every row", "rowOn": "the song that plays", "surface": "box around it", "look": "look", "button": "button"][key] ?? key
     }
 }

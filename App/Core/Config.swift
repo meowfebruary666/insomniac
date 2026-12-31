@@ -114,7 +114,8 @@ enum Config {
         let parts = section.split(separator: ".").map(String.init)
         guard parts.count > 1, parts[0] == "pages", let page = Int(parts[1]), layout.pages.indices.contains(page - 1) else {
             let names = ["back": "background", "chrome": "app", "desk": "desktop", "motion": "animation", "habits": "player", "binds": "gesture", "rules": "rule", "links": "setting that follows", "moods": "look for a moment", "changes": "change", "steps": "step", "all": "every widget", "kinds": "every", "effects": "weather and screen", "palette": "colour scheme",
-                         "animations": "my animation", "poses": "moment", "forWidgets": "of widgets", "forButtons": "of buttons", "forRows": "of songs in lists", "forText": "of text", "forMessages": "of messages", "forPlus": "of the plus", "forDots": "of the page dots"]
+                         "animations": "my animation", "poses": "moment", "forWidgets": "of widgets", "forButtons": "of buttons", "forRows": "of songs in lists", "forText": "of text", "forMessages": "of messages", "forPlus": "of the plus", "forDots": "of the page dots",
+                         "boot": "start-up screen", "lock": "lock screen", "popups": "pop-ups", "menus": "my menu", "items": "entry", "sounds": "sounds", "list": "sound", "swaps": "symbol swapped"]
             if parts.count > 1, parts[0] == "kinds" { return "every " + (WidgetKind(rawValue: parts[1])?.name ?? parts[1]) }
             return parts.map { names[$0] ?? $0 }.joined(separator: " ")
         }
@@ -132,7 +133,8 @@ enum Config {
         // Compared with a fresh one of the same kind, so only the user's own choices are left.
         let normal = all ? [:] : Dictionary(entries(plainCopy(of: layout)).map { ($0.path, $0.value) }) { $1 }
         for entry in entries(layout) {
-            let must = ["name", "kind"].contains(entry.key) && entry.section.hasPrefix("pages")
+            // A background of its own that is still plain has to be written too, or it would be gone. So does the first line of every list.
+            let must = ["name", "kind"].contains(entry.key) && entry.section.hasPrefix("pages") || entry.key == "back.kind" || ["name", "when", "action"].contains(entry.key) && ["menus.", "sounds.list.", "symbols.swaps."].contains { entry.section.hasPrefix($0) }
             guard all || must || normal[entry.path] != entry.value else { continue }
             if entry.section != section {
                 section = entry.section
@@ -151,6 +153,11 @@ enum Config {
         plain.rules = layout.rules.map { Rule(steps: $0.steps.map { _ in Step() }) }
         plain.links = layout.links.map { _ in Link() }
         plain.moods = layout.moods.map { Mood(changes: $0.changes.map { _ in Tweak() }) }
+        plain.menus = layout.menus.map { OwnMenu(items: $0.items.map { MenuItem(steps: $0.steps.map { _ in Step() }) }) }
+        plain.sounds.list = layout.sounds.list.map { _ in Sound() }
+        plain.symbols.swaps = layout.symbols.swaps.map { _ in Rename() }
+        if layout.boot.back != nil { plain.boot.back = Backdrop() }
+        if layout.lock.back != nil { plain.lock.back = Backdrop() }
         plain.pages = layout.pages.map { page in
             var copy = Page()
             if page.back != nil { copy.back = Backdrop() }
@@ -275,6 +282,12 @@ enum Config {
             case "chrome": put(\.chrome)
             case "desk": put(\.desk)
             case "motion": put(\.motion)
+            case "symbols": put(\.symbols)
+            case "boot": put(\.boot)
+            case "lock": put(\.lock)
+            case "launcher": put(\.launcher)
+            case "popups": put(\.popups)
+            case "sounds": put(\.sounds)
             case "habits": put(\.habits)
             case "pages":
                 guard keys.count > 1, let page = Int(keys[1]).map({ $0 - 1 }), out.pages.indices.contains(page) else { continue }
@@ -396,6 +409,11 @@ enum Saved {
         case "moods": plain(Mood())
         case "changes": plain(Tweak())
         case "steps": plain(Step())
+        case "menus": plain(OwnMenu())
+        case "items": plain(MenuItem())
+        case "list": plain(Sound())
+        case "swaps": plain(Rename())
+        case "launcher", "lock", "popup", "ownMenu", "boot": plain(Play())
         case "modules": plain(Module())
         case "buttons": plain(ButtonLook())
         case "texts": plain(TextLook())

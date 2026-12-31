@@ -377,7 +377,7 @@ extension Studio {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel, page = layout.pages[deskIndex]
         return ["colours": layout.palette.name, "tiling": page.tile.kind.name, "font": Fonts.label(layout.theme.titleFont), "song": music.track?.title ?? "nothing",
-                "artist": music.track?.artist ?? "nobody", "liked": String(music.liked.count), "battery": level < 0 ? "–" : "\(Int(level * 100))%", "time": date.formatted(date: .omitted, time: .shortened),
+                "artist": music.track?.artist ?? "nobody", "liked": String(music.liked.count), "battery": level < 0 ? "–" : "\(Int(level * 100))%", "time": date.formatted(date: .omitted, time: .shortened), "date": date.formatted(.dateTime.weekday(.wide).day().month(.wide)),
                 "widgets": String(layout.widgets.count), "ios": UIDevice.current.systemVersion, "page": page.name, "cpu": System.processor(), "memory": System.memory(), "disk": System.disk()]
     }
 }

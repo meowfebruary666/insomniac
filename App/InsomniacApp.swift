@@ -46,6 +46,8 @@ struct InsomniacApp: App {
             // Any lines of the config, to photograph settings that no ready-made look uses.
             if let lines = wish.string(forKey: "config") { studio.layout = Config.apply(lines.replacingOccurrences(of: ";", with: "\n"), to: studio.layout).layout }
             if let name = wish.string(forKey: "scheme"), let scheme = Schemes.all.first(where: { $0.name == name }) { studio.layout.wear(scheme) }
+            // What is done after all that, like "menu power".
+            if let words = wish.string(forKey: "then") { _ = studio.ordered(words.components(separatedBy: " "), music) }
             // Lines for the terminal, one after the other, and what it said to them.
             if let lines = wish.string(forKey: "type") {
                 try? await Task.sleep(for: .seconds(4))
@@ -95,12 +97,20 @@ struct Root: View {
                 .ignoresSafeArea(.keyboard)
                 .ignoresSafeArea(.container, edges: layout.chrome.wholeScreen ? .all : [])
             TouchLayer(effect: layout.touch).ignoresSafeArea()
+            if let menu = layout.menus.first(where: { $0.id == studio.menu }) { OwnMenuBox(menu: menu).transition(.opacity) }
+            if studio.launching { LauncherBox().transition(.opacity) }
+            if let popup = studio.popup { PopupBox(popup: popup).transition(.opacity) }
             Toast(chrome: layout.chrome)
+            if studio.booting { BootScreen().ignoresSafeArea().transition(.opacity) }
         }
+        .animation(.smooth(duration: 0.18), value: studio.launching).animation(.smooth(duration: 0.18), value: studio.menu)
         .environment(\.style, style)
         .environment(\.motion, layout.motion)
+        .environment(\.symbols, layout.symbols)
         .environment(\.clips, layout.animations)
         .modifier(RuleRunner())
+        .modifier(Around())
+        .onAppear { studio.boot() }
         .tint(style.accent.color)
         .statusBarHidden(!layout.chrome.statusBar)
         // Glass picks its light or dark look from this.

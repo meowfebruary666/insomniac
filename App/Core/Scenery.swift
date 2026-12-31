@@ -40,6 +40,9 @@ enum Scenery {
         case .carpet: (p.raised, p.red, p.yellow)
         case .space: (p.back, p.chosen, p.orange)
         case .poster: (p.back, p.red, p.text)
+        case .kitchen: (p.back, p.teal, p.yellow)
+        case .busStop: (p.back, p.blue, p.orange)
+        case .courtyard: (p.back, p.blue, p.orange)
         }
     }
 
@@ -52,6 +55,9 @@ enum Scenery {
         case .carpet: return carpet(&dice, wide, a, b, c)
         case .space: return space(&dice, wide, a, b, c)
         case .poster: return poster(&dice, wide, a, b, c)
+        case .kitchen: return kitchen(&dice, wide, a, b, c, back.lights)
+        case .busStop: return busStop(&dice, wide, a, b, c)
+        case .courtyard: return courtyard(&dice, wide, a, b, c, back.lights)
         }
     }
 
@@ -326,6 +332,201 @@ enum Scenery {
             out.append(Mark(lines: [[p(left, height), p(left + 9, top), p(left + 33, top), p(left + 42, height)]], fill: c))
             out.append(Mark(lines: [[p(left + 9, top + 22), p(left + 34, top + 22)]], stroke: b, width: 12))
             for puff in 0..<3 { out.append(Mark(lines: [oval(left + 24 + Double(puff) * 24, top - 20 - Double(puff) * 26, 13 + Double(puff) * 8, 13 + Double(puff) * 8)], fill: a.mixed(c, 0.24 - Double(puff) * 0.06))) }
+        }
+        return out
+    }
+
+    /// Two in the morning, the kettle is on.
+    private static func kitchen(_ dice: inout Dice, _ wide: Double, _ a: RGBA, _ b: RGBA, _ c: RGBA, _ lights: Double) -> [Mark] {
+        let wall = b.mixed(a, 0.35), wood = c.mixed(black, 0.62), frame = c.mixed(white, 0.35).mixed(a, 0.3)
+        var out = [Mark(lines: [box(0, 0, wide, height)], fill: wall.mixed(a, 0.3), fill2: wall)]
+        // Wallpaper with the same little flower a thousand times.
+        var stems: [[CGPoint]] = [], petals: [[CGPoint]] = []
+        for column in 0...Int(wide / 46) { for row in 0..<16 {
+            let x = Double(column) * 46 + (row % 2 == 0 ? 10 : 33), y = 24 + Double(row) * 46
+            stems.append([p(x, y), p(x - 3, y + 14)])
+            petals.append(gem(x, y - 3, 5, 7))
+        } }
+        out.append(Mark(lines: stems, stroke: c, width: 1.2, opacity: 0.14))
+        out.append(Mark(lines: petals, fill: c, opacity: 0.16))
+        // The window, and everybody else who is awake.
+        let w = min(330 + max(0, wide - 500) * 0.25, wide * 0.7), x = (wide - w) / 2 + dice.from(-20, 20), y = 120.0, h = 330.0
+        out.append(Mark(lines: [box(x - 14, y - 14, w + 28, h + 28)], fill: frame))
+        out.append(Mark(lines: [box(x, y, w, h)], fill: a.mixed(black, 0.3), fill2: b.mixed(a, 0.35)))
+        var at = x
+        while at < x + w - 4 {
+            let bw = min(dice.from(60, 120), x + w - at), top = y + dice.from(70, 190)
+            out.append(Mark(lines: [box(at, top, bw, y + h - top)], fill: a.mixed(black, dice.from(0.3, 0.5))))
+            var lit: [[CGPoint]] = [], dark: [[CGPoint]] = []
+            for column in 0..<max(1, Int((bw - 8) / 14)) { for row in 0..<Int((y + h - top - 10) / 17) {
+                let pane = box(at + 7 + Double(column) * 14, top + 9 + Double(row) * 17, 7, 8)
+                if dice.says(lights) { lit.append(pane) } else { dark.append(pane) }
+            } }
+            out.append(Mark(lines: dark, fill: a.mixed(black, 0.6)))
+            if !lit.isEmpty { out.append(Mark(lines: lit, fill: c, opacity: 0.85)) }
+            at += bw
+        }
+        out.append(Mark(lines: [[p(x + w * 0.64, y), p(x + w * 0.64, y + h)], [p(x, y + 84), p(x + w * 0.64, y + 84)]], stroke: frame, width: 11))
+        out.append(Mark(lines: [box(x - 30, y + h + 12, w + 60, 16)], fill: frame.mixed(white, 0.12)))
+        // Lace curtains, pulled aside.
+        for side in [-1.0, 1] {
+            let edge = side < 0 ? x - 24 : x + w + 24, inner = edge - side * w * 0.32
+            out.append(Mark(lines: [[p(edge, y - 30), p(inner, y - 30)] + (0...8).map { let t = Double($0) / 8; return p(inner + (edge - side * 34 - inner) * t * t, y - 30 + t * (h + 10)) } + [p(edge, y + h - 20)]], fill: c.mixed(white, 0.7), opacity: 0.22))
+        }
+        out.append(Mark(lines: [[p(x - 46, y - 32), p(x + w + 46, y - 32)]], stroke: wood, width: 7, round: true))
+        // A plant that lives on tea leaves.
+        let pot = x + w * dice.from(0.72, 0.86), sill = y + h + 12
+        var leaves: [[CGPoint]] = []
+        for _ in 0..<11 { let angle = dice.from(-2.7, -0.4), far = dice.from(26, 62); leaves.append(oval(pot + cos(angle) * far * 0.7, sill - 38 + sin(angle) * far, 13, 6, turn: angle)) }
+        out.append(Mark(lines: leaves, fill: RGBA(0x6f9a6a).mixed(b, 0.4)))
+        out.append(Mark(lines: [[p(pot - 22, sill - 38), p(pot + 22, sill - 38), p(pot + 15, sill), p(pot - 15, sill), p(pot - 22, sill - 38)]], fill: wood.mixed(c, 0.3)))
+        // The lamp under its cloth shade, and its circle of light.
+        let lamp = wide * dice.from(0.42, 0.58)
+        for ring in 0..<10 { out.append(Mark(lines: [oval(lamp, 640, 400 - Double(ring) * 36, 260 - Double(ring) * 23)], fill: c, opacity: 0.034)) }
+        out.append(Mark(lines: [[p(lamp, 0), p(lamp, 520)]], stroke: a.mixed(black, 0.5), width: 3))
+        out.append(Mark(lines: [[p(lamp - 26, 520), p(lamp + 26, 520), p(lamp + 92, 588), p(lamp - 92, 588), p(lamp - 26, 520)]], fill: c, fill2: c.mixed(white, 0.4)))
+        out.append(Mark(lines: (0...22).map { let fx = lamp - 90 + Double($0) * 180 / 22; return [p(fx, 588), p(fx, 602)] }, stroke: c.mixed(black, 0.2), width: 2))
+        // The table, in its oilcloth.
+        out.append(Mark(lines: [[p(0, 770), p(wide, 770), p(wide, height), p(0, height)]], fill: c.mixed(white, 0.45).mixed(b, 0.35)))
+        var checks: [[CGPoint]] = []
+        for n in 0...Int(wide / 34) { for row in 0..<4 where (n + row) % 2 == 0 { checks.append(box(Double(n) * 34, 770 + Double(row) * 34, 34, 34)) } }
+        out.append(Mark(lines: checks, fill: b.mixed(c, 0.2), opacity: 0.5))
+        out.append(Mark(lines: [box(0, 764, wide, 9)], fill: c.mixed(white, 0.6).mixed(b, 0.25)))
+        // Tea in a glass with a metal holder. The spoon stays in.
+        let tea = lamp - 78
+        out.append(Mark(lines: [[p(tea + 9, 768), p(tea + 25, 676)]], stroke: white.mixed(b, 0.25), width: 3.5, round: true))
+        out.append(Mark(lines: [box(tea - 19, 700, 38, 92)], fill: white, opacity: 0.2))
+        out.append(Mark(lines: [box(tea - 17, 716, 34, 74)], fill: RGBA(0xb4501e).mixed(c, 0.25), opacity: 0.92))
+        out.append(Mark(lines: [box(tea - 22, 742, 44, 52), oval(tea + 32, 766, 13, 17)], stroke: white.mixed(b, 0.35), width: 5))
+        out.append(Mark(lines: (0..<4).map { gem(tea - 13.5 + Double($0) * 9, 768, 4, 15) }, fill: white.mixed(b, 0.35)))
+        for n in 0..<2 { out.append(Mark(lines: [(0...12).map { let t = Double($0) / 12; return p(tea - 8 + Double(n) * 13 + sin(t * 6 + Double(n)) * 6, 690 - t * 62) }], stroke: white, width: 3, opacity: 0.13, round: true)) }
+        // The kettle, enamelled, with a poppy on it.
+        let pan = lamp + 82, enamel = b.mixed(white, 0.35)
+        out.append(Mark(lines: [[p(pan - 46, 742), p(pan - 86, 706), p(pan - 76, 700), p(pan - 38, 722)]], fill: enamel.mixed(black, 0.12)))
+        out.append(Mark(lines: [(0...16).map { let t = Double($0) / 16 * .pi; return p(pan - cos(t) * 44, 716 - sin(t) * 62) }], stroke: a.mixed(black, 0.4), width: 7, round: true))
+        out.append(Mark(lines: [[p(pan - 40, 704), p(pan + 40, 704), p(pan + 60, 796), p(pan - 60, 796), p(pan - 40, 704)]], fill: enamel, fill2: enamel.mixed(black, 0.25)))
+        out.append(Mark(lines: [box(pan - 42, 698, 84, 8), oval(pan, 691, 8, 8)], fill: a.mixed(black, 0.4)))
+        out.append(Mark(lines: [oval(pan - 9, 748, 13, 12), oval(pan + 10, 746, 13, 12), oval(pan, 758, 13, 11)], fill: RGBA(0xd2453a).mixed(c, 0.2)))
+        out.append(Mark(lines: [oval(pan, 750, 5, 5)], fill: a.mixed(black, 0.5)))
+        return out
+    }
+
+    /// The last one went at 23:40, says a woman who is also waiting.
+    private static func busStop(_ dice: inout Dice, _ wide: Double, _ a: RGBA, _ b: RGBA, _ c: RGBA) -> [Mark] {
+        var out = [Mark(lines: [box(0, 0, wide, height)], fill: a, fill2: b.mixed(c, 0.22))]
+        for _ in 0..<60 { out.append(Mark(lines: [oval(dice.from(0, wide), dice.from(0, 420), 0.9, 0.9)], fill: white, opacity: dice.from(0.1, 0.5))) }
+        for (base, up, part) in [(640.0, 40.0, 0.35), (668, 22, 0.55)] {
+            var hills = [p(0, 760)]
+            for n in 0...10 { hills.append(p(Double(n) / 10 * wide, base - dice.from(0, up))) }
+            out.append(Mark(lines: [hills + [p(wide, 760)]], fill: b.mixed(a, part)))
+        }
+        // Wires on their way to somewhere else.
+        let steel = a.mixed(black, 0.35), apart = 260.0, first = dice.from(20, 90)
+        for n in -1...Int(wide / apart) + 1 {
+            let x = first + Double(n) * apart
+            out.append(Mark(lines: [[p(x - 17, 676), p(x, 470), p(x + 17, 676)], [p(x - 11, 610), p(x + 11, 610)], [p(x - 34, 500), p(x + 34, 500)], [p(x - 26, 524), p(x + 26, 524)]], stroke: steel, width: 2.2))
+            for (arm, up) in [(-34.0, 500.0), (34, 500), (-26, 524), (26, 524)] { out.append(Mark(lines: [(0...12).map { let t = Double($0) / 12; return p(x + arm + t * apart, up + sin(t * .pi) * 34) }], stroke: steel, width: 0.9)) }
+        }
+        let ground = b.mixed(a, 0.6)
+        out.append(Mark(lines: [box(0, 676, wide, 224)], fill: ground, fill2: ground.mixed(black, 0.3)))
+        out.append(Mark(lines: [[p(0, 822), p(wide, 806), p(wide, 868), p(0, 888)]], fill: a.mixed(black, 0.4)))
+        out.append(Mark(lines: stride(from: 10.0, to: wide, by: 90).map { [p($0, 855 - $0 / wide * 18), p($0 + 44, 855 - ($0 + 44) / wide * 18)] }, stroke: c.mixed(white, 0.3), width: 4, opacity: 0.55))
+        // Concrete that wanted to be a wave, with a mosaic nobody ordered twice.
+        let w = min(330, wide - 60), x = (wide - w) / 2 + dice.from(-14, 14), floor = 796.0, roof = 560.0, stone = c.mixed(white, 0.4).mixed(b, 0.42)
+        out.append(Mark(lines: [box(x - 14, floor, w + 28, 16)], fill: stone.mixed(black, 0.4)))
+        out.append(Mark(lines: [box(x + 14, roof, w - 28, floor - roof)], fill: stone.mixed(black, 0.34)))
+        let size = 11.0, columns = Int((w - 36) / size), rows = Int((floor - roof - 60) / size), middle = Double(columns) / 2, sun = dice.from(0.42, 0.6) * Double(rows)
+        let tones = [c, c.mixed(RGBA(0xe04a34), 0.6), b.mixed(white, 0.35), b.mixed(RGBA(0x3f8fd0), 0.55), stone.mixed(white, 0.4)]
+        var tiles: [[[CGPoint]]] = Array(repeating: [], count: tones.count)
+        for column in 0..<columns { for row in 0..<rows {
+            let dx = Double(column) + 0.5 - middle, dy = Double(row) + 0.5 - sun, far = sqrt(dx * dx + dy * dy)
+            let ray = Int((atan2(dy, dx) + .pi) / (2 * .pi) * 24) % 2 == 0
+            var tone = far < 3.4 ? 0 : far < 4.6 ? 1 : ray && far < 11 ? 0 : 3
+            if Double(row) > Double(rows) - 3 + sin(Double(column) * 0.8) * 1.2 { tone = 2 }
+            if dice.says(0.07) { tone = 4 }
+            // Some of them fell off.
+            if !dice.says(0.05) { tiles[tone].append(box(x + 18 + Double(column) * size, roof + 26 + Double(row) * size, size - 1.4, size - 1.4)) }
+        } }
+        for (tone, all) in tiles.enumerated() where !all.isEmpty { out.append(Mark(lines: all, fill: tones[tone])) }
+        for side in [x, x + w - 22] { out.append(Mark(lines: [box(side, roof - 6, 22, floor - roof + 6)], fill: stone, fill2: stone.mixed(black, 0.3))) }
+        let waves = (0...30).map { let t = Double($0) / 30; return p(x - 26 + t * (w + 52), roof - 14 - abs(sin(t * .pi * 3)) * 40) }
+        out.append(Mark(lines: [waves + [p(x + w + 26, roof + 6), p(x - 26, roof + 6)]], fill: stone.mixed(white, 0.15), fill2: stone.mixed(black, 0.1)))
+        out.append(Mark(lines: [box(x + 34, 752, w - 68, 9)] + [0.2, 0.5, 0.8].map { box(x + w * $0 - 5, 760, 10, 36) }, fill: a.mixed(black, 0.45)))
+        // The sign, and one lamp for the whole road.
+        let sign = x + w + 14 < wide - 40 ? x + w + 30 : x + w - 46
+        out.append(Mark(lines: [[p(sign, 812), p(sign, 610)]], stroke: steel, width: 5))
+        out.append(Mark(lines: [box(sign - 19, 596, 38, 48)], fill: c, stroke: a, width: 2))
+        out.append(Mark(lines: [box(sign - 11, 606, 22, 17), box(sign - 9, 623, 5, 5), box(sign + 4, 623, 5, 5)], fill: a))
+        let pole = max(26, x - 24)
+        for ring in 0..<10 { out.append(Mark(lines: [oval(pole + 62, 470, 230 - Double(ring) * 22, 230 - Double(ring) * 22)], fill: c, opacity: 0.032)) }
+        out.append(Mark(lines: [oval(pole + 62, 806, 170, 15)], fill: c, opacity: 0.18))
+        out.append(Mark(lines: [[p(pole, 816), p(pole, 480), p(pole + 5, 466), p(pole + 20, 460), p(pole + 58, 460)]], stroke: steel, width: 5, round: true))
+        out.append(Mark(lines: [box(pole + 46, 458, 30, 7)], fill: c.mixed(white, 0.4)))
+        // Grass that comes through everything.
+        var grass: [[CGPoint]] = []
+        for _ in 0..<Int(wide / 5) { let gx = dice.from(0, wide), gy = dice.from(884, 902), tall = dice.from(10, 40); grass.append([p(gx, gy), p(gx + dice.from(-9, 9), gy - tall)]) }
+        out.append(Mark(lines: grass, stroke: a.mixed(black, 0.55), width: 1.7, round: true))
+        return out
+    }
+
+    /// Every child in this yard has been to space and is back for dinner.
+    private static func courtyard(_ dice: inout Dice, _ wide: Double, _ a: RGBA, _ b: RGBA, _ c: RGBA, _ lights: Double) -> [Mark] {
+        var out = [Mark(lines: [box(0, 0, wide, height)], fill: a.mixed(b, 0.2), fill2: c.mixed(b, 0.45))]
+        // Two blocks close to the eye, so the sky is only a piece.
+        func block(_ x: Double, _ w: Double, _ top: Double, _ cell: Double, _ wall: RGBA) {
+            let columns = max(1, Int(w / cell)), floors = Int((770 - top) / (cell * 1.15)), one = w / Double(columns)
+            out.append(Mark(lines: [box(x, top, w, 780 - top)], fill: wall, fill2: wall.mixed(black, 0.18)))
+            out.append(Mark(lines: [box(x, top - 9, w, 9)], fill: wall.mixed(black, 0.35)))
+            var seams: [[CGPoint]] = [], dark: [[CGPoint]] = [], lit: [[CGPoint]] = [], rails: [[CGPoint]] = []
+            for floor in 0..<floors {
+                let y = top + Double(floor) * cell * 1.15
+                seams.append([p(x, y), p(x + w, y)])
+                for column in 0..<columns {
+                    let left = x + Double(column) * one, pane = box(left + one * 0.22, y + cell * 0.26, one * 0.56, cell * 0.56)
+                    if dice.says(lights) { lit.append(pane) } else { dark.append(pane) }
+                    if column % 3 == 1 { rails.append(box(left + one * 0.06, y + cell * 0.64, one * 0.88, cell * 0.42)) }
+                }
+            }
+            for column in 1..<max(2, columns) { seams.append([p(x + Double(column) * one, top), p(x + Double(column) * one, 780)]) }
+            out.append(Mark(lines: seams, stroke: wall.mixed(black, 0.25), width: 1.2))
+            out.append(Mark(lines: dark, fill: a.mixed(black, 0.25)))
+            if !lit.isEmpty { out.append(Mark(lines: lit, fill: c.mixed(white, 0.25))) }
+            out.append(Mark(lines: rails, fill: wall.mixed(white, 0.1)))
+        }
+        block(-10, wide + 20, dice.from(400, 450), 30, b.mixed(a, 0.35))
+        block(-10, wide * 0.3, dice.from(150, 220), 44, b.mixed(a, 0.55))
+        block(wide * 0.76, wide * 0.24 + 10, dice.from(190, 270), 44, b.mixed(a, 0.62))
+        // Poplars older than the houses.
+        for at in [0.34, 0.7] {
+            let x = wide * at + dice.from(-12, 12), tall = dice.from(300, 380)
+            out.append(Mark(lines: [box(x - 5, 720, 10, 70)], fill: a.mixed(black, 0.5)))
+            var crown: [[CGPoint]] = []
+            for n in 0..<26 { let t = Double(n) / 26; crown.append(oval(x + dice.from(-14, 14), 740 - t * tall, 30 * sin((t * 0.86 + 0.12) * .pi) + 5, 25)) }
+            out.append(Mark(lines: crown, fill: RGBA(0x4f7350).mixed(a, 0.5)))
+        }
+        let sand = c.mixed(b, 0.5)
+        out.append(Mark(lines: [box(0, 772, wide, 128)], fill: sand.mixed(a, 0.35), fill2: sand.mixed(a, 0.6)))
+        out.append(Mark(lines: [oval(wide / 2, 836, min(250, wide * 0.46), 32)], fill: sand.mixed(white, 0.12)))
+        // The rocket. Climb inside, mind the paint.
+        let x = wide / 2 + dice.from(-24, 24), red = RGBA(0xd8432f).mixed(c, 0.12), blue = RGBA(0x3d78b8).mixed(b, 0.2), yellow = c.mixed(RGBA(0xffd24a), 0.6)
+        func half(_ y: Double) -> Double { y < 420 ? max(0, y - 330) * 0.5 : y < 560 ? 45 + (y - 420) * 0.13 : y < 690 ? 63 - (y - 560) * 0.08 : 52.6 }
+        out.append(Mark(lines: [oval(x, 838, 130, 13)], fill: black, opacity: 0.25))
+        for side in [-1.0, 1] {
+            out.append(Mark(lines: [[p(x + side * 50, 660), p(x + side * 112, 780), p(x + side * 112, 836)], [p(x + side * 54, 740), p(x + side * 112, 800)], [p(x + side * 80, 718), p(x + side * 80, 764)]], stroke: red, width: 7, round: true))
+        }
+        let ribs = [-1.0, -0.62, 0, 0.62, 1]
+        for (n, rib) in ribs.enumerated() { out.append(Mark(lines: [stride(from: 330.0, through: 832, by: 12).map { p(x + half($0) * rib, $0) }], stroke: n % 2 == 0 ? blue : yellow, width: 5.5, round: true)) }
+        for (n, y) in stride(from: 384.0, through: 820, by: 48).enumerated() { out.append(Mark(lines: [(0...12).map { let t = Double($0) / 12 * .pi; return p(x - cos(t) * half(y), y + sin(t) * 7) }], stroke: [red, yellow, blue][n % 3], width: 5, round: true)) }
+        out.append(Mark(lines: [gem(x, 322, 9, 22)], fill: red))
+        out.append(Mark(lines: [oval(x, 500, 19, 19)], stroke: white.mixed(c, 0.3), width: 6))
+        // Where carpets are beaten, and two halves of tyres as swans.
+        let rack = x > wide / 2 ? wide * 0.12 : wide * 0.76, bar = min(90, wide * 0.18)
+        out.append(Mark(lines: [[p(rack, 830), p(rack, 716), p(rack + bar, 716), p(rack + bar, 830)]], stroke: a.mixed(black, 0.4), width: 6, round: true))
+        out.append(Mark(lines: [[p(rack + bar * 0.16, 713), p(rack + bar * 0.84, 713), p(rack + bar * 0.84, 792), p(rack + bar * 0.16, 792)]], fill: red.mixed(a, 0.25)))
+        out.append(Mark(lines: [gem(rack + bar / 2, 752, bar * 0.22, 26)], fill: yellow))
+        for n in 0..<max(3, Int(wide / 74)) {
+            let tyre = 34 + Double(n) * 74
+            out.append(Mark(lines: [(0...12).map { let t = Double($0) / 12 * .pi; return p(tyre - cos(t) * 22, 884 - sin(t) * 22) }], stroke: [white.mixed(b, 0.2), red.mixed(a, 0.2), yellow.mixed(a, 0.2)][n % 3], width: 9))
         }
         return out
     }

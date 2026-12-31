@@ -36,6 +36,7 @@ jobs:
         include:
           - { part: screens, mac: macos-15 }
           - { part: looks, mac: macos-26 }
+          - { part: system, mac: macos-26 }
           - { part: sound, mac: macos-26 }
           - { part: terminal, mac: macos-26 }
           - { part: hands, mac: macos-26 }

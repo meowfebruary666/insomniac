@@ -16,6 +16,7 @@ struct Panel: View {
                 if studio.pickedWidget == nil { tabs }
                 Form { content.listRowBackground(chrome.editorRow.map { AnyView($0.color) }) }.scrollContentBackground(.hidden)
             }
+            .onAppear { studio.finding = studio.tab == .all ? studio.finding : "" }
             .navigationTitle(studio.pickedWidget?.kind.name ?? name(studio.tab))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -166,6 +167,7 @@ private struct ThemeTab: View {
             NavigationLink { Form { SchemeRows() }.plainForm("colour scheme") } label: { LabeledContent("colour scheme") { Text(studio.layout.palette.name.replacingOccurrences(of: "-", with: " ")) } }
         } footer: { Text("Sixteen colours for the whole app, like the ones people use in Linux terminals.") }
         AutoSections(part: $theme, groups: Groups.theme, except: ["name"], place: "theme.")
+        SymbolRows(symbols: $studio.layout.symbols)
         Section {
             NavigationLink("every widget") { Form { SortRows(sort: $studio.layout.all, kind: nil, place: "all.") }.plainForm("every widget") }
             NavigationLink("only one sort of widget") {
@@ -214,7 +216,7 @@ private struct BackTab: View {
 }
 
 /// Picks a photo, GIF or video from the photo library.
-private struct FileField: View {
+struct FileField: View {
     @Binding var file: String?
     @State private var item: PhotosPickerItem?
     @State private var loading = false
@@ -303,6 +305,7 @@ private struct AppTab: View {
                 .plainForm("tabs")
             }
         }
+        AroundRows(layout: $studio.layout)
         HabitRows(habits: $studio.layout.habits)
         Section { IconPicker() } header: { Text("app icon") } footer: { Text("iPhones only let an app switch between icons it came with.") }
         Section {

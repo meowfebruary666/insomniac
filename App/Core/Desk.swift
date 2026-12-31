@@ -339,6 +339,7 @@ struct Motion: Codable, Equatable {
     var forMessages: [Play] = []
     var forPlus: [Play] = []
     var forDots: [Play] = []
+    var launcher: [Play] = [], lock: [Play] = [], popup: [Play] = [], ownMenu: [Play] = [], boot: [Play] = []
 }
 
 // MARK: - Doing things
@@ -347,10 +348,10 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
     case play, next, back, forward, rewind, shuffle, `repeat`, like, surprise, sleep
     case search, more, liked, recent, queue, emptyQueue
     case page, nextPage, previousPage, home, overview, drawer, nextWidget, previousWidget, zoomIn, zoomOut
-    case tiling, theme, scheme, paint, desktop, moves, picture, setup, widget, mood, set, swap, undo, message, customise
+    case tiling, theme, scheme, paint, desktop, moves, picture, setup, widget, mood, set, swap, undo, message, launcher, menu, lock, sound, customise
     var id: Self { self }
 
-    enum Need { case nothing, page, amount, theme, setup, widget, text, scheme, desktop, moves, mood, set, swap }
+    enum Need { case nothing, page, amount, theme, setup, widget, text, scheme, desktop, moves, mood, set, swap, menu, sound }
     var need: Need {
         switch self {
         case .page, .drawer: .page
@@ -365,6 +366,8 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .mood: .mood
         case .set: .set
         case .swap: .swap
+        case .menu: .menu
+        case .sound: .sound
         default: .nothing
         }
     }
@@ -407,6 +410,10 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .swap: "switch a setting back and forth"
         case .widget: "show or hide a widget"
         case .message: "show a message"
+        case .launcher: "find anything"
+        case .menu: "open a menu of mine"
+        case .lock: "lock the screen"
+        case .sound: "make a sound"
         default: rawValue
         }
     }
@@ -449,6 +456,10 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .undo: "arrow.uturn.backward"
         case .message: "text.bubble.fill"
         case .customise: "paintbrush.fill"
+        case .launcher: "text.magnifyingglass"
+        case .menu: "circle.grid.2x2"
+        case .lock: "lock.fill"
+        case .sound: "bell.fill"
         case .search, .liked, .recent, .queue: Library(rawValue: rawValue)!.icon
         }
     }

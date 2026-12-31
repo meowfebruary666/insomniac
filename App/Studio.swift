@@ -46,6 +46,8 @@ final class Studio {
         didSet {
             guard arranging != oldValue else { return }
             picked = nil
+            // The editor always opens, so nobody can lock themselves out.
+            if arranging { (locked, launching, menu) = (false, false, nil) }
             if !arranging, showing != nil { stopShowing(keep: true) }
             detent = layout.chrome.editorOpens == .small ? Self.small : layout.chrome.editorOpens == .full ? .large : .medium
         }
@@ -69,6 +71,51 @@ final class Studio {
     /// Widgets a button or gesture switched to the other of shown and hidden.
     var called: Set<UUID> = []
     var overview = false
+
+    // What lies on top of the pages.
+    enum Popup: Equatable { case volume(Double), song, page, look }
+    private(set) var booting = false
+    private(set) var locked = false
+    var launching = false { didSet { if launching, !oldValue { Speaker.heard(.menu) } } }
+    var menu: UUID?
+    private(set) var popup: Popup?
+    @ObservationIgnored private var popping: Task<Void, Never>?
+    /// When somebody last did something.
+    @ObservationIgnored var touched = Date.now
+    /// The setting the launcher sent someone to.
+    var finding = ""
+    var covered: Bool { locked || booting }
+
+    func boot() {
+        guard layout.boot.show != .none else { return booted() }
+        booting = true
+    }
+    func booted() {
+        if booting { withAnimation(.smooth(duration: min(5, max(0, layout.boot.fades)))) { booting = false } }
+        if layout.lock.opens { lock() }
+    }
+    func lock() {
+        guard !locked, !arranging else { return }
+        (launching, menu, overview) = (false, nil, false)
+        withAnimation(.smooth(duration: 0.35)) { locked = true }
+        Speaker.heard(.locks)
+    }
+    func unlock() {
+        guard locked else { return }
+        touched = .now
+        withAnimation(.smooth(duration: 0.35)) { locked = false }
+        Speaker.heard(.unlocks)
+    }
+    func pop(_ what: Popup) {
+        guard !covered else { return }
+        popping?.cancel()
+        withAnimation(.smooth(duration: 0.2)) { popup = what }
+        let seconds = min(15, max(0.3, seen.popups.seconds))
+        popping = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { withAnimation(.smooth(duration: 0.3)) { self?.popup = nil } }
+        }
+    }
     /// How often a button asked for the next background picture.
     var pictureStep = 0
 
@@ -432,7 +479,7 @@ final class Studio {
         case .scheme:
             let all = Schemes.all, now = all.firstIndex { $0.name == layout.palette.name } ?? -1
             if let new = step.name.isEmpty ? all[(now + 1) % all.count] : all.first(where: { $0.name == step.name }) { withAnimation(animation) { layout.wear(new) } }
-        case .paint: if let coverColor { withAnimation(animation) { layout.wear(Palette(from: coverColor)) } }
+        case .paint: if let coverColor { withAnimation(animation) { layout.wear(Palette(from: coverColor, how: layout.palette)) } }
         case .desktop:
             let all = Desktop.all
             if let new = step.name.isEmpty ? all.randomElement() : all.first(where: { $0.id == step.name }) { use(new) }
@@ -454,6 +501,14 @@ final class Studio {
             do { let new = try Config.set(parts[0], next, in: layout); withAnimation(animation) { layout = new } } catch { music.say((error as? Config.Problem)?.text ?? step.name) }
         case .undo: undo()
         case .message: music.say(step.name)
+        case .launcher: (menu, launching) = (nil, true)
+        case .menu:
+            // Without a name it is the first one.
+            guard let found = step.name.isEmpty ? layout.menus.first : layout.menus.first(where: { $0.name == step.name }) else { return music.say(.noMenu, ["name": step.name]) }
+            (launching, menu) = (false, found.id)
+            Speaker.heard(.menu)
+        case .lock: lock()
+        case .sound: Speaker.asked(step.name)
         case .customise: arranging = true
         }
     }

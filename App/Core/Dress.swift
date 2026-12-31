@@ -215,6 +215,9 @@ struct Palette: Codable, Equatable {
     var soft = RGBA(0xb3a9a1), text = RGBA(0xfaf8f6), light = RGBA(0xf5efe9), bright = RGBA(0xfffdfb)
     var red = RGBA(0xe8796f), orange = RGBA(0xf2b59a), yellow = RGBA(0xf2c879), green = RGBA(0x9ccf8e)
     var teal = RGBA(0x8ccfc4), blue = RGBA(0x8fb4f0), purple = RGBA(0xc3a2f0), brown = RGBA(0x9a7560)
+    /// How colours are made out of a picture.
+    var maker = Maker.calm
+    var strength = 1.0, darkness = 1.0, turned = 0.0
 
     static let slots: [(name: String, path: WritableKeyPath<Palette, RGBA>)] = [
         ("background", \.back), ("raised", \.raised), ("chosen", \.chosen), ("faded", \.faded), ("soft text", \.soft), ("text", \.text), ("light", \.light), ("brightest", \.bright),
@@ -249,6 +252,9 @@ struct Effects: Codable, Equatable {
     var grain = 0.0, scanlines = 0.0, scanSize = 3.0, vignette = 0.0, flicker = 0.0, warm = 0.0
     var bright = 1.0, contrast = 1.0, colorful = 1.0, hue = 0.0, sepia = 0.0
     var invert = false
+    /// Everything in shades between two colours.
+    var duo = 0.0
+    var duoDark = RGBA(0x1a1033), duoLight = RGBA(0xffc9a8)
 
     var filters: Bool { bright != 1 || contrast != 1 || colorful != 1 || hue != 0 || sepia != 0 || invert }
 }
@@ -360,6 +366,7 @@ extension Layout {
         let old = palette
         self = recoloured(zip(old.colors, new.colors).map { ($0, $1) })
         palette = new
+        (palette.maker, palette.strength, palette.darkness, palette.turned) = (old.maker, old.strength, old.darkness, old.turned)
         theme.name = new.name
         theme.text = new.text
         theme.icon = new.text

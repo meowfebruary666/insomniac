@@ -604,4 +604,55 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(RGBA(0xffffff).ink, RGBA(0x141315))
         XCTAssertEqual(RGBA(0x202020).ink, RGBA(0xffffff))
     }
+
+    func testWhatIsAroundThePages() throws {
+        var layout = Layout()
+        layout.menus = [OwnMenu(name: "power", shape: .ring, items: [MenuItem(name: "lock", steps: [Step(action: .lock)]), MenuItem()])]
+        layout.sounds.list = [Sound(), Sound(when: .key, tone: .bell)]
+        layout.symbols.swaps = [Rename(name: "play", to: "🐈")]
+        layout.boot.show = .log
+        layout.boot.back = Backdrop()
+        layout.lock.back = Backdrop(kind: .scene)
+        layout.motion.lock = [Play()]
+        // What is written down makes the same again, also what was left as it always is.
+        let (again, _, problems) = Config.apply(Config.text(layout), to: Layout())
+        XCTAssertEqual(problems.map(\.text), [])
+        XCTAssertEqual(Config.text(again, all: true), Config.text(layout, all: true))
+        XCTAssertEqual([again.menus[0].items.count, again.sounds.list.count], [2, 2])
+        XCTAssertNotNil(again.boot.back)
+        XCTAssertEqual(Saved.layout(from: try JSONEncoder().encode(layout)), layout)
+        XCTAssertEqual([layout.symbols.shown("play.fill"), layout.symbols.shown("heart")], ["🐈", "heart"])
+        // Every setting has a name of its own in the editor.
+        for section in ["boot", "lock", "launcher", "popups", "menus", "sounds", "symbols", "effects", "palette"] {
+            let bare = Config.entries(layout).filter { $0.path.hasPrefix(section + ".") && $0.label.isEmpty }
+            XCTAssertEqual(bare.map(\.path), [])
+        }
+        let first = layout.menus[0].spot(0), second = layout.menus[0].spot(1)
+        XCTAssertEqual([first.x, first.y, second.x, second.y].map { $0.rounded() }, [0, -120, 0, 120])
+        XCTAssertTrue(Lock().opens(with: "") && Lock(word: "Cat").opens(with: " cat ") && !Lock(word: "cat").opens(with: "dog"))
+    }
+    func testFinding() {
+        func order(_ text: String, _ names: [String]) -> [String] { names.compactMap { name in Finding.fits(name, text.split(separator: " ").map(String.init)).map { ($0, name) } }.sorted { $0.0 < $1.0 }.map(\.1) }
+        XCTAssertEqual(order("nord", ["snored", "go nord", "nord light", "nord", "dracula"]), ["nord", "nord light", "go nord"])
+        XCTAssertEqual(order("song next", ["next song", "previous song"]), ["next song"])
+    }
+    func testSoundsAndColoursMadeFromNothing() {
+        for tone in Tone.allCases where tone != .file {
+            for (pitch, long) in [(1.0, 1.0), (6, 0.1), (0.1, 3)] {
+                let samples = tone.samples(pitch: pitch, long: long)
+                XCTAssertTrue(samples.allSatisfy { $0.isFinite && abs($0) <= 1 } && samples.contains { abs($0) > 0.02 }, tone.rawValue)
+                // Ends quietly, so it does not click.
+                XCTAssertLessThan(abs(samples.last ?? 1), 0.01)
+            }
+            XCTAssertEqual(tone.wave(pitch: 1, long: 1).count, 44 + tone.samples(pitch: 1, long: 1).count * 2)
+        }
+        for maker in Maker.allCases {
+            for color in [RGBA(0x4060c0), RGBA(0xc05030), RGBA(0x808080), RGBA(0)] {
+                let made = Palette(from: color, how: { var how = Palette(); how.maker = maker; return how }())
+                XCTAssertGreaterThan(made.text.luminance - made.back.luminance, 0.4, maker.rawValue)
+                XCTAssertEqual(made.maker, maker)
+            }
+        }
+        XCTAssertEqual(Set(Maker.allCases.map { maker in var how = Palette(); how.maker = maker; return Palette(from: RGBA(0x4060c0), how: how).colors.map(Config.hex).joined() }).count, Maker.allCases.count)
+    }
 }
