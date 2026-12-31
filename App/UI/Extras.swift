@@ -343,7 +343,7 @@ struct FetchWidget: View {
                         ForEach(lines.indices, id: \.self) { n in line(lines[n], first: n == 0, size) }
                         if widget.options.swatches {
                             HStack(spacing: 0) {
-                                ForEach(Array(studio.layout.palette.colors.suffix(8).enumerated()), id: \.offset) { Rectangle().fill($1.color).frame(width: size * 1.5, height: size) }
+                                ForEach(Array(studio.seen.palette.colors.suffix(8).enumerated()), id: \.offset) { Rectangle().fill($1.color).frame(width: size * 1.5, height: size) }
                             }
                             .padding(.top, size * 0.6).accessibilityHidden(true)
                         }

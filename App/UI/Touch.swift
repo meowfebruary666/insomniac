@@ -29,6 +29,7 @@ struct TouchLayer: View {
     }
 
     private func add(_ point: CGPoint) {
+        studio.finger = (min(1, max(0, point.x / max(1, UIScreen.main.bounds.width))), min(1, max(0, point.y / max(1, UIScreen.main.bounds.height))))
         guard effect.kind != .none else { return }
         let many = min(12, max(1, Int(effect.many)))
         let new = (0..<many).map { n in

@@ -114,6 +114,8 @@ struct AutoRows<Part: Codable>: View {
     var only: [String]?
     var except: [String] = []
     var under = ""
+    /// Where this part is in the whole setup, like "theme.", so its settings can follow something.
+    var place: String?
 
     @Environment(Studio.self) private var studio
     private struct Row: Identifiable {
@@ -133,11 +135,11 @@ struct AutoRows<Part: Codable>: View {
     var body: some View {
         ForEach(rows) { row in
             if let entry = row.entry {
-                AutoField(entry: entry) { value in if let new = Config.changed(part, entry.path, to: value) { part = new } }
+                AutoField(entry: entry) { value in if let new = Config.changed(part, entry.path, to: value) { part = new } }.modifier(Following(path: place.map { $0 + entry.path }))
             } else {
                 NavigationLink(Groups.name(row.id)) {
                     Form {
-                        if row.id == "trim" { AutoSections(part: $part, groups: Groups.trim, under: under + "trim.") } else { AutoRows(part: $part, under: under + row.id + ".") }
+                        if row.id == "trim" { AutoSections(part: $part, groups: Groups.trim, under: under + "trim.", place: place) } else { AutoRows(part: $part, under: under + row.id + ".", place: place) }
                     }
                     .plainForm(Groups.name(row.id))
                 }
@@ -153,11 +155,12 @@ struct AutoSections<Part: Codable>: View {
     let groups: [Groups.Group]
     var except: [String] = []
     var under = ""
+    var place: String?
     var body: some View {
-        ForEach(groups, id: \.title) { group in Section(group.title) { AutoRows(part: $part, only: group.keys, under: under) } }
+        ForEach(groups, id: \.title) { group in Section(group.title) { AutoRows(part: $part, only: group.keys, under: under, place: place) } }
         let known = Set(groups.flatMap(\.keys)).union(except)
         let rest = Config.parts(of: part).map(\.path).filter { $0.hasPrefix(under) }.map { String($0.dropFirst(under.count).prefix { $0 != "." }) }.filter { !known.contains($0) }
-        if !rest.isEmpty { Section("more") { AutoRows(part: $part, except: Array(known), under: under) } }
+        if !rest.isEmpty { Section("more") { AutoRows(part: $part, except: Array(known), under: under, place: place) } }
     }
 }
 
@@ -172,9 +175,10 @@ extension View {
 struct SortRows: View {
     @Binding var sort: Sort
     let kind: WidgetKind?
+    var place: String?
     var body: some View {
         Section {
-            NavigationLink("its frame and colours") { Form { LookSections(look: $sort.look) }.plainForm("frame and colours") }
+            NavigationLink("its frame and colours") { Form { LookSections(look: $sort.look, place: place.map { $0 + "look." }) }.plainForm("frame and colours") }
             NavigationLink("its text") { Form { TextRows(look: $sort.text) }.plainForm("text") }
             NavigationLink("its buttons") { Form { ButtonSections(look: $sort.button) }.plainForm("buttons") }
             if kind?.hasBar ?? true { NavigationLink("its progress bars") { Form { AutoSections(part: $sort.bar, groups: Groups.bar) }.plainForm("progress bars") } }
@@ -184,8 +188,9 @@ struct SortRows: View {
 }
 struct LookSections: View {
     @Binding var look: Look
+    var place: String?
     var body: some View {
-        AutoSections(part: $look, groups: Groups.look)
+        AutoSections(part: $look, groups: Groups.look, place: place)
         Section("animations") { PlaysLink(plays: $look.animate) }
     }
 }
@@ -364,7 +369,8 @@ struct MovesTab: View {
                 }
             } label: { Label("Start from a ready-made one", systemImage: "doc.on.doc") }
         } header: { Text("my animations") } footer: { Text("Swipe one left to remove it.") }
-        Section("how everything moves") { AutoRows(part: $layout.motion, except: layout.motion.curve == .own ? [] : ["bezier"]) }
+        LinkRows()
+        Section("how everything moves") { AutoRows(part: $layout.motion, except: layout.motion.curve == .own ? [] : ["bezier"], place: "motion.") }
     }
     private func add(_ clip: Clip) {
         var new = clip

@@ -155,8 +155,18 @@ final class Shell {
 }
 
 /// How busy this iPhone is.
+@MainActor
 enum System {
     private static var before: (busy: Double, all: Double)?
+    /// The same as numbers from 0 to 1. Asking is quick, but every second is enough.
+    static var busy: Double { fresh(); return last.busy }
+    static var filled: Double { fresh(); return last.filled }
+    private static var last = (at: Date.distantPast, busy: 0.0, filled: 0.0)
+    private static func fresh() {
+        guard last.at.timeIntervalSinceNow < -1 else { return }
+        let parts = memory().split(separator: " ").compactMap { Double($0) }
+        last = (.now, (Double(processor().dropLast()) ?? 0) / 100, parts.count == 2 && parts[1] > 0 ? parts[0] / parts[1] : 0)
+    }
     static func processor() -> String {
         var info = host_cpu_load_info(), count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
         let went = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count) } }

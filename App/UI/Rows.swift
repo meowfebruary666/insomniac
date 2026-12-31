@@ -165,6 +165,11 @@ private struct StepRow: View {
                     Text("on or off").tag("")
                     ForEach(Clips.sets, id: \.name) { Text($0.name).tag($0.name) }
                 }
+            case .mood:
+                Picker("look", selection: $step.name) {
+                    Text(studio.layout.moods.isEmpty ? "make one under rules first" : "choose").tag("")
+                    ForEach(studio.layout.moods) { Text($0.name).tag($0.name) }
+                }
             case .set, .swap:
                 // A link would take over the whole row, picker and all.
                 Button("Choose the setting", systemImage: "magnifyingglass") { choosing = true }.buttonStyle(.borderless)
@@ -231,6 +236,7 @@ struct BindRows: View {
 struct RulesTab: View {
     @Binding var rules: [Rule]
     var body: some View {
+        MoodRows()
         Section {
             ForEach(rules) { rule in
                 NavigationLink {
@@ -355,7 +361,7 @@ private struct EntryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            AutoField(entry: entry) { value in if let new = Config.set(entry, to: value, in: studio.layout) { studio.layout = new } }
+            AutoField(entry: entry) { value in if let new = Config.set(entry, to: value, in: studio.layout) { studio.layout = new } }.modifier(Following(path: entry.path))
             if !about.isEmpty { Text(about).font(.system(size: 12)).foregroundStyle(.secondary) }
         }
     }

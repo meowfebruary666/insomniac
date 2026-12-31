@@ -8,7 +8,7 @@ struct TerminalWidget: View {
     @Environment(Studio.self) private var studio
     @Environment(Music.self) private var music
     var body: some View {
-        TermView(id: widget.id, look: Term.look(widget, studio.layout), plays: music.playing, studio: studio, music: music)
+        TermView(id: widget.id, look: Term.look(widget, studio.seen), plays: music.playing, studio: studio, music: music)
             .accessibilityLabel("Terminal")
     }
 }
@@ -108,7 +108,7 @@ final class Term: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     // MARK: The page
 
-    private static func file(_ name: String, _ end: String) -> Data { Bundle.main.url(forResource: name, withExtension: end).flatMap { try? Data(contentsOf: $0) } ?? Data() }
+    private nonisolated static func file(_ name: String, _ end: String) -> Data { Bundle.main.url(forResource: name, withExtension: end).flatMap { try? Data(contentsOf: $0) } ?? Data() }
     /// Everything in one piece, so the page needs nothing from anywhere.
     private static let page: String = {
         func text(_ name: String, _ end: String) -> String { String(decoding: file(name, end), as: UTF8.self).replacingOccurrences(of: "</script", with: "<\\/script") }
@@ -281,9 +281,10 @@ final class Term: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             case "theme": return Preset.all.map(\.name)
             case "scheme": return Schemes.all.map(\.name)
             case "desktop": return Desktop.all.map(\.like)
-            case "moves": return Motion.sets.map(\.name)
+            case "moves": return Clips.sets.map(\.name)
             case "setup": return studio.setups.map(\.name)
             case "page": return studio.layout.pages.map(\.name)
+            case "mood": return studio.layout.moods.map(\.name)
             case "widget": return WidgetKind.allCases.map(\.rawValue)
             default: return ButtonAction.allCases.map(\.rawValue)
             }
@@ -337,7 +338,7 @@ final class Term: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         out["family"] = family(term.font)
         out["computer"] = "iphone"
         out["tools"] = Shell.tools
-        out["lacks"] = ["looks", "mute", "mood"]
+        out["lacks"] = ["looks", "mute"]
         out["version"] = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         guard let data = try? JSONSerialization.data(withJSONObject: out, options: .sortedKeys) else { return "{}" }
         return String(decoding: data, as: UTF8.self)

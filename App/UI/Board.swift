@@ -12,10 +12,10 @@ struct Board: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let desk = studio.layout.desk
+            let desk = studio.seen.desk
             let stage = studio.stage(size, video: music.source == .youtube && music.state != .paused)
             ZStack(alignment: .topLeading) {
-                if studio.arranging { Dots(color: studio.layout.chrome.gridColor?.color, step: desk.grid, camera: studio.endless ? studio.camera : nil).allowsHitTesting(false) }
+                if studio.arranging { Dots(color: studio.seen.chrome.gridColor?.color, step: desk.grid, camera: studio.endless ? studio.camera : nil).allowsHitTesting(false) }
                 Group {
                     if let stage {
                         // Everything else is still there, only out of sight.
@@ -26,14 +26,14 @@ struct Board: View {
                         WidgetFrame(widget: $0, canvas: size, rect: $0.rect(in: size), place: $0.edge == .none ? .page : .edge)
                     } }
                 }
-                .modifier(Screened(effects: studio.layout.effects))
+                .modifier(Screened(effects: studio.seen.effects))
                 // Weather and old screens go over the widgets, but never over YouTube's player.
-                if studio.layout.effects.fallsFront { Falling(effects: studio.layout.effects) }
-                Glassware(effects: studio.layout.effects)
+                if studio.seen.effects.fallsFront { Falling(effects: studio.seen.effects) }
+                Glassware(effects: studio.seen.effects)
                 VideoDock(canvas: size, beside: stage?.video)
-                if studio.layout.isEmpty, !studio.arranging { Welcome() }
-                if studio.endless { if desk.map, !studio.layout.isEmpty, stage == nil { MiniMap(canvas: size) } } else { PageDots(canvas: size) }
-                if let page = studio.layout.pages.first(where: { $0.id == studio.drawer }) { Drawer(page: page, canvas: size).transition(desk.drawerFrom.side.map { .move(edge: $0).combined(with: .opacity) } ?? .opacity) }
+                if studio.seen.isEmpty, !studio.arranging { Welcome() }
+                if studio.endless { if desk.map, !studio.seen.isEmpty, stage == nil { MiniMap(canvas: size) } } else { PageDots(canvas: size) }
+                if let page = studio.seen.pages.first(where: { $0.id == studio.drawer }) { Drawer(page: page, canvas: size).transition(desk.drawerFrom.side.map { .move(edge: $0).combined(with: .opacity) } ?? .opacity) }
                 Plus(canvas: size)
                 if studio.overview { Overview(canvas: size).transition(.opacity) }
             }
@@ -69,7 +69,7 @@ private struct Pages: View {
         var placed = false
         var held: Bool { [.tracking, .interacting, .decelerating].contains(phase) }
     }
-    private var down: Bool { studio.layout.desk.flow == .upDown }
+    private var down: Bool { studio.seen.desk.flow == .upDown }
     private var length: CGFloat { max(1, down ? canvas.height + bars.top + bars.bottom : canvas.width) }
 
     var body: some View {
@@ -79,7 +79,7 @@ private struct Pages: View {
                 (down ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
                     ForEach(pages) { page in
                         PageView(page: page, canvas: canvas)
-                            .modifier(Leaving(turn: studio.layout.motion.pages, down: down))
+                            .modifier(Leaving(turn: studio.seen.motion.pages, down: down))
                             // Up and down, every page is as tall as the whole screen.
                             .padding(.top, down ? bars.top : 0).padding(.bottom, down ? bars.bottom : 0)
                             .id(page.id)
@@ -203,7 +203,7 @@ private struct Emptiness: View {
             .accessibilityHidden(true)
     }
     private func run(_ touch: Bind.Touch) {
-        for bind in studio.layout.binds where bind.touch == touch { studio.run(bind.steps, music) }
+        for bind in studio.seen.binds where bind.touch == touch { studio.run(bind.steps, music) }
     }
 }
 
@@ -326,7 +326,7 @@ private struct Drawer: View {
     var body: some View {
         ZStack {
             Group {
-                if let back = page.back { Background(back: back.painted(with: studio.coverColor)) } else { Color.black.opacity(studio.layout.desk.drawerDim).ignoresSafeArea() }
+                if let back = page.back { Background(back: back.painted(with: studio.coverColor)) } else { Color.black.opacity(studio.seen.desk.drawerDim).ignoresSafeArea() }
             }
             .contentShape(.rect)
             .onTapGesture { if !studio.arranging { withAnimation(studio.animation) { studio.drawer = nil } } }
@@ -346,7 +346,7 @@ struct Sketch: View {
     @Environment(\.style) private var style
     var body: some View {
         let places = studio.places(on: page)
-        let back = page.back ?? studio.layout.back
+        let back = page.back ?? studio.seen.back
         GeometryReader { geometry in
             let scale = geometry.size.width / max(1, canvas.width)
             ZStack(alignment: .topLeading) {
@@ -370,10 +370,10 @@ private struct Overview: View {
     @Environment(Studio.self) private var studio
     @Environment(\.style) private var style
     var body: some View {
-        let chrome = studio.layout.chrome, corners = max(0, chrome.overviewCorners)
+        let chrome = studio.seen.chrome, corners = max(0, chrome.overviewCorners)
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: min(max(60, chrome.overviewSize), max(60, canvas.width - 48))), spacing: 16)], spacing: 20) {
-                ForEach(Array(studio.layout.pages.enumerated()), id: \.element.id) { index, page in
+                ForEach(Array(studio.seen.pages.enumerated()), id: \.element.id) { index, page in
                     let on = index == studio.deskIndex
                     Button { studio.go(to: index) } label: {
                         VStack(spacing: 8) {
@@ -402,7 +402,7 @@ private struct MiniMap: View {
     @State private var resting = false
 
     var body: some View {
-        let desk = studio.layout.desk, camera = studio.camera
+        let desk = studio.seen.desk, camera = studio.camera
         let away = resting && !desk.mapStays && camera.zoom > 0.9
         let view = CGRect(x: camera.x - canvas.width / 2 / camera.zoom, y: camera.y - canvas.height / 2 / camera.zoom, width: canvas.width / camera.zoom, height: canvas.height / camera.zoom)
         let boxes = studio.spread.map(\.rect)
@@ -447,8 +447,8 @@ private struct Plus: View {
     @State private var start: CGPoint?
 
     var body: some View {
-        let chrome = studio.layout.chrome
-        if chrome.plus, !studio.layout.isEmpty, !studio.quiet {
+        let chrome = studio.seen.chrome
+        if chrome.plus, !studio.seen.isEmpty, !studio.quiet {
             let side = 40 * chrome.plusLook.size
             let at = CGPoint(x: min(max(side / 2, chrome.plusX * canvas.width), max(side / 2, canvas.width - side / 2)),
                              y: min(max(side / 2, chrome.plusY * canvas.height), max(side / 2, canvas.height - side / 2)))
@@ -492,9 +492,9 @@ private struct PageDots: View {
     @Environment(\.motion) private var motion
 
     var body: some View {
-        let chrome = studio.layout.chrome
+        let chrome = studio.seen.chrome
         if chrome.dots, studio.deskPages.count > 1, !studio.quiet {
-            let size = chrome.dotSize, down = chrome.dotsDown, shown = Array(studio.layout.pages.enumerated()).filter { !$0.element.drawer }
+            let size = chrome.dotSize, down = chrome.dotsDown, shown = Array(studio.seen.pages.enumerated()).filter { !$0.element.drawer }
             (down ? AnyLayout(VStackLayout(spacing: chrome.dotGap)) : AnyLayout(HStackLayout(spacing: chrome.dotGap))) {
                 ForEach(shown, id: \.element.id) { index, page in
                     let on = index == studio.deskIndex
@@ -531,7 +531,7 @@ private struct Welcome: View {
     @Environment(\.style) private var style
     @Environment(\.motion) private var motion
     var body: some View {
-        let chrome = studio.layout.chrome
+        let chrome = studio.seen.chrome
         GeometryReader { room in
         VStack(spacing: 24) {
             Key(own: chrome.welcomeLook, symbol: chrome.welcomeLook.symbol ?? "plus", label: "Add something", size: 84) { studio.arranging = true }
@@ -594,7 +594,7 @@ struct WidgetFrame: View {
     @State private var swing = CGSize.zero
 
     var body: some View {
-        let layout = studio.layout, theme = layout.theme, sort = layout.sort(widget.kind)
+        let layout = studio.seen, theme = layout.theme, sort = layout.sort(widget.kind)
         let calm = widget.look.over(sort.look), plays = music.playing && !calm.playing.isPlain
         let look = plays ? calm.feeling(calm.playing) : calm
         let moves = look.animate.over(layout.motion.forWidgets)
@@ -648,7 +648,7 @@ struct WidgetFrame: View {
             .position(x: rect.midX + pulled.width, y: rect.midY + pulled.height - (studio.lift?.id == widget.id ? studio.lift?.by ?? 0 : 0))
             .zIndex(pulled == .zero ? level : 100)
             .animation(place == .tile || place == .edge ? studio.animation : nil, value: rect)
-            .sensoryFeedback(.selection, trigger: rect) { _, _ in start != nil && studio.layout.chrome.haptics }
+            .sensoryFeedback(.selection, trigger: rect) { _, _ in start != nil && studio.seen.chrome.haptics }
     }
 
     private func named(_ head: Head, _ title: String, _ style: Style) -> some View {
@@ -673,7 +673,7 @@ struct WidgetFrame: View {
     }
 
     private func handles(_ shape: AnyShape, picked: Bool) -> some View {
-        let chrome = studio.layout.chrome, color = chrome.pickColor?.color ?? Color(uiColor: .label), grip = min(60, max(12, chrome.handleSize))
+        let chrome = studio.seen.chrome, color = chrome.pickColor?.color ?? Color(uiColor: .label), grip = min(60, max(12, chrome.handleSize))
         let pen = StrokeStyle(lineWidth: picked ? max(0.5, chrome.pickLine) : 1, dash: picked ? [] : [4, 4])
         let ink: Color = (chrome.handleFill ?? chrome.pickColor)?.ink.color ?? Color(uiColor: .systemBackground), fill: Color = chrome.handleFill?.color ?? color
         let out: CGFloat = place == .page || place == .endless ? 18 : 0
@@ -744,7 +744,7 @@ struct WidgetFrame: View {
                 }
             }
         } else if place == .tile {
-            guard let page = studio.layout.pages.first(where: { $0.widgets.contains { $0.id == widget.id } }) else { return }
+            guard let page = studio.seen.pages.first(where: { $0.widgets.contains { $0.id == widget.id } }) else { return }
             let tiles = page.widgets.filter { !$0.floats }.map(\.id)
             if let other = studio.places(on: page).first(where: { $0.key != widget.id && tiles.contains($0.key) && $0.value.contains(at) })?.key { studio.swap(widget.id, with: other) }
         }
@@ -785,7 +785,7 @@ struct WidgetFrame: View {
             .onChanged { value in
                 if start == nil {
                     start = rect
-                    let page = studio.layout.pages.first { $0.widgets.contains { $0.id == widget.id } }
+                    let page = studio.seen.pages.first { $0.widgets.contains { $0.id == widget.id } }
                     startShare = [.main, .spiral, .whirl, .centre, .deck].contains(page?.tile.kind) ? page?.tile.ratio ?? 0.5 : widget.share
                     studio.picked = widget.id
                     // Out of the way of the thing being moved.
@@ -794,7 +794,7 @@ struct WidgetFrame: View {
                 // A widget seen from far away moves as far as the finger does.
                 let zoom = studio.endless && studio.drawer == nil && (place == .endless || place == .tile) ? studio.camera.zoom : 1
                 moved(start ?? rect, CGSize(width: value.translation.width / zoom, height: value.translation.height / zoom))
-                let wobble = min(5, max(0, studio.layout.motion.wobble))
+                let wobble = min(5, max(0, studio.seen.motion.wobble))
                 if wobble > 0 {
                     func lean(_ speed: Double) -> Double { min(35, max(-35, speed * 0.02 * wobble)) }
                     withAnimation(.interactiveSpring) { swing = CGSize(width: lean(value.velocity.width), height: lean(value.velocity.height)) }
@@ -825,7 +825,7 @@ private struct VideoDock: View {
         let bounds = CGRect(origin: .zero, size: canvas).insetBy(dx: -2, dy: -2)
         let spot = beside ?? dock.covers.values.first { bounds.contains($0) && min($0.width, $0.height) >= 200 }
         // YouTube asks for at least 200 points each way.
-        let side: CGFloat = min(max(200, CGFloat(studio.layout.desk.video)), max(200, canvas.width - 32))
+        let side: CGFloat = min(max(200, CGFloat(studio.seen.desk.video)), max(200, canvas.width - 32))
         let room = CGSize(width: max(0, canvas.width - side - 32), height: max(0, canvas.height - side - 40))
         let corner = CGPoint(x: 16 + studio.float.x * room.width, y: 8 + studio.float.y * room.height)
         let rect = spot ?? CGRect(origin: corner, size: CGSize(width: side, height: side))

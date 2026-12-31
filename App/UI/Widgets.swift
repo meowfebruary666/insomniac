@@ -97,7 +97,7 @@ private struct SearchWidget: View {
     }
     private func go() {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        if !studio.layout.widgets.contains(where: { $0.kind == .songs }) { music.say(.needList) }
+        if !studio.seen.widgets.contains(where: { $0.kind == .songs }) { music.say(.needList) }
         studio.show(.songs)
         Task { await music.search(query) }
     }
@@ -623,13 +623,13 @@ private struct ModuleView: View {
         case .played: clock(music.time)
         case .left: "-" + clock(music.duration - music.time)
         case .upNext: music.queue.upcoming.first?.track.title ?? ""
-        case .tiling: studio.layout.pages[studio.deskIndex].tile.kind.name
+        case .tiling: studio.seen.pages[studio.deskIndex].tile.kind.name
         case .battery: UIDevice.current.batteryLevel < 0 ? "–%" : "\(Int(UIDevice.current.batteryLevel * 100))%"
         default: module.text
         }
     }
     private var pages: some View {
-        let shown = Array(studio.layout.pages.enumerated()).filter { !$0.element.drawer }
+        let shown = Array(studio.seen.pages.enumerated()).filter { !$0.element.drawer }
         return (upright ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))) {
             ForEach(shown, id: \.element.id) { index, page in
                 let on = index == studio.deskIndex

@@ -12,6 +12,7 @@ struct Panel: View {
         let theme = studio.layout.theme
         NavigationStack {
             VStack(spacing: 0) {
+                if studio.showing != nil { ShowingBar() }
                 if studio.pickedWidget == nil { tabs }
                 Form { content.listRowBackground(chrome.editorRow.map { AnyView($0.color) }) }.scrollContentBackground(.hidden)
             }
@@ -164,9 +165,9 @@ private struct ThemeTab: View {
         Section {
             NavigationLink { Form { SchemeRows() }.plainForm("colour scheme") } label: { LabeledContent("colour scheme") { Text(studio.layout.palette.name.replacingOccurrences(of: "-", with: " ")) } }
         } footer: { Text("Sixteen colours for the whole app, like the ones people use in Linux terminals.") }
-        AutoSections(part: $theme, groups: Groups.theme, except: ["name"])
+        AutoSections(part: $theme, groups: Groups.theme, except: ["name"], place: "theme.")
         Section {
-            NavigationLink("every widget") { Form { SortRows(sort: $studio.layout.all, kind: nil) }.plainForm("every widget") }
+            NavigationLink("every widget") { Form { SortRows(sort: $studio.layout.all, kind: nil, place: "all.") }.plainForm("every widget") }
             NavigationLink("only one sort of widget") {
                 Form {
                     ForEach(WidgetKind.allCases) { kind in
@@ -207,8 +208,8 @@ private struct BackTab: View {
                 if !studio.back.pictures.isEmpty { AutoRows(part: $studio.back, only: ["every", "mixed", "swapSeconds"]) }
             } header: { Text("pictures") } footer: { Text("Several pictures take turns. They stay on this iPhone.") }
         }
-        ForEach(Groups.back(studio.back.kind), id: \.title) { group in Section(group.title) { AutoRows(part: $studio.back, only: group.keys) } }
-        AutoSections(part: $studio.layout.effects, groups: Groups.effects)
+        ForEach(Groups.back(studio.back.kind), id: \.title) { group in Section(group.title) { AutoRows(part: $studio.back, only: group.keys, place: studio.layout.pages[studio.pageIndex].back == nil ? "back." : "pages.\(studio.pageIndex + 1).back.") } }
+        AutoSections(part: $studio.layout.effects, groups: Groups.effects, place: "effects.")
     }
 }
 
@@ -291,7 +292,7 @@ private struct AppTab: View {
             NavigationLink("its button") { Form { ButtonSections(look: $chrome.welcomeLook, except: ["hidden"]) }.plainForm("first button") }
             NavigationLink("its words") { Form { TextRows(look: $chrome.welcomeText) }.plainForm("first words") }
         }
-        AutoSections(part: $chrome, groups: Groups.app, except: Groups.appElsewhere)
+        AutoSections(part: $chrome, groups: Groups.app, except: Groups.appElsewhere, place: "chrome.")
         Section {
             NavigationLink("the tabs up there") {
                 Form {
@@ -381,10 +382,17 @@ private struct SetupsTab: View {
 private struct WidgetEditor: View {
     @Binding var widget: Widget
     @Environment(Studio.self) private var studio
+    /// Like "pages.1.widgets.2.", for settings that follow something.
+    private var place: String? {
+        for (page, one) in studio.layout.pages.enumerated() {
+            if let at = one.widgets.firstIndex(where: { $0.id == widget.id }) { return "pages.\(page + 1).widgets.\(at + 1)." }
+        }
+        return nil
+    }
 
     var body: some View {
         own
-        ForEach(widget.kind.settings, id: \.title) { group in Section(group.title) { AutoRows(part: $widget.options, only: group.keys) } }
+        ForEach(widget.kind.settings, id: \.title) { group in Section(group.title) { AutoRows(part: $widget.options, only: group.keys, place: place.map { $0 + "options." }) } }
         if !widget.kind.texts.isEmpty {
             Section("text") {
                 ForEach(widget.kind.texts, id: \.id) { part in
@@ -412,9 +420,9 @@ private struct WidgetEditor: View {
                 }
             }
         }
-        if widget.kind.hasBar { AutoSections(part: $widget.options.bar, groups: Groups.bar) }
-        if widget.kind == .terminal { AutoSections(part: $widget.options.terminal, groups: Groups.terminal) }
-        LookSections(look: $widget.look)
+        if widget.kind.hasBar { AutoSections(part: $widget.options.bar, groups: Groups.bar, place: place.map { $0 + "options.bar." }) }
+        if widget.kind == .terminal { AutoSections(part: $widget.options.terminal, groups: Groups.terminal, place: place.map { $0 + "options.terminal." }) }
+        LookSections(look: $widget.look, place: place.map { $0 + "look." })
         PlaceRows(widget: $widget)
         BindRows(binds: $widget.binds, choices: Bind.Touch.onWidget, title: "gestures on this widget", note: "")
         Section {

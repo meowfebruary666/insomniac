@@ -128,6 +128,110 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Search.nextYouTube(try JSON(data: Data(#"{"a":[{"continuationCommand":{"token":"xyz"}}]}"#.utf8)).value), "xyz")
         XCTAssertNil(Search.nextYouTube(["a": ["b"]]))
     }
+    // MARK: Links and moods
+
+    private func shown(_ layout: Layout, _ now: Moment) -> Layout {
+        let plan = Plan(layout)
+        return plan.dress(layout, plan.step(Live(), now, 0.1))
+    }
+    func testASettingFollowsTheMusic() {
+        var layout = Layout()
+        layout.pages[0].widgets = [Widget(kind: .clock)]
+        layout.links = [Link(setting: "theme.radius", follows: .loud, from: 0, to: 40), Link(setting: "chrome.dots", follows: .song), Link(setting: "theme.accent", follows: .loud, color: RGBA(0xffffff), color2: RGBA(0)),
+                        Link(setting: "pages.1.widgets.1.look.turn", follows: .loud, from: 0, to: 10), Link(setting: "pages.1.tile.gap", follows: .loud, from: 0, to: 10), Link(setting: "no.such", follows: .loud)]
+        let now = shown(layout, Moment(loud: 0.5, position: 0.2))
+        XCTAssertEqual([now.theme.radius, now.pages[0].widgets[0].look.turn, now.pages[0].tile.gap], [20, 5, 5])
+        XCTAssertFalse(now.chrome.dots)
+        XCTAssertEqual(Config.hex(now.theme.accent), "#808080")
+        // Only what is asked for changes, and what is saved does not.
+        XCTAssertEqual(now.back, layout.back)
+        XCTAssertEqual(now.pages[0].widgets[0].id, layout.pages[0].widgets[0].id)
+        XCTAssertEqual(layout.theme.radius, Theme().radius)
+    }
+    func testLinksStepBendAndChoose() {
+        func part(_ change: (inout Link) -> Void, day: Double) -> Double {
+            var link = Link(setting: "theme.radius", follows: .day)
+            change(&link)
+            return link.part(0, Moment(hour: day * 24))
+        }
+        XCTAssertEqual(part({ ($0.low, $0.high) = (50, 100) }, day: 0.25), 0)
+        XCTAssertEqual(part({ ($0.low, $0.high) = (50, 100) }, day: 0.75), 0.5)
+        XCTAssertEqual(part({ $0.steps = 2 }, day: 0.6), 0.5)
+        XCTAssertEqual(part({ ($0.low, $0.high) = (100, 0) }, day: 0.25), 0.75)
+        XCTAssertEqual(Link(among: "serif | mono | rounded").value(0.5, .text(nil)), .text("mono"))
+    }
+    func testAMoodComesAndGoes() {
+        var layout = Layout()
+        layout.moods = [Mood(name: "night", when: .hours, seconds: 1, changes: [Tweak(setting: "back.blur", becomes: "40"), Tweak(setting: "theme.titleFont", becomes: "\"mono\""), Tweak(setting: "theme.border", becomes: "#ff0000")])]
+        let late = Moment(hour: 23.5), noon = Moment(hour: 12)
+        XCTAssertEqual(shown(layout, late).back.blur, 40)
+        XCTAssertEqual(shown(layout, late).theme.titleFont, "mono")
+        XCTAssertEqual(shown(layout, Moment(hour: 6.9)).theme.border, RGBA(0xff0000))
+        XCTAssertEqual(shown(layout, noon), layout)
+        let plan = Plan(layout), day = plan.step(Live(), noon, 0.1), half = plan.step(day, late, 0.5)
+        XCTAssertEqual(plan.dress(layout, half).back.blur, (40 + layout.back.blur) / 2)
+        let there = plan.step(half, late, 0.6)
+        XCTAssertTrue(there.differs(half))
+        XCTAssertEqual(plan.step(there, late, 0.6), there)
+        layout.moods[0].not = true
+        XCTAssertEqual(shown(layout, noon).back.blur, 40)
+    }
+    func testMoodsKnowWhatIsSo() {
+        func holds(_ when: While, _ about: String = "", _ now: Moment) -> Bool { Mood(name: "x", when: when, about: about).holds(now) }
+        XCTAssertTrue(holds(.song, "Кино | molchat", Moment(song: "группа крови кино")))
+        XCTAssertFalse(holds(.song, "", Moment(song: "anything")))
+        XCTAssertTrue(holds(.page, "Find", Moment(page: "find")))
+        XCTAssertTrue(holds(.called, "", Moment(called: ["x"])))
+        XCTAssertFalse(holds(.youtube, "", Moment(youtube: true)))
+    }
+    func testOneSchemeColourTakesTheOthersAlong() {
+        var layout = Layout()
+        layout.theme.text = layout.palette.text
+        layout.moods = [Mood(when: .paused, changes: [Tweak(setting: "palette.text", becomes: "#00ff00")])]
+        XCTAssertEqual(shown(layout, Moment()).theme.text, RGBA(0x00ff00))
+    }
+    func testShowingItMakesAMood() {
+        var before = Layout()
+        before.pages[0].widgets = [Widget(kind: .clock), Widget(kind: .text)]
+        var after = before
+        after.theme.radius = 3
+        after.pages[0].widgets[0].look.border = RGBA(0x123456)
+        // The first widget goes to the end, and is still the same one.
+        after.pages[0].widgets.append(Widget(kind: .cat))
+        after.pages[0].widgets.append(after.pages[0].widgets.removeFirst())
+        let (left, changes) = Plan.differences(before, after)
+        XCTAssertEqual(Set(changes.map { $0.setting + " " + $0.becomes }), ["theme.radius 3", "pages.1.widgets.3.look.border #123456"])
+        XCTAssertEqual(left.theme.radius, before.theme.radius)
+        XCTAssertEqual(left.pages[0].widgets.count, 3)
+        XCTAssertNil(left.pages[0].widgets[2].look.border)
+    }
+    func testAMovedWidgetKeepsItsLinks() {
+        var before = Layout()
+        before.pages[0].widgets = [Widget(kind: .clock), Widget(kind: .text), Widget(kind: .cat)]
+        var after = before
+        after.links = ["pages.1.widgets.1.look.turn", "pages.1.widgets.2.look.turn", "pages.1.back.blur", "theme.radius"].map { Link(setting: $0) }
+        after.pages[0].widgets.append(after.pages[0].widgets.removeFirst())
+        after.pages[0].widgets.removeFirst()
+        XCTAssertEqual(Plan.keepPlaces(before, after).links.map(\.setting), ["pages.1.widgets.2.look.turn", "", "pages.1.back.blur", "theme.radius"])
+        // Another setup keeps its own names.
+        var other = Layout()
+        other.links = after.links
+        XCTAssertEqual(Plan.keepPlaces(before, other).links, other.links)
+    }
+    func testIdeasAreAboutRealSettings() {
+        var layout = Layout()
+        for at in Ideas.links.indices { Ideas.add(at, to: &layout) }
+        layout.moods = Ideas.moods
+        let paths = Set(Config.entries(layout).map(\.path)), named = layout.links.map(\.setting) + layout.moods.flatMap(\.changes).map(\.setting)
+        for path in named { XCTAssertTrue(paths.contains(path) && Plan.canFollow(path), path) }
+        for path in ["links.1.from", "moods.1.on", "pages.1.widgets.1.kind", ""] { XCTAssertFalse(Plan.canFollow(path), path) }
+        // It survives being written down and read again.
+        let again = Config.apply(Config.text(layout), to: Layout())
+        XCTAssertEqual(again.problems, [])
+        XCTAssertEqual(again.layout.links.map(\.setting), layout.links.map(\.setting))
+        XCTAssertEqual(again.layout.moods.map(\.changes), layout.moods.map(\.changes))
+    }
+
     func testToysBecomeTerminals() throws {
         var layout = Layout()
         layout.pages[0].widgets = [Widget(kind: .terminal)]

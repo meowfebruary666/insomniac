@@ -732,6 +732,8 @@ struct Layout: Codable, Equatable {
     var habits = Habits()
     var binds = [Bind(touch: .hold, steps: [Step(action: .customise)])]
     var rules: [Rule] = []
+    var links: [Link] = []
+    var moods: [Mood] = []
 
     var isEmpty: Bool { pages.allSatisfy(\.widgets.isEmpty) }
     var widgets: [Widget] { pages.flatMap(\.widgets) }

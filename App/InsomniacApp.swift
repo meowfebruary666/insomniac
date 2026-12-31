@@ -86,10 +86,10 @@ struct Root: View {
 
     var body: some View {
         @Bindable var studio = studio
-        let layout = studio.layout
+        let layout = studio.seen
         let style = Style(layout.theme, cover: studio.coverColor)
         ZStack {
-            Background(back: (studio.layout.pages[studio.deskIndex].back ?? layout.back).painted(with: studio.coverColor)).modifier(Screened(effects: layout.effects))
+            Background(back: (layout.pages[studio.deskIndex].back ?? layout.back).painted(with: studio.coverColor)).modifier(Screened(effects: layout.effects))
             if !layout.effects.fallsFront { Falling(effects: layout.effects) }
             Board()
                 .ignoresSafeArea(.keyboard)
@@ -106,7 +106,7 @@ struct Root: View {
         // Glass picks its light or dark look from this.
         .preferredColorScheme(layout.theme.text.luminance > 0.4 ? .dark : .light)
         .sheet(isPresented: $studio.arranging) { Panel() }
-        .onChange(of: layout, initial: true) {
+        .onChange(of: studio.layout, initial: true) {
             studio.changed()
             studio.hide(playing: music.playing)
         }
@@ -122,7 +122,11 @@ struct Root: View {
             try? await Task.sleep(for: .seconds(5))
             studio.opened()
         }
-        .onChange(of: phase) { if phase == .background { studio.opened() } }
+        .onChange(of: phase) {
+            studio.away = phase == .inactive
+            if phase == .background { studio.opened() }
+        }
+        .task { await studio.follow(music) }
         .task(id: music.track?.art) { studio.coverColor = await CoverColor.read(music.track?.art) }
     }
 }

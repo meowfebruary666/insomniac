@@ -324,6 +324,8 @@ struct Motion: Codable, Equatable {
     var press = 0.92
     /// Wobbly windows, for dragging widgets around.
     var wobble = 0.0
+    /// Settings that follow something, times a second.
+    var often = 15.0
     var bezier = Clip.hyprland
     /// Overrides how long the feel takes by itself.
     var moveSeconds: Double?
@@ -345,10 +347,10 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
     case play, next, back, forward, rewind, shuffle, `repeat`, like, surprise, sleep
     case search, more, liked, recent, queue, emptyQueue
     case page, nextPage, previousPage, home, overview, drawer, nextWidget, previousWidget, zoomIn, zoomOut
-    case tiling, theme, scheme, paint, desktop, moves, picture, setup, widget, set, swap, undo, message, customise
+    case tiling, theme, scheme, paint, desktop, moves, picture, setup, widget, mood, set, swap, undo, message, customise
     var id: Self { self }
 
-    enum Need { case nothing, page, amount, theme, setup, widget, text, scheme, desktop, moves, set, swap }
+    enum Need { case nothing, page, amount, theme, setup, widget, text, scheme, desktop, moves, mood, set, swap }
     var need: Need {
         switch self {
         case .page, .drawer: .page
@@ -360,6 +362,7 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .scheme: .scheme
         case .desktop: .desktop
         case .moves: .moves
+        case .mood: .mood
         case .set: .set
         case .swap: .swap
         default: .nothing
@@ -398,6 +401,7 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .paint: "colours from the song's cover"
         case .desktop: "change the desktop"
         case .moves: "change the animations"
+        case .mood: "switch a look for a moment"
         case .picture: "next background picture"
         case .set: "change any setting"
         case .swap: "switch a setting back and forth"
@@ -437,6 +441,7 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .paint: "eyedropper.halffull"
         case .desktop: "macwindow.on.rectangle"
         case .moves: "wand.and.stars"
+        case .mood: "moon.stars"
         case .picture: "photo.on.rectangle.angled"
         case .set: "slider.horizontal.3"
         case .swap: "switch.2"

@@ -572,7 +572,36 @@ enum Labels {
     mapFill | map colour
     drawerFrom | the drawer comes from
     tidied | plus and dots put away by a desktop
+    [Link]
+    on | on
+    setting | this setting
+    follows | follows
+    from | at the least
+    to | at the most
+    color | colour at the least
+    color2 | colour at the most
+    among | or one of these, with a line between them
+    seconds | there and back takes (seconds) | 0.2 600
+    calm | how gently (seconds) | 0 20
+    low | starts at (%) | 0 100
+    high | is there at (%) | 0 100
+    bend | early or late | 0.1 6
+    steps | in this many steps (0 is smoothly) | 0 24
+    [Tweak]
+    setting | this setting
+    becomes | becomes
+    [Mood]
+    on | on
+    name | name
+    when | while
+    not | the other way round, while it is not so
+    from | from (hour) | 0 24
+    until | until (hour) | 0 24
+    about | which
+    below | less than | 0 3000
+    seconds | changing takes (seconds) | 0 120
     [Motion]
+    often | settings that follow something move (times a second) | 2 60
     curve | movement
     bezier | my own curve
     moveSeconds | movement takes (seconds) | 0 4

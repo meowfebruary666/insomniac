@@ -113,7 +113,7 @@ enum Config {
     static func title(_ section: String, _ layout: Layout) -> String {
         let parts = section.split(separator: ".").map(String.init)
         guard parts.count > 1, parts[0] == "pages", let page = Int(parts[1]), layout.pages.indices.contains(page - 1) else {
-            let names = ["back": "background", "chrome": "app", "desk": "desktop", "motion": "animation", "habits": "player", "binds": "gesture", "rules": "rule", "steps": "step", "all": "every widget", "kinds": "every", "effects": "weather and screen", "palette": "colour scheme",
+            let names = ["back": "background", "chrome": "app", "desk": "desktop", "motion": "animation", "habits": "player", "binds": "gesture", "rules": "rule", "links": "setting that follows", "moods": "look for a moment", "changes": "change", "steps": "step", "all": "every widget", "kinds": "every", "effects": "weather and screen", "palette": "colour scheme",
                          "animations": "my animation", "poses": "moment", "forWidgets": "of widgets", "forButtons": "of buttons", "forRows": "of songs in lists", "forText": "of text", "forMessages": "of messages", "forPlus": "of the plus", "forDots": "of the page dots"]
             if parts.count > 1, parts[0] == "kinds" { return "every " + (WidgetKind(rawValue: parts[1])?.name ?? parts[1]) }
             return parts.map { names[$0] ?? $0 }.joined(separator: " ")
@@ -149,6 +149,8 @@ enum Config {
         var plain = Layout()
         plain.binds = layout.binds.map { Bind(steps: $0.steps.map { _ in Step() }) }
         plain.rules = layout.rules.map { Rule(steps: $0.steps.map { _ in Step() }) }
+        plain.links = layout.links.map { _ in Link() }
+        plain.moods = layout.moods.map { Mood(changes: $0.changes.map { _ in Tweak() }) }
         plain.pages = layout.pages.map { page in
             var copy = Page()
             if page.back != nil { copy.back = Backdrop() }
@@ -241,19 +243,71 @@ enum Config {
     /// One setting of one part changed, or nil when it cannot be that.
     static func changed<Part: Codable>(_ part: Part, _ key: String, to value: Value) -> Part? {
         guard let data = try? JSONEncoder().encode(part), let tree = try? JSONSerialization.jsonObject(with: data) else { return nil }
-        var json: Any
-        switch value {
-        case .color(let c): json = c.map { ["r": $0.r, "g": $0.g, "b": $0.b, "a": $0.a] as Any } ?? NSNull()
-        case .number(let n): json = n.map { $0 as Any } ?? NSNull()
-        case .flag(let f): json = f.map { $0 as Any } ?? NSNull()
-        case .text(let t): json = t.map { $0 as Any } ?? NSNull()
-        case .choice(let name, _): json = name.map { $0 as Any } ?? NSNull()
-        }
+        let json = plain(value)
         // Whole numbers do not take fractions.
         func decode(_ json: Any) -> Part? {
             put(json, at: key.split(separator: ".").map(String.init)[...], in: tree, under: "").flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(Part.self, from: $0) }
         }
         return decode(json) ?? { if case .number(let n?) = value { return decode(Int(min(10_000, max(-10_000, n)).rounded())) } else { return nil } }()
+    }
+
+    /// Many settings that are known to exist, changed at once. Only the parts they are in are taken apart, because this happens many
+    /// times a second.
+    static func dressed(_ layout: Layout, _ lines: [(path: String, value: Value)]) -> Layout {
+        var out = layout, parts: [String: [(String, Value)]] = [:], order: [String] = []
+        for line in lines {
+            let keys = line.path.split(separator: ".").map(String.init)
+            guard keys.count > 1 else { continue }
+            let cut = keys[0] != "pages" ? 1 : keys.count > 4 && keys[2] == "widgets" ? 4 : 2, part = keys[..<cut].joined(separator: ".")
+            if parts[part] == nil { order.append(part) }
+            parts[part, default: []].append((keys[cut...].joined(separator: "."), line.value))
+        }
+        for part in order {
+            let keys = part.split(separator: ".").map(String.init), lines = parts[part] ?? []
+            func put<Part: Codable>(_ path: WritableKeyPath<Layout, Part>) { out[keyPath: path] = many(out[keyPath: path], lines) }
+            switch keys[0] {
+            case "palette": put(\.palette)
+            case "theme": put(\.theme)
+            case "all": put(\.all)
+            case "effects": put(\.effects)
+            case "back": put(\.back)
+            case "touch": put(\.touch)
+            case "chrome": put(\.chrome)
+            case "desk": put(\.desk)
+            case "motion": put(\.motion)
+            case "habits": put(\.habits)
+            case "pages":
+                guard keys.count > 1, let page = Int(keys[1]).map({ $0 - 1 }), out.pages.indices.contains(page) else { continue }
+                if keys.count == 4 {
+                    guard let at = Int(keys[3]).map({ $0 - 1 }), out.pages[page].widgets.indices.contains(at) else { continue }
+                    out.pages[page].widgets[at] = many(out.pages[page].widgets[at], lines)
+                } else {
+                    var bare = out.pages[page]
+                    bare.widgets = []
+                    bare = many(bare, lines)
+                    bare.widgets = out.pages[page].widgets
+                    out.pages[page] = bare
+                }
+            default: out = many(out, lines.map { (keys[0] + "." + $0.0, $0.1) })
+            }
+        }
+        return out
+    }
+    private static func many<Part: Codable>(_ part: Part, _ lines: [(String, Value)]) -> Part {
+        guard let data = try? JSONEncoder().encode(part), var tree = try? JSONSerialization.jsonObject(with: data) else { return part }
+        for line in lines { tree = put(plain(line.1), at: line.0.split(separator: ".").map(String.init)[...], in: tree, under: "") ?? tree }
+        if let data = try? JSONSerialization.data(withJSONObject: tree), let new = try? JSONDecoder().decode(Part.self, from: data) { return new }
+        // One of them did not fit, like a fraction for a whole number, so they go one by one.
+        return lines.reduce(part) { changed($0, $1.0, to: $1.1) ?? $0 }
+    }
+    private static func plain(_ value: Value) -> Any {
+        switch value {
+        case .color(let c): c.map { ["r": $0.r, "g": $0.g, "b": $0.b, "a": $0.a] as Any } ?? NSNull()
+        case .number(let n): n.map { $0 as Any } ?? NSNull()
+        case .flag(let f): f.map { $0 as Any } ?? NSNull()
+        case .text(let t): t.map { $0 as Any } ?? NSNull()
+        case .choice(let name, _): name.map { $0 as Any } ?? NSNull()
+        }
     }
 
     /// For a setting that is known to exist, which saves looking for it.
@@ -338,6 +392,9 @@ enum Saved {
         case "widgets": plain(Widget(kind: .text))
         case "binds": plain(Bind())
         case "rules": plain(Rule())
+        case "links": plain(Link())
+        case "moods": plain(Mood())
+        case "changes": plain(Tweak())
         case "steps": plain(Step())
         case "modules": plain(Module())
         case "buttons": plain(ButtonLook())

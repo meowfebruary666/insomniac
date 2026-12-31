@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// The layout being shown and edited.
@@ -18,11 +19,34 @@ final class Studio {
         }
     }
 
-    var layout = Layout()
+    /// What the user made, and what the editor changes.
+    var layout = Layout() {
+        didSet {
+            changedAt = .now
+            // What moves by itself goes on from where it is, so a drag is seen at once.
+            if dressed != nil, let planned { dressed = planned.dress(layout, shownLive) }
+        }
+    }
+    @ObservationIgnored private var changedAt: Date? = .now
+    /// The same with everything that follows something in its place. This is what is on the screen.
+    var seen: Layout { dressed ?? layout }
+    private var dressed: Layout?
+    /// The mood whose look the app is being shown right now.
+    private(set) var showing: UUID?
+    @ObservationIgnored private var before: (layout: Layout, past: [Layout])?
+    @ObservationIgnored private var planned: Plan?
+    @ObservationIgnored private var live = Live()
+    /// Moods that a button or gesture switched to the other side.
+    var calledMoods: Set<String> = []
+    /// Where a finger was last, as a part of the screen.
+    @ObservationIgnored var finger = (x: 0.5, y: 0.5)
+    /// Something else lies over the app, like the Control Centre.
+    @ObservationIgnored var away = false
     var arranging = false {
         didSet {
             guard arranging != oldValue else { return }
             picked = nil
+            if !arranging, showing != nil { stopShowing(keep: true) }
             detent = layout.chrome.editorOpens == .small ? Self.small : layout.chrome.editorOpens == .full ? .large : .medium
         }
     }
@@ -93,7 +117,82 @@ final class Studio {
     func opened() {
         settle()
         try? FileManager.default.removeItem(at: Self.opening)
-        try? JSONEncoder().encode(layout).write(to: Self.good, options: .atomic)
+        if showing == nil { try? JSONEncoder().encode(layout).write(to: Self.good, options: .atomic) }
+    }
+
+    // MARK: Settings that move by themselves
+
+    /// Goes on for as long as the app is open, and only as often as it has to.
+    func follow(_ music: Music) async {
+        let opened = Date.now
+        var last = opened, moving = false
+        while !Task.isCancelled {
+            let often = min(60, max(1, layout.motion.often))
+            try? await Task.sleep(for: .seconds(moving || planned?.fast ?? false ? 1 / often : 0.25))
+            let passed = min(1, -last.timeIntervalSinceNow)
+            last = .now
+            if showing != nil { moving = false; continue }
+            // Looking everything up takes a moment, so it waits until the finger is still.
+            let fresh = planned == nil || changedAt.map { $0.timeIntervalSinceNow < -0.2 } ?? false
+            if fresh { (planned, changedAt) = (Plan(layout), nil) }
+            let plan = planned ?? Plan()
+            guard !plan.isEmpty else {
+                if dressed != nil { dressed = nil }
+                (live, moving) = (Live(), false)
+                continue
+            }
+            let next = plan.step(live, moment(music, since: -opened.timeIntervalSinceNow), passed)
+            moving = next != live
+            if fresh || dressed == nil || next.differs(shownLive) {
+                dressed = plan.dress(layout, next)
+                shownLive = next
+            }
+            live = next
+        }
+    }
+    @ObservationIgnored private var shownLive = Live()
+    private func moment(_ music: Music, since: Double) -> Moment {
+        let date = Date.now, parts = Calendar.current.dateComponents([.hour, .minute, .second, .weekday], from: date), track = music.track
+        let level = UIDevice.current.batteryLevel, length = music.duration
+        // Apps cannot hear what their web players play, so it dances to a song of its own.
+        let loud = music.playing ? 0.45 + 0.3 * sin(since * 2.3) * cos(since * 0.7) : 0, beat = 1 - (since * 1.9).truncatingRemainder(dividingBy: 1)
+        return Moment(playing: music.playing, hour: Double(parts.hour ?? 0) + Double(parts.minute ?? 0) / 60 + Double(parts.second ?? 0) / 3600, weekend: Calendar.current.isDateInWeekend(date),
+                      year: Double((Calendar.current.ordinality(of: .day, in: .year, for: date) ?? 1) - 1) / 365, page: layout.pages[deskIndex].name,
+                      song: track.map { "\($0.title) \($0.artist)".lowercased() } ?? "", number: track.map { Moment.number(of: $0.title + $0.artist) } ?? 0, youtube: track?.source == .youtube, liked: track.map(music.isLiked) ?? false,
+                      away: away, width: canvas.width, battery: level < 0 ? nil : Double(level) * 100, cover: coverColor, loud: loud, bass: music.playing ? beat * beat * 0.9 : 0,
+                      position: length > 0 ? min(1, max(0, music.moment() / length)) : 0, volume: Double(AVAudioSession.sharedInstance().outputVolume), cpu: System.busy, memory: System.filled, finger: finger, since: since, called: calledMoods)
+    }
+    /// From here on, everything that is changed becomes part of one mood instead of the setup.
+    func show(mood id: UUID) {
+        settle()
+        settling?.cancel()
+        guard let mood = layout.moods.first(where: { $0.id == id }), showing == nil else { return }
+        before = (layout, past)
+        past = []
+        showing = id
+        dressed = nil
+        var with = mood
+        // It has to be seen in full, whatever it waits for.
+        (with.on, with.when, with.not) = (true, .paused, false)
+        var alone = layout
+        (alone.links, alone.moods) = ([], [with])
+        layout = Plan(alone).dress(layout, Live(moods: [1]))
+        settled = layout
+        picked = nil
+    }
+    func stopShowing(keep: Bool) {
+        guard let id = showing, let before else { return }
+        settling?.cancel()
+        let (after, changes) = Plan.differences(before.layout, layout)
+        showing = nil
+        self.before = nil
+        (layout, settled, past) = (before.layout, before.layout, before.past)
+        if keep {
+            layout = after
+            if let at = layout.moods.firstIndex(where: { $0.id == id }) { layout.moods[at].changes = changes }
+        }
+        land()
+        settle()
     }
 
     // MARK: Undo and saving
@@ -108,6 +207,9 @@ final class Studio {
     }
     func settle() {
         guard layout != settled else { return }
+        // Links and moods go on meaning the same widget after it was moved.
+        let kept = Plan.keepPlaces(settled, layout)
+        if kept != layout { layout = kept }
         past.append(settled)
         if past.count > 100 { past.removeFirst() }
         settled = layout
@@ -121,7 +223,7 @@ final class Studio {
         land()
         store()
     }
-    private func store() { try? JSONEncoder().encode(layout).write(to: Self.file, options: .atomic) }
+    private func store() { if showing == nil { try? JSONEncoder().encode(layout).write(to: Self.file, options: .atomic) } }
 
     // MARK: Pages
 
@@ -130,11 +232,11 @@ final class Studio {
     /// The page under any drawer.
     var deskIndex: Int { layout.pages.firstIndex { $0.id == pageID && !$0.drawer } ?? layout.pages.firstIndex { !$0.drawer } ?? 0 }
     var deskPages: [Page] {
-        let pages = layout.pages.filter { !$0.drawer }
-        return pages.isEmpty ? Array(layout.pages.prefix(1)) : pages
+        let pages = seen.pages.filter { !$0.drawer }
+        return pages.isEmpty ? Array(seen.pages.prefix(1)) : pages
     }
-    var endless: Bool { layout.desk.flow == .canvas }
-    var animation: Animation? { layout.motion.animation }
+    var endless: Bool { seen.desk.flow == .canvas }
+    var animation: Animation? { seen.motion.animation }
 
     func go(to index: Int) {
         guard layout.pages.indices.contains(index) else { return }
@@ -188,7 +290,7 @@ final class Studio {
         camera.y -= y / camera.zoom
     }
     func pinch(_ by: Double, around point: CGPoint) {
-        let desk = layout.desk
+        let desk = seen.desk
         let least = min(1, max(0.05, desk.farthest)), most = max(1, min(6, desk.closest))
         camera.zoom(to: min(most, max(least, camera.zoom * by)), around: point, canvas)
     }
@@ -227,7 +329,7 @@ final class Studio {
     // MARK: Tiling
 
     /// Widgets that stay on the screen whichever page is in view.
-    var everywhere: [Widget] { layout.widgets.filter(\.onEveryPage) }
+    var everywhere: [Widget] { seen.widgets.filter(\.onEveryPage) }
     /// Where a page's widgets go. One that is missing is waiting for its turn.
     func places(on page: Page) -> [UUID: CGRect] {
         let items = page.widgets.filter { !$0.onEveryPage }
@@ -337,6 +439,10 @@ final class Studio {
         case .moves:
             if step.name.isEmpty { layout.motion.off.toggle() } else { _ = layout.motion.wear(step.name) }
         case .picture: withAnimation(animation) { pictureStep += 1 }
+        case .mood:
+            guard let at = layout.moods.firstIndex(where: { $0.name == step.name }) else { return music.say(.noMood, ["name": step.name]) }
+            // One that waits for something is switched off and on as a whole.
+            if layout.moods[at].when == .called { calledMoods.formSymmetricDifference([step.name]) } else { layout.moods[at].on.toggle() }
         case .set, .swap:
             // "theme.radius = 12", or "theme.radius = 12 | 40" to go back and forth.
             let parts = step.name.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -370,14 +476,14 @@ final class Studio {
     /// A terminal in view, on this page or on all of them.
     func terminal(alone: Bool) -> Widget? {
         func fits(_ widget: Widget) -> Bool { widget.kind == .terminal && (!alone || widget.options.terminal.alone) && !hiddenNow.contains(widget.id) }
-        return everywhere.first(where: fits) ?? layout.pages[pageIndex].widgets.first(where: fits)
+        return everywhere.first(where: fits) ?? seen.pages[pageIndex].widgets.first(where: fits)
     }
     /// The plus and the dots go while there is a terminal, which can do what they do.
-    var quiet: Bool { layout.chrome.quiet && !arranging && terminal(alone: false) != nil }
+    var quiet: Bool { seen.chrome.quiet && !arranging && terminal(alone: false) != nil }
     /// The one that is the whole app, and where YouTube's picture goes meanwhile. It wants to be seen, and the terminal wants to be read.
     func stage(_ canvas: CGSize, video: Bool) -> (widget: Widget, rect: CGRect, video: CGRect?)? {
         guard !arranging, let widget = terminal(alone: true) else { return nil }
-        let term = widget.options.terminal, around = min(max(0, term.around), 200), side = min(max(200, CGFloat(layout.desk.video)), max(200, canvas.width - around * 2))
+        let term = widget.options.terminal, around = min(max(0, term.around), 200), side = min(max(200, CGFloat(seen.desk.video)), max(200, canvas.width - around * 2))
         var rect = CGRect(origin: .zero, size: canvas).insetBy(dx: min(around, canvas.width / 2 - 20), dy: min(around, canvas.height / 2 - 20))
         guard video, term.video != .over else { return (widget, rect, nil) }
         var place = term.video
