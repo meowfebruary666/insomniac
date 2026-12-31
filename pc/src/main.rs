@@ -63,6 +63,9 @@ fn main() {
         .with_background_color((0, 0, 0, 0))
         .with_disable_context_menu(!cfg!(debug_assertions))
         .with_data_directory(home::HOME.join("webview"))
+        // Dioxus serves the window from an http address that only exists in here. Browsers unlock protected songs on secure pages only,
+        // so that one address counts as secure. The rest is what wry sets when nothing is given.
+        .with_windows_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --unsafely-treat-insecure-origin-as-secure=http://dioxus.index.html")
         .with_custom_protocol("insomniac", |_, request| home::answer(&request));
     dioxus::LaunchBuilder::desktop().with_cfg(config).launch(ui::App);
 }
