@@ -1,6 +1,6 @@
 use super::parts::*;
 use super::dress;
-use super::toys::{Calendar, Clock, Gauge, Output, Toy, battery, disk, written};
+use super::toys::{Calendar, Clock, Gauge, Output, battery, disk, written};
 use super::{WindowButtons, css};
 use crate::anim;
 use crate::home;
@@ -10,7 +10,6 @@ use crate::notice::Notice;
 use crate::player::{Row, State};
 use crate::queue::Repeat;
 use crate::setting::{Color, Now};
-use crate::search::Source;
 use crate::studio::Studio;
 use dioxus::desktop::window;
 use dioxus::prelude::*;
@@ -58,7 +57,11 @@ pub fn WidgetBody(widget: Widget, w: f64, h: f64) -> Element {
             let o = &widget.options;
             rsx! { div { class: "gauge-widget", Gauge { of: o.gaugeOf, style: o.gauge, width: o.gaugeWidth, one: o.gaugeColor, two: o.gaugeColor2, track: o.gaugeTrack, says: o.gaugeText.clone(), look: o.texts.get("value").cloned().unwrap_or_default() } } }
         }
-        WidgetKind::toy => rsx! { Toy { widget } },
+        WidgetKind::terminal => {
+            let studio = use_context::<Studio>();
+            let look = crate::term::look(&studio.layout.read(), &widget);
+            rsx! { div { class: "terminal", "data-term": widget.id.0, "data-look": look, "data-shortcuts": widget.options.terminal.shortcuts } }
+        }
         WidgetKind::output => {
             let o = &widget.options;
             let (command, every) = (o.command.clone(), o.every);
@@ -153,6 +156,8 @@ fn Songs(widget: Widget) -> Element {
     let kind = format!("as-{} mark-{}{}{}{}", options.rows.id(), options.mark.id(), part(options.stripe.is_some(), " striped", ""), part(options.rowLine.is_some(), " lined", ""), part(options.artRight, " art-right", ""));
     if let Some(color) = options.highlight { style += &format!("--highlight: {};", css(color)) }
     if let Some(round) = options.artRadius { style += &format!("--art-round: {round}px;") }
+    let more = look(&widget, "more");
+    let more_style = [("color", more.color), ("background", more.fill)].into_iter().filter_map(|(name, c)| Some(format!("{name}: {};", css(c?)))).collect::<String>();
     let filter = options.texts.get("filter").cloned().unwrap_or_default();
     rsx! {
         div { class: "songs {kind}", style,
@@ -163,10 +168,9 @@ fn Songs(widget: Widget) -> Element {
                         class: "words dim",
                         style: text_style(&filter),
                         aria_label: "Source",
-                        onchange: move |e| only.set(Source::ALL.into_iter().find(|s| s.id() == e.value())),
-                        option { value: "", selected: only().is_none(), "both" }
-                        for source in Source::ALL {
-                            option { value: source.id(), selected: only() == Some(source), "{source.name()}" }
+                        onchange: move |e| only.set(Only::from_id(&e.value()).unwrap_or_default()),
+                        for one in Only::ALL.iter().copied() {
+                            option { value: one.id(), selected: only() == one, "{one.name()}" }
                         }
                     }
                 }
@@ -175,6 +179,12 @@ fn Songs(widget: Widget) -> Element {
             div { class: "rows",
                 for (at , row) in rows.into_iter().enumerate() {
                     SongRow { key: "{row.track.id}-{row.entry.unwrap_or(at as u64)}", widget: widget.clone(), row, list, nth: at }
+                }
+                if list == Library::search && !more.hidden && !music.rest.read().is_empty() && !music.found.read().is_empty() {
+                    button { class: "wide more-songs", style: more_style, disabled: (music.searching)(), onclick: move |_| { dioxus::core::spawn_forever(async move { _ = music.search_more().await }); },
+                        Symbol { name: if (music.searching)() { "loader-circle".to_string() } else { more.symbol.clone().unwrap_or("search-plus".into()) } }
+                        {music.word(if (music.searching)() { Notice::searching } else { Notice::searchMore }, &[])}
+                    }
                 }
             }
         }
@@ -214,7 +224,7 @@ fn SongRow(widget: Widget, row: Row, list: Library, nth: usize) -> Element {
             if options.showArt { Art { address: if options.rows == RowStyle::list { track.thumb.clone() } else { track.art.clone() }, style: effect } }
             div { class: "names",
                 Words { widget: widget.clone(), part: "title", text: track.title.clone() }
-                Words { widget: widget.clone(), part: "artist", text: track.artist.clone(), class: "dim small" }
+                Words { widget: widget.clone(), part: "artist", text: track.credits(), class: "dim small" }
             }
             Words { widget: widget.clone(), part: "time", text: time, class: "dim small" }
             div { class: "row-buttons", onclick: |e| e.stop_propagation(),
@@ -743,7 +753,7 @@ pub fn machine() -> (f32, f64, f64) {
     let gigabytes = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
     (system.global_cpu_usage(), gigabytes(system.used_memory()), gigabytes(system.total_memory()))
 }
-fn fill_in(studio: Studio, text: &str) -> String {
+pub fn fill_in(studio: Studio, text: &str) -> String {
     let (mut out, mut rest) = (String::new(), text);
     while let Some((before, after)) = rest.split_once('{') {
         out += before;

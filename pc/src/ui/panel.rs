@@ -35,7 +35,7 @@ pub const TABS: [(Tab, &str, &str); 14] = [
 #[component]
 pub fn Panel() -> Element {
     let mut studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let chrome = &layout.chrome;
     let (surface_class, look) = surface(&chrome.editor);
     let canvas = (studio.canvas)();
@@ -82,6 +82,15 @@ pub fn Panel() -> Element {
                     Symbol { name: if left { "panel-right" } else { "panel-left" } }
                 }
                 button { class: "done", onclick: move |_| studio.customise(false), {say(studio, "done")} }
+            }
+            if let Some(name) = (studio.showing)().and_then(|at| layout.moods.get(at).map(|m| m.name.clone())) {
+                div { class: "showing",
+                    p { strong { "{name}" } " – change anything you like, it all belongs to this look." }
+                    div { class: "step-line",
+                        button { class: "done", onclick: move |_| { studio.stop_showing(true); studio.tab.set(Tab::Rules) }, Symbol { name: "check" } "keep this look" }
+                        button { onclick: move |_| { studio.stop_showing(false); studio.tab.set(Tab::Rules) }, "forget it" }
+                    }
+                }
             }
             if let Some((widget, path)) = picked {
                 for one in [widget] {
@@ -140,7 +149,7 @@ pub fn Panel() -> Element {
 #[component]
 fn AddTab() -> Element {
     let studio = use_context::<Studio>();
-    let empty = studio.layout.read().is_empty();
+    let empty = studio.base.read().is_empty();
     rsx! {
         if empty { button { class: "wide add", onclick: move |_| studio.fill(), Symbol { name: "sparkles" } {say(studio, "start with a full player")} } }
         div { class: "kinds",
@@ -154,7 +163,7 @@ fn AddTab() -> Element {
 #[component]
 fn DesktopTab() -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     rsx! {
         div { class: "desktops",
             for d in DESKTOPS.iter() {
@@ -168,7 +177,7 @@ fn DesktopTab() -> Element {
 #[component]
 fn ThemeTab() -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let tile = layout.pages.first().map(|p| p.tile.clone()).unwrap_or_default();
     type Put = fn(&mut Tile, f64);
     let gaps: [(&'static str, f64, Put); 4] = [("between widgets", tile.gap, |t, v| t.gap = v), ("at the sides", tile.margin, |t, v| t.margin = v), ("on top", tile.top, |t, v| t.top = v), ("below", tile.bottom, |t, v| t.bottom = v)];
@@ -212,7 +221,7 @@ fn ThemeTab() -> Element {
 #[component]
 fn OneKind(kind: WidgetKind) -> Element {
     let studio = use_context::<Studio>();
-    let said = studio.layout.read().kinds.get(kind.id()).cloned().unwrap_or_default();
+    let said = studio.base.read().kinds.get(kind.id()).cloned().unwrap_or_default();
     let forget = move |_| studio.change(&format!("kinds.{}", kind.id()), Change::Remove);
     rsx! {
         Insides { path: "kinds.{kind.id()}", kind, look: said.look, options: said.options }
@@ -223,7 +232,7 @@ fn OneKind(kind: WidgetKind) -> Element {
 #[component]
 fn WindowTab() -> Element {
     let studio = use_context::<Studio>();
-    let look = studio.layout.read().window.clone();
+    let look = studio.base.read().window.clone();
     rsx! {
         Fields { entries: under("window", &WindowLook { modules: vec![], ..look.clone() }) }
         Group { title: "make the bar out of pieces", symbol: "blocks", open: !look.modules.is_empty(),
@@ -276,7 +285,7 @@ fn BackFields(path: String, back: Backdrop) -> Element {
 #[component]
 fn PagesTab() -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let (count, open) = (layout.pages.len(), studio.open_page());
     let turning = layout.pages.iter().filter(|p| !p.drawer).count();
     let endless = layout.desk.flow == Flow::canvas;
@@ -313,7 +322,7 @@ fn PagesTab() -> Element {
 #[component]
 fn TileFields(at: usize) -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let Some(tile) = layout.pages.get(at).map(|p| p.tile.clone()) else { return rsx! {} };
     let kind = tile.kind;
     let used = move |key: &str| match key {
@@ -332,7 +341,7 @@ fn TileFields(at: usize) -> Element {
 #[component]
 fn KeysTab() -> Element {
     let studio = use_context::<Studio>();
-    let keys = studio.layout.read().keys.clone();
+    let keys = studio.base.read().keys.clone();
     let count = keys.len();
     rsx! {
         for (at , key) in keys.into_iter().enumerate() {
@@ -348,9 +357,12 @@ fn KeysTab() -> Element {
 #[component]
 fn RulesTab() -> Element {
     let studio = use_context::<Studio>();
-    let rules = studio.layout.read().rules.clone();
+    let rules = studio.base.read().rules.clone();
     let count = rules.len();
     rsx! {
+        h4 { {say(studio, "looks for a moment")} }
+        Moods {}
+        h4 { {say(studio, "rules")} }
         p { class: "hint", "When this happens, do that. Rules work while insomniac is open." }
         for (at , rule) in rules.into_iter().enumerate() {
             div { key: "{at}", class: "item",
@@ -366,7 +378,7 @@ fn RulesTab() -> Element {
 #[component]
 fn AppTab() -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let whole = &layout.chrome;
     let part = |what: &[&str]| under("chrome", whole).into_iter().filter(|e| e.section == "chrome" && what.contains(&e.key.as_str())).collect::<Vec<_>>();
     let motion = &layout.motion;
@@ -501,7 +513,7 @@ fn SavedTab() -> Element {
                     if let Some(file) = rfd::AsyncFileDialog::new().add_filter("insomniac setups", &["conf", "txt"]).pick_file().await { studio.use_setup(file.path(), &file.file_name()) }
                 });
             }, Symbol { name: "folder-open" } "use a setup from a file…" }
-        button { class: "wide", onclick: move |_| studio.page_order(json!({ "copy": studio.layout.peek().text(false) })), Symbol { name: "copy" } "copy this setup as text" }
+        button { class: "wide", onclick: move |_| studio.page_order(json!({ "copy": studio.base.peek().text(false) })), Symbol { name: "copy" } "copy this setup as text" }
         button { class: "wide", onclick: |_| open_folder(), Symbol { name: "folder" } "open the folder with all of it" }
         Group { title: "ready-made looks", symbol: "sparkles", Looks {} }
         p { class: "hint", "A setup is one text file. Send it to a friend, or keep it with your dotfiles. Pictures, videos and fonts are in the files folder next to it." }
@@ -516,7 +528,7 @@ fn AllTab() -> Element {
     let mut text = use_signal(|| None::<String>);
     let mut problems = use_signal(Vec::<setting::Problem>::new);
     let found = use_memo(move || {
-        let layout = studio.layout.read();
+        let layout = studio.base.read();
         let words: Vec<String> = find.read().to_lowercase().split_whitespace().map(String::from).collect();
         let all: Vec<(String, Entry)> = entries(&*layout)
             .into_iter()
@@ -545,7 +557,7 @@ fn AllTab() -> Element {
     rsx! {
         div { class: "step-line",
             TextBox { focus: true, value: "{find}", placeholder: "find any setting", put: move |text| find.set(text) }
-            button { title: "Edit as text", onclick: move |_| text.set(Some(studio.layout.peek().text(false))), Symbol { name: "file-text" } "text" }
+            button { title: "Edit as text", onclick: move |_| text.set(Some(studio.base.peek().text(false))), Symbol { name: "file-text" } "text" }
         }
         for (title , entry) in shown {
             Fragment { key: "{entry.path()}",
@@ -600,7 +612,6 @@ fn Insides(path: String, kind: WidgetKind, look: Look, options: Options, #[props
         "handColor" | "secondColor" => matches!(options.clockStyle, ClockStyle::hands | ClockStyle::rings | ClockStyle::binary),
         "faceColor" | "handWidth" => matches!(options.clockStyle, ClockStyle::hands | ClockStyle::rings),
         "ticks" => options.clockStyle == ClockStyle::hands,
-        "toyText" => options.toy == ToyKind::letters,
         _ => true,
     };
     let first: Vec<Entry> = own(kind.options()).into_iter().filter(|e| used(e.leaf())).collect();
@@ -610,6 +621,12 @@ fn Insides(path: String, kind: WidgetKind, look: Look, options: Options, #[props
         Fields { entries: first }
         if matches!(kind, WidgetKind::text | WidgetKind::fetch | WidgetKind::gauge) { Braces {} }
         if kind == WidgetKind::clock { Formats {} }
+        if kind == WidgetKind::terminal {
+            if !crate::term::known(options.terminal.shell.trim()) && !crate::command::allowed(options.terminal.shell.trim()) {
+                button { class: "wide", onclick: { let shell = options.terminal.shell.trim().to_string(); move |_| crate::command::ask(shell.clone()) }, Symbol { name: "shield-check" } "allow this shell on this computer" }
+            }
+            p { class: "hint", "The shell, the prompt and new words count from the next time the terminal opens: type exit, then press enter. Names for the prompt: {{user}} {{computer}} {{folder}} {{path}} {{time}} {{accent}} {{green}} {{bold}} {{plain}}. For a song: {{n}} {{title}} {{artist}} {{by}} {{time}} {{from}} {{liked}}." }
+        }
         if kind == WidgetKind::fetch { Arts { path: "{path}.options.art" } }
         if kind == WidgetKind::lyrics { Group { title: "what the sung line does", symbol: "clapperboard", open: true, Plays { path: "{path}.options.lines", plays: options.lines.clone(), lines: true } } }
         if kind == WidgetKind::panel {
@@ -760,7 +777,7 @@ fn Arts(path: String) -> Element {
 #[component]
 fn Looks() -> Element {
     let studio = use_context::<Studio>();
-    let now = studio.layout.read().theme.name.clone();
+    let now = studio.base.read().theme.name.clone();
     rsx! {
         p { class: "hint", "Only a place to start from: everything in them is an ordinary setting that you can change afterwards. Undo brings your own look back." }
         for (soviet , title) in [(true, "post-soviet"), (false, "others")] {
@@ -776,7 +793,7 @@ fn Looks() -> Element {
 #[component]
 fn Schemes() -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let mut find = use_signal(String::new);
     let mut pasted = use_signal(String::new);
     let words = find.read().to_lowercase();
@@ -843,7 +860,7 @@ fn RiceCard(name: &'static str, on: bool) -> Element {
 #[component]
 fn MovesTab() -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let motion = &layout.motion;
     let mine = layout.animations.clone();
     let count = mine.len();
@@ -853,7 +870,7 @@ fn MovesTab() -> Element {
         ("overview", "overview", "layout-dashboard", &motion.overview), ("drawer", "drawers", "inbox", &motion.drawer), ("dots", "page dots", "ellipsis", &motion.dots),
     ];
     let copy = move |animation: &Animation| {
-        let taken = studio.layout.peek().animations.clone();
+        let taken = studio.base.peek().animations.clone();
         let name = (1..).map(|n| if n == 1 { format!("my {}", animation.name) } else { format!("my {} {n}", animation.name) }).find(|n| !taken.iter().any(|a| a.name == *n)).unwrap_or_default();
         let new = Animation { name, ..animation.clone() };
         studio.edit("", |layout| layout.animations.push(new));
@@ -885,6 +902,8 @@ fn MovesTab() -> Element {
                 }
             }
         }
+        h4 { {say(studio, "settings that follow something")} }
+        Links {}
         Group { title: "movement of pages, buttons and widgets", symbol: "sliders-horizontal", open: true, Fields { entries: under("motion", motion).into_iter().filter(|e| e.section == "motion").collect::<Vec<_>>() } }
     }
 }
@@ -901,7 +920,7 @@ fn OneAnimation(animation: Animation, at: usize, count: usize) -> Element {
     let mut chosen = use_signal(|| 0usize);
     let path = format!("animations.{}", at + 1);
     let play = Play { when: Cue::always, play: animation.name.clone(), ..Play::default() };
-    let demo = anim::shorthand(&studio.layout.read().animations, &play, 1.0, 0.0);
+    let demo = anim::shorthand(&studio.base.read().animations, &play, 1.0, 0.0);
     let poses = animation.poses.len();
     let pose = chosen().min(poses.saturating_sub(1));
     let plain = under(&path, &Animation { poses: vec![], ..animation.clone() }).into_iter().filter(|e| e.leaf() != "name").collect::<Vec<_>>();
@@ -947,7 +966,7 @@ fn OneAnimation(animation: Animation, at: usize, count: usize) -> Element {
 #[component]
 pub fn ContextMenu() -> Element {
     let mut studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let Some(menu) = (studio.menu)() else { return rsx! {} };
     let chrome = &layout.chrome;
     let widget = menu.widget;

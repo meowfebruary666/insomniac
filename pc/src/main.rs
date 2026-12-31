@@ -4,6 +4,7 @@ mod cli;
 mod command;
 mod desk;
 mod home;
+mod live;
 mod model;
 mod notice;
 mod player;
@@ -16,6 +17,7 @@ mod sound;
 mod studio;
 #[cfg(test)]
 mod tests;
+mod term;
 mod ui;
 
 use dioxus::desktop::tao::dpi::{LogicalPosition, LogicalSize};

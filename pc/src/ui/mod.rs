@@ -23,7 +23,7 @@ use serde_json::Value;
 use std::time::Duration;
 use tokio::time::sleep;
 
-const STYLE: &str = include_str!("../../assets/style.css");
+const STYLE: &str = concat!(include_str!("../../assets/xterm.css"), include_str!("../../assets/style.css"));
 
 #[component]
 pub fn App() -> Element {
@@ -58,6 +58,7 @@ pub fn App() -> Element {
             style: "{vars} border-radius: {corners}px;",
             "data-keys": keys,
             "data-arranging": arranging,
+            "data-mouse": studio.follows(&[Follow::mouseX, Follow::mouseY]).then_some("yes"),
             ondragover: |e| e.prevent_default(),
             ondrop: move |e| {
                 e.prevent_default();
@@ -146,7 +147,7 @@ fn Titlebar() -> Element {
             ondoubleclick: |_| window().toggle_maximized(),
             span { class: "title", style: "text-align: {align};", "{look.title}" }
             if look.buttons != Side::hidden { WindowButtons {} }
-            if layout.chrome.plus && layout.chrome.plusInBar && !(studio.arranging)() && !layout.is_empty() {
+            if layout.chrome.plus && layout.chrome.plusInBar && !studio.quiet() && !(studio.arranging)() && !layout.is_empty() {
                 div { class: "bar-plus", onmousedown: |e| e.stop_propagation(), ondoubleclick: |e| e.stop_propagation(),
                     Press { look: layout.chrome.plusLook.clone(), symbol: "plus", label: "Customise", size: (look.height - 10.0).min(38.0), onclick: move |_| studio.plus() }
                 }
@@ -208,7 +209,7 @@ fn Pop() -> Element {
 /// Listens to the page for as long as the app runs.
 fn listen(studio: Studio) {
     let mut orders = studio.music.orders;
-    let eval = document::eval(concat!(include_str!("../../assets/toys.js"), include_str!("../../assets/page.js")));
+    let eval = document::eval(concat!(include_str!("../../assets/toys.js"), include_str!("../../assets/terminal.js"), include_str!("../../assets/page.js")));
     orders.set(Some(eval));
     spawn(async move {
         let mut eval = eval;
@@ -229,6 +230,7 @@ fn listen(studio: Studio) {
             }
         }
     });
+    spawn(studio.follow_facts());
     // The clock for rules, the files, and orders from the command line.
     spawn(async move {
         let mut minute = widgets::time_now().1;
@@ -237,6 +239,7 @@ fn listen(studio: Studio) {
             sleep(Duration::from_millis(300)).await;
             ticks += 1;
             studio.watch();
+            crate::term::keep(&studio.base.peek());
             for (words, reply) in crate::cli::inbox() {
                 let answer = studio.ordered(words).await;
                 _ = std::fs::write(reply, answer);
@@ -265,13 +268,16 @@ fn hear_sound(studio: Studio) {
     let layout = studio.layout.peek();
     let shows = |w: &Widget| w.options.soundListen && (w.kind == WidgetKind::bars || w.kind == WidgetKind::panel && w.options.modules.iter().any(|m| m.kind == ModuleKind::bars));
     let bar = layout.window.modules.iter().any(|m| m.kind == ModuleKind::bars);
-    crate::sound::want(studio.music.state.now() == State::Playing && layout.pages.iter().flat_map(|p| &p.widgets).any(shows) || bar && studio.music.state.now() == State::Playing);
+    let follows = studio.follows(&[Follow::loud, Follow::bass]);
+    crate::sound::want(follows && studio.music.state.now() == State::Playing || studio.music.state.now() == State::Playing && layout.pages.iter().flat_map(|p| &p.widgets).any(shows) || bar && studio.music.state.now() == State::Playing);
 }
 
 fn hear(mut studio: Studio, message: &Value) {
     let pair = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?));
     let widget = message["widget"].as_u64();
-    if !message["heard"].is_null() {
+    if let Some(id) = message["term"].as_u64() {
+        crate::term::hear(studio, id, message);
+    } else if !message["heard"].is_null() {
         studio.music.heard(&message["heard"]);
     } else if let Some((w, h)) = pair(&message["size"]) {
         studio.resized(crate::desk::Size { w, h });
@@ -311,7 +317,10 @@ fn hear(mut studio: Studio, message: &Value) {
         studio.settle();
     } else if let Some(touch) = message["touch"].as_str().and_then(Touch::from_id) {
         studio.touched(touch, widget);
+    } else if let Some(at) = pair(&message["mouse"]) {
+        studio.mouse.set(at);
     } else if let Some(focus) = message["focus"].as_bool() {
+        studio.away.set(!focus);
         studio.happened(if focus { Moment::focus } else { Moment::away });
     }
 }
@@ -472,6 +481,7 @@ pub fn font(name: &str) -> String {
         "rounded" => "'Nunito', ui-rounded, sans-serif".into(),
         "system" => "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif".into(),
         "serif" => "'Iowan Old Style', Georgia, 'Noto Serif', serif".into(),
+        "iosevka" => "'Iosevka', 'Cascadia Mono', Consolas, monospace".into(),
         "jetbrains" => "'JetBrains Mono', 'Cascadia Code', Consolas, monospace".into(),
         "russo" => "'Russo One', Impact, sans-serif".into(),
         "oswald" => "'Oswald', Impact, 'Arial Narrow', sans-serif".into(),
@@ -487,6 +497,12 @@ fn faces(layout: &Layout) -> String {
         home::SITE
     );
     let cyrillic = "unicode-range: U+301, U+400-45F, U+490-491, U+4B0-4B1, U+2116;";
+    let latin = "unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+20AC, U+2122, U+2191, U+2193, U+2212;";
+    for (file, range) in [("iosevka-more", "unicode-range: U+100-1FBFF;"), ("iosevka", latin), ("iosevka-cyr", cyrillic)] {
+        for (end, weight) in [("", "100 550"), ("-bold", "551 900")] {
+            out += &format!("@font-face {{ font-family: Iosevka; font-weight: {weight}; src: url({}/fonts/{file}{end}.woff2); {range} }}", home::SITE);
+        }
+    }
     for (name, file, range) in [("JetBrains Mono", "jetbrains", ""), ("JetBrains Mono", "jetbrains-ext", "unicode-range: U+100-2BA, U+1E00-1E9F;"), ("JetBrains Mono", "jetbrains-cyr", cyrillic), ("Russo One", "russo", ""), ("Russo One", "russo-cyr", cyrillic), ("Oswald", "oswald", ""), ("Oswald", "oswald-cyr", cyrillic), ("Pixelify Sans", "pixel", ""), ("Pixelify Sans", "pixel-cyr", cyrillic), ("DSEG14", "segments", "unicode-range: U+21-7E;")] {
         out += &format!("@font-face {{ font-family: '{name}'; font-weight: 100 900; src: url({}/fonts/{file}.woff2); {range} }}", home::SITE);
     }

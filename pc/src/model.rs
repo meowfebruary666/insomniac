@@ -40,7 +40,7 @@ choices! {
     pub enum WidgetKind {
         text = "text", search = "search bar", songs = "song list", player = "mini player", cover = "cover", title = "song title", lyrics = "lyrics",
         controls = "play buttons", button = "one button", seek = "progress", volume = "volume", shelf = "library bar", picture = "picture or video",
-        clock = "clock", cat = "cat", panel = "panel or dock", code = "your own code", bars = "sound bars", fetch = "fetch", shape = "empty box", calendar = "calendar", gauge = "gauge", toy = "terminal toy", output = "output of a command",
+        clock = "clock", cat = "cat", panel = "panel or dock", code = "your own code", bars = "sound bars", fetch = "fetch", shape = "empty box", calendar = "calendar", gauge = "gauge", terminal = "terminal", output = "output of a command",
     }
     pub enum Library { search = "search results", liked = "liked songs", recent = "recently played", queue = "up next" }
     pub enum Letters { normal = "as they are", lowercase = "lowercase", uppercase = "UPPERCASE" }
@@ -60,11 +60,11 @@ choices! {
     pub enum Action {
         play = "play or pause", next = "next song", back = "previous song", forward = "skip ahead", rewind = "skip back", louder = "louder", quieter = "quieter",
         mute = "mute", shuffle = "shuffle", repeat = "repeat", like = "like this song", surprise = "play a random liked song", sleep = "stop the music after a while",
-        find = "type in the search bar", search = "show search results", liked = "show liked songs", recent = "show recently played", queue = "show up next", emptyQueue = "empty up next",
+        find = "type in the search bar", more = "search more", search = "show search results", liked = "show liked songs", recent = "show recently played", queue = "show up next", emptyQueue = "empty up next",
         page = "go to a page", nextPage = "next page", previousPage = "previous page", home = "go home", overview = "overview", drawer = "open or close a drawer",
         nextWidget = "next widget", previousWidget = "previous widget", zoomIn = "zoom in", zoomOut = "zoom out",
         tiling = "next tiling", rice = "put on a rice", scheme = "change the colours", paint = "colours from the song's cover", moves = "change the animations", theme = "change the theme", desktop = "change the desktop", setup = "switch to a saved setup", widget = "show or hide a widget", undo = "undo",
-        message = "show a message", set = "change any setting", swap = "switch a setting back and forth", picture = "next background picture", run = "run a command", customise = "customise", fullscreen = "full screen", onTop = "keep the window on top", minimise = "minimise", close = "close the app",
+        mood = "switch a look for a moment", wait = "wait (seconds)", message = "show a message", set = "change any setting", swap = "switch a setting back and forth", picture = "next background picture", run = "run a command", customise = "customise", fullscreen = "full screen", onTop = "keep the window on top", minimise = "minimise", close = "close the app",
     }
     /// Things the mouse does.
     pub enum Touch {
@@ -75,6 +75,22 @@ choices! {
     pub enum Moment {
         starts = "a new song starts", opens = "the app opens", plays = "music plays", pauses = "music stops", youtube = "a YouTube song starts",
         soundcloud = "a SoundCloud song starts", clock = "the clock says", focus = "you come back to the window", away = "you leave the window", page = "you go to a page", liked = "you like a song",
+    }
+    /// Which of the results are shown.
+    pub enum Only { everything = "everything", youtube = "YouTube Music", soundcloud = "SoundCloud", artists = "SoundCloud, from artists", fans = "SoundCloud, from anybody else" }
+    /// Whose uploads SoundCloud is searched for.
+    pub enum Uploads { everyone = "everyone", artists = "artists only", fans = "everybody else only" }
+    /// What a setting can follow.
+    pub enum Follow {
+        loud = "how loud the music is", bass = "the bass", song = "how far the song is", chance = "chance, new with every song", sway = "nothing, it goes there and back by itself",
+        day = "the time of day, midnight to midnight", light = "daylight, most at noon", hour = "how far the hour is", year = "how far the year is", volume = "the volume",
+        mouseX = "the mouse, left to right", mouseY = "the mouse, top to bottom", battery = "the battery", cpu = "the processor", memory = "the memory",
+    }
+    /// How long a mood lasts.
+    pub enum While {
+        playing = "music plays", paused = "no music plays", hours = "it is between two times", weekend = "it is the weekend", page = "you are on the page called", song = "the song or artist has",
+        youtube = "the song is from YouTube", soundcloud = "the song is from SoundCloud", liked = "you like the song", light = "the song's cover is light", away = "you are in another window",
+        narrow = "the window is narrower than", battery = "the battery is below (%)", called = "a button or key switched it on",
     }
     pub enum ModuleKind {
         button = "button", song = "song title", artist = "artist", cover = "cover", lyric = "line being sung", played = "time played", left = "time left", progress = "progress line",
@@ -109,7 +125,12 @@ choices! {
     pub enum ClockStyle { digits = "digits", stacked = "hours above minutes", hands = "hands", words = "in words", binary = "binary", rings = "rings" }
     pub enum GaugeOf { cpu = "processor", memory = "memory", disk = "disk", battery = "battery", song = "how far the song is", volume = "volume", day = "how far the day is", year = "how far the year is" }
     pub enum GaugeStyle { ring = "ring", arc = "speedometer", line = "line", column = "column", graph = "graph", blocks = "blocks", number = "only the number", pie = "pie" }
-    pub enum ToyKind { letters = "falling letters", pipes = "pipes", bonsai = "bonsai", stars = "flying through stars", fire = "fire", life = "game of life", fish = "fish tank", donut = "spinning donut", maze = "maze" }
+    pub enum TermVideo { right = "on the right", left = "on the left", above = "above", below = "below", over = "over the terminal" }
+    pub enum TermCursor { block = "a block", bar = "a line", underline = "an underline" }
+    /// What boxes and lists are drawn with.
+    pub enum TermBox { round = "round corners", thin = "thin lines", thick = "thick lines", double = "double lines", ascii = "+--+ like in the old days", none = "no lines" }
+    pub enum TermInk { own = "the picture's own colours", accent = "one colour", text = "the text's colour" }
+    pub enum TermArt { first = "of the first song", all = "of every song", none = "no pictures" }
     pub enum Fit { cover = "fills the window", contain = "all of it is seen", stretch = "stretched", tile = "repeated", own = "in its own size" }
     pub enum Swap { fade = "fade", wipe = "wipe", grow = "growing circle", slide = "slide", blur = "blur", shrink = "shrink", none = "at once" }
     pub enum Falls { nothing = "nothing", petals = "petals", leaves = "leaves", embers = "embers going up", bubbles = "bubbles", fireflies = "fireflies", dust = "dust in the light", confetti = "confetti", own = "my own text or emoji" }
@@ -576,6 +597,7 @@ settings! {
         welcomeY: f64 = 0.5, "top to bottom" in 0.0..1.0;
         starter: bool = true, "offer the full player";
         dots: bool = true, "show the page dots";
+        quiet: bool = true, "a terminal hides the plus and the dots";
         dotOn: Option<Color> = None, "this page's dot";
         dotOff: Option<Color> = None, "other dots";
         dotSize: f64 = 7.0, "dot size" in 3.0..40.0;
@@ -689,6 +711,40 @@ settings! {
         about: String = String::new(), "only when the song or artist has";
         steps: Vec<Step> = vec![];
     }
+    /// One setting that follows something, instead of staying as it is.
+    pub struct Link {
+        on: bool = true, "on";
+        setting: String = String::new(), "this setting";
+        follows: Follow = Follow::loud, "follows";
+        from: f64 = 0.0, "at the least";
+        to: f64 = 1.0, "at the most";
+        color: Color = WHITE, "colour at the least";
+        color2: Color = PEACH, "colour at the most";
+        among: String = String::new(), "or one of these, with | between them";
+        seconds: f64 = 6.0, "there and back takes (seconds)" in 0.2..600.0;
+        calm: f64 = 0.15, "how gently (seconds)" in 0.0..20.0;
+        low: f64 = 0.0, "starts at (%)" in 0.0..100.0;
+        high: f64 = 100.0, "is there at (%)" in 0.0..100.0;
+        bend: f64 = 1.0, "early or late" in 0.1..6.0;
+        steps: f64 = 0.0, "in this many steps (0 is smoothly)" in 0.0..24.0;
+    }
+    pub struct Tweak {
+        setting: String = String::new(), "this setting";
+        becomes: String = String::new(), "becomes";
+    }
+    /// Other settings for as long as something is so. Everything goes back afterwards.
+    pub struct Mood {
+        on: bool = true, "on";
+        name: String = "for a moment".into(), "name";
+        when: While = While::playing, "while";
+        not: bool = false, "the other way round, while it is not so";
+        from: f64 = 22.0, "from (hour)" in 0.0..24.0;
+        until: f64 = 7.0, "until (hour)" in 0.0..24.0;
+        about: String = String::new(), "which";
+        below: f64 = 700.0, "less than" in 0.0..3000.0;
+        seconds: f64 = 0.8, "changing takes (seconds)" in 0.0..120.0;
+        changes: Vec<Tweak> = vec![];
+    }
     /// One piece of a panel.
     pub struct Module {
         kind: ModuleKind = ModuleKind::button, "piece";
@@ -708,6 +764,70 @@ settings! {
         hover: State = State::default();
         look: TextLook = TextLook::default();
         button: ButtonLook = ButtonLook::default();
+    }
+    pub struct Terminal {
+        alone: bool = false, "the whole app is this terminal";
+        starts: String = "hello".into(), "it starts with";
+        around: f64 = 10.0, "space around the terminal" in 0.0..200.0;
+        video: TermVideo = TermVideo::right, "YouTube's picture, when only the terminal is there";
+        shell: String = String::new(), "shell (empty is the best one here)";
+        folder: String = String::new(), "opens in the folder";
+        prompt: String = String::new(), "prompt";
+        greeting: String = String::new(), "my own greeting";
+        myWords: String = "np = now\nq = queue".into(), "my own words";
+        shortcuts: bool = false, "insomniac's shortcuts work in here too";
+        copies: bool = false, "marking something copies it";
+        scrollback: f64 = 5000.0, "lines to remember" in 0.0..100000.0;
+        font: String = "iosevka".into(), "font";
+        size: f64 = 15.0, "size" in 6.0..60.0;
+        bold: f64 = 700.0, "bold is this thick" in 100.0..900.0;
+        thick: f64 = 400.0, "thickness" in 100.0..900.0;
+        high: f64 = 1.0, "line height" in 0.8..3.0;
+        spacing: f64 = 0.0, "space between letters" in -2.0..12.0;
+        space: f64 = 12.0, "space inside" in 0.0..100.0;
+        ink: Option<Color> = None, "text";
+        paper: Option<Color> = None, "background";
+        chosen: Option<Color> = None, "marked text";
+        accent: Option<Color> = None, "frames and headings";
+        glow: f64 = 0.0, "glow" in 0.0..40.0;
+        glowColor: Option<Color> = None, "glow colour";
+        cursor: TermCursor = TermCursor::block, "cursor is";
+        cursorBlink: bool = true, "cursor blinks";
+        cursorColor: Option<Color> = None, "cursor";
+        color0: Option<Color> = None, "black";
+        color1: Option<Color> = None, "red";
+        color2: Option<Color> = None, "green";
+        color3: Option<Color> = None, "yellow";
+        color4: Option<Color> = None, "blue";
+        color5: Option<Color> = None, "magenta";
+        color6: Option<Color> = None, "cyan";
+        color7: Option<Color> = None, "white";
+        color8: Option<Color> = None, "grey";
+        color9: Option<Color> = None, "light red";
+        color10: Option<Color> = None, "light green";
+        color11: Option<Color> = None, "light yellow";
+        color12: Option<Color> = None, "light blue";
+        color13: Option<Color> = None, "light magenta";
+        color14: Option<Color> = None, "light cyan";
+        color15: Option<Color> = None, "brightest white";
+        frame: TermBox = TermBox::round, "boxes have";
+        banner: bool = true, "headings in big letters";
+        row: String = "{n} {title} {artist} {time} {from}".into(), "a song in a list";
+        listArt: TermArt = TermArt::first, "covers in lists";
+        artWide: f64 = 30.0, "covers, how many letters wide" in 6.0..160.0;
+        artRamp: String = " .:-=+*#%@".into(), "pictures are made of, dark to light";
+        artInk: TermInk = TermInk::own, "pictures have";
+        barFull: String = "█".into(), "progress, played";
+        barEmpty: String = "░".into(), "progress, to come";
+        barWide: f64 = 32.0, "progress, how many letters" in 4.0..200.0;
+        soundLetters: String = "▁▂▃▄▅▆▇█".into(), "sound bars are made of";
+        toyColor: Option<Color> = None, "matrix, pipes and friends: colour";
+        toyColor2: Option<Color> = None, "second colour";
+        toySize: f64 = 14.0, "size" in 4.0..60.0;
+        toySpeed: f64 = 1.0, "speed" in 0.1..5.0;
+        toyText: String = "アイウエオカキクケコサシスセソ0123456789".into(), "falling letters";
+        toyAscii: bool = true, "made of letters";
+        toyMusic: bool = false, "stands still without music";
     }
     pub struct Options {
         text: String = "write something".into(), "text";
@@ -808,13 +928,7 @@ settings! {
         gaugeColor2: Option<Color> = None, "second colour";
         gaugeTrack: Option<Color> = None, "empty part";
         gaugeText: String = "{name}\n{value}".into(), "it says";
-        toy: ToyKind = ToyKind::letters, "toy";
-        toyColor: Option<Color> = None, "colour";
-        toyColor2: Option<Color> = None, "second colour";
-        toySize: f64 = 14.0, "size" in 4.0..60.0;
-        toySpeed: f64 = 1.0, "speed" in 0.1..5.0;
-        toyText: String = "アイウエオカキクケコサシスセソ0123456789".into(), "letters";
-        toyMusic: bool = false, "stands still without music";
+        terminal: Terminal = Terminal::default();
         command: String = String::new(), "command";
         every: f64 = 5.0, "run it again after (seconds)" in 1.0..3600.0;
         fur: Color = Color::hex(0xe9a15b, 1.0), "fur";
@@ -908,6 +1022,7 @@ settings! {
         wobble: f64 = 0.0, "wobbly widgets" in 0.0..3.0;
         stagger: f64 = 0.0, "one after another (seconds)" in 0.0..1.0;
         off: bool = false, "switch the animations below off";
+        often: f64 = 15.0, "settings that follow something move (times a second)" in 2.0..60.0;
         widgets: Vec<Play> = vec![];
         buttons: Vec<Play> = vec![];
         rows: Vec<Play> = vec![];
@@ -926,6 +1041,7 @@ settings! {
         tap: Tap = Tap::from, "clicking a song";
         youtube: bool = true, "search YouTube Music";
         soundcloud: bool = true, "search SoundCloud";
+        uploads: Uploads = Uploads::everyone, "songs on SoundCloud from";
         otherUploads: bool = true, "try the artist's other uploads";
         anyUpload: bool = true, "then anybody's upload of the same recording";
         patience: f64 = 10.0, "wait for a song to start (seconds)" in 3.0..60.0;
@@ -954,6 +1070,8 @@ settings! {
         keys: Vec<Key> = vec![];
         binds: Vec<Bind> = vec![];
         rules: Vec<Rule> = vec![];
+        links: Vec<Link> = vec![];
+        moods: Vec<Mood> = vec![];
         pages: Vec<Page> = vec![];
     }
 }
@@ -999,11 +1117,11 @@ impl WidgetKind {
             panel => "panel-bottom",
             code => "code",
             bars => "audio-lines",
-            fetch => "square-terminal",
+            fetch => "cat",
             shape => "square",
             calendar => "calendar-days",
             gauge => "gauge",
-            toy => "gamepad-2",
+            terminal => "square-terminal",
             output => "terminal",
         }
     }
@@ -1033,7 +1151,7 @@ impl WidgetKind {
             shape => (240.0, 180.0),
             calendar => (280.0, 270.0),
             gauge => (150.0, 150.0),
-            toy => (340.0, 240.0),
+            terminal => (720.0, 460.0),
             output => (320.0, 180.0),
         }
     }
@@ -1060,7 +1178,7 @@ impl WidgetKind {
     /// Bars and lists sit on glass; pictures, words and single buttons float on the background.
     pub fn material(self) -> Option<Finish> {
         use WidgetKind::*;
-        if matches!(self, search | songs | player | shelf | panel | bars | fetch | shape | calendar | gauge | toy | output) { None } else { Some(Finish::none) }
+        if matches!(self, search | songs | player | shelf | panel | bars | fetch | shape | calendar | gauge | terminal | output) { None } else { Some(Finish::none) }
     }
     /// The buttons in this widget that can each get their own symbol, colours and size.
     pub fn pieces(self) -> Vec<Piece> {
@@ -1075,7 +1193,7 @@ impl WidgetKind {
         match self {
             WidgetKind::controls => transport.into(),
             WidgetKind::player => std::iter::once(HEART).chain(transport).chain([piece("volume", "volume", "volume-2")]).collect(),
-            WidgetKind::songs => vec![HEART, piece("add", "add to up next", "list-plus"), piece("remove", "remove", "x")],
+            WidgetKind::songs => vec![HEART, piece("add", "add to up next", "list-plus"), piece("remove", "remove", "x"), piece("more", "search more", "search-plus")],
             WidgetKind::shelf => Library::ALL.iter().map(|l| piece(l.id(), l.name(), l.icon())).collect(),
             WidgetKind::button => vec![piece("button", "button", "play")],
             WidgetKind::volume => vec![piece("volume", "volume", "volume-2")],
@@ -1128,7 +1246,7 @@ impl WidgetKind {
             cover => &["spin", "spinSeconds", "hole", "grooves", "arm", "pileUp", "reflect", "beat", "artRadius"],
             calendar => &["weekStarts", "weekNumbers", "highlight", "rowCorners"],
             gauge => &["gaugeOf", "gauge", "gaugeWidth", "gaugeColor", "gaugeColor2", "gaugeTrack", "gaugeText"],
-            toy => &["toy", "toyColor", "toyColor2", "toySize", "toySpeed", "toyText", "toyMusic"],
+            terminal => &["terminal"],
             output => &["command", "every", "align"],
             title => &["align"],
             lyrics => &["lyricsMove", "lyricsSeconds", "lyricsShift", "lyricsGuess", "oneLine", "align", "lyricsFill", "lyricsBig", "lyricsShow", "lyricsBlur", "lyricsGap", "lyricsAt", "lyricsTilt", "lyricsFade"],
@@ -1164,6 +1282,7 @@ impl Action {
             surprise => "dices",
             sleep => "moon-star",
             find | search => "search",
+            more => "search-plus",
             liked => "heart",
             recent => "history",
             queue => "list-music",
@@ -1188,6 +1307,8 @@ impl Action {
             setup => "bookmark",
             widget => "eye",
             undo => "undo-2",
+            mood => "wand-sparkles",
+            wait => "hourglass",
             message => "message-circle",
             set => "sliders-horizontal",
             swap => "toggle-left",
@@ -1205,8 +1326,8 @@ impl Action {
         use Action::*;
         match self {
             page | drawer => &["page"],
-            forward | rewind | sleep | louder | quieter => &["amount"],
-            theme | rice | scheme | moves | desktop | setup | message | set | swap | run => &["name"],
+            forward | rewind | sleep | louder | quieter | wait => &["amount"],
+            theme | rice | scheme | moves | desktop | setup | message | mood | set | swap | run => &["name"],
             widget => &["target"],
             _ => &[],
         }
@@ -1336,6 +1457,9 @@ impl Layout {
                 "habits" => "player",
                 "touch" => "clicks",
                 "binds" => "mouse",
+                "links" => "setting that follows",
+                "moods" => "look for a moment",
+                "changes" => "change",
                 "all" => "every widget",
                 "kinds" => "every",
                 "look" => "look",
@@ -1357,6 +1481,21 @@ const MOVED: [(&str, &str); 10] = [
     ("chrome.editorAccent", "chrome.editor.accent"), ("chrome.editorFill", "chrome.editor.fill"), ("chrome.editorFont", "chrome.editor.font"),
     ("desk.mapFill", "chrome.map.fill"),
 ];
+/// The toys became programs of the terminal.
+const TOYS: [(&str, &str); 9] = [("letters", "matrix"), ("pipes", "pipes"), ("bonsai", "bonsai"), ("stars", "stars"), ("fire", "fire"), ("life", "life"), ("fish", "fish"), ("donut", "donut"), ("maze", "maze")];
+/// A line of an older setup as today's lines.
+pub fn todays_lines(path: &str, value: &str) -> Option<Vec<(String, String)>> {
+    if value == "toy" && path.ends_with(".kind") {
+        let widget = path.trim_end_matches("kind");
+        return Some(vec![(path.into(), "terminal".into()), (format!("{widget}options.terminal.starts"), "matrix".into())]);
+    }
+    let (widget, name) = path.split_once(".options.toy")?;
+    if name.is_empty() {
+        let program = TOYS.iter().find(|t| t.0 == value).map_or("matrix", |t| t.1);
+        return Some(vec![(format!("{widget}.options.terminal.starts"), program.into())]);
+    }
+    Some(vec![(format!("{widget}.options.terminal.toy{name}"), value.into())])
+}
 pub fn todays_name(path: &str) -> &str {
     MOVED.iter().find(|m| m.0 == path).map_or(path, |m| m.1)
 }
@@ -1386,6 +1525,23 @@ impl Preset {
             make("paper", 0x26221e, 0xa8472c, WHITE.with(0.3), [0xece6da, 0xd9cdb8, 0xf7f2e7], BackKind::gradient, "serif"),
             make("terminal", 0xd8e0d4, 0x8fd46a, Color::hex(0x10140f, 0.85), [0x0b0e0b, 0x141a13, 0x1c261a], BackKind::color, "mono"),
         ]
+    }
+}
+impl Only {
+    pub fn fits(self, track: &crate::search::Track) -> bool {
+        use crate::search::Source;
+        match self {
+            Only::everything => true,
+            Only::youtube => track.source == Source::YouTube,
+            Only::soundcloud => track.source == Source::SoundCloud,
+            Only::artists => track.source == Source::SoundCloud && track.by.is_empty(),
+            Only::fans => !track.by.is_empty(),
+        }
+    }
+}
+impl Uploads {
+    pub fn fits(self, track: &crate::search::Track) -> bool {
+        track.source == crate::search::Source::YouTube || match self { Uploads::everyone => true, Uploads::artists => track.by.is_empty(), Uploads::fans => !track.by.is_empty() }
     }
 }
 impl Backdrop {

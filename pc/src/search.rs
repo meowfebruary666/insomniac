@@ -13,6 +13,12 @@ pub enum Source {
     #[serde(rename = "sc")]
     SoundCloud,
 }
+impl Track {
+    /// The artist, and who uploaded it when that was somebody else.
+    pub fn credits(&self) -> String {
+        if self.by.is_empty() || self.by == self.artist { self.artist.clone() } else { format!("{} · {}", self.artist, self.by) }
+    }
+}
 impl Source {
     pub const ALL: [Self; 2] = [Self::YouTube, Self::SoundCloud];
     pub fn id(self) -> &'static str {
@@ -44,6 +50,21 @@ pub struct Track {
     /// Copy-protected, so it only plays where the browser can unlock it.
     #[serde(default)]
     pub locked: bool,
+    /// Who uploaded it, when that is somebody else than the artist.
+    #[serde(default)]
+    pub by: String,
+}
+
+/// Where the next results of a search are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rest {
+    pub youtube: Option<String>,
+    pub soundcloud: Option<String>,
+}
+impl Rest {
+    pub fn is_empty(&self) -> bool {
+        self.youtube.is_none() && self.soundcloud.is_none()
+    }
 }
 
 pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -57,14 +78,29 @@ pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| {
 pub struct Found {
     pub tracks: Vec<Track>,
     pub failed: Vec<Source>,
+    pub rest: Rest,
 }
+type Page = (Vec<Track>, Option<String>);
+
 /// One source failing must not hide the other's results.
 pub async fn both(query: &str, youtube: bool, soundcloud: bool) -> Found {
-    let yt = async { if youtube { you_tube(query, SONGS).await } else { Some(vec![]) } };
-    let sc = async { if soundcloud { sound_cloud(query).await } else { Some(vec![]) } };
+    let yt = async { if youtube { you_tube(query, SONGS).await } else { Some((vec![], None)) } };
+    let sc = async { if soundcloud { sound_cloud(query).await } else { Some((vec![], None)) } };
     let (yt, sc) = tokio::join!(yt, sc);
+    together(yt, sc, Rest::default())
+}
+/// The next results of the same search, from both sources.
+pub async fn more(rest: &Rest) -> Found {
+    let yt = async { match &rest.youtube { Some(token) => ask_youtube(json!({ "continuation": token })).await, None => Some((vec![], None)) } };
+    let sc = async { match &rest.soundcloud { Some(address) => ask_soundcloud(address, &[]).await, None => Some((vec![], None)) } };
+    let (yt, sc) = tokio::join!(yt, sc);
+    together(yt, sc, rest.clone())
+}
+/// A source that did not answer can be asked for the same page again.
+fn together(yt: Option<Page>, sc: Option<Page>, before: Rest) -> Found {
     let failed = [(yt.is_none(), Source::YouTube), (sc.is_none(), Source::SoundCloud)].into_iter().filter(|f| f.0).map(|f| f.1).collect();
-    Found { tracks: interleave(yt.unwrap_or_default(), sc.unwrap_or_default()), failed }
+    let (yt, sc) = (yt.unwrap_or((vec![], before.youtube)), sc.unwrap_or((vec![], before.soundcloud)));
+    Found { tracks: interleave(yt.0, sc.0), failed, rest: Rest { youtube: yt.1, soundcloud: sc.1 } }
 }
 fn interleave(a: Vec<Track>, b: Vec<Track>) -> Vec<Track> {
     let (mut a, mut b, mut seen, mut mixed) = (a.into_iter(), b.into_iter(), HashSet::new(), vec![]);
@@ -85,7 +121,7 @@ fn interleave(a: Vec<Track>, b: Vec<Track>) -> Vec<Track> {
 pub async fn other_versions(track: &Track, own: bool, any: bool) -> Vec<Track> {
     let query = format!("{} {}", track.artist, track.title);
     let (sc, yt) = tokio::join!(sound_cloud(&query), you_tube(&query, VIDEOS));
-    rank(&[sc.unwrap_or_default(), yt.unwrap_or_default()], track, own, any)
+    rank(&[sc.unwrap_or_default().0, yt.unwrap_or_default().0], track, own, any)
 }
 fn rank(found: &[Vec<Track>], track: &Track, own: bool, any: bool) -> Vec<Track> {
     let pick = |wanted: &dyn Fn(&Track) -> bool| -> Vec<Track> {
@@ -181,16 +217,24 @@ fn plain_letter(letter: char) -> char {
 const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
 const VIDEOS: &str = "EgWKAQIQAWoKEAkQChAFEAMQBA==";
 
-async fn you_tube(query: &str, kind: &str) -> Option<Vec<Track>> {
-    let body = json!({
-        "context": { "client": { "clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en", "gl": "US" } },
-        "query": query, "params": kind,
-    });
+async fn you_tube(query: &str, kind: &str) -> Option<Page> {
+    ask_youtube(json!({ "query": query, "params": kind })).await
+}
+async fn ask_youtube(mut body: Value) -> Option<Page> {
+    body["context"] = json!({ "client": { "clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en", "gl": "US" } });
     let answer = WEB.post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false").header("Origin", "https://music.youtube.com").json(&body).send().await.ok()?;
     if !answer.status().is_success() {
         return None;
     }
-    Some(parse_youtube(&answer.json().await.ok()?))
+    let json = answer.json().await.ok()?;
+    Some((parse_youtube(&json), next_youtube(&json)))
+}
+fn next_youtube(json: &Value) -> Option<String> {
+    match json {
+        Value::Array(list) => list.iter().find_map(next_youtube),
+        Value::Object(all) => all.get("nextContinuationData").and_then(|n| n["continuation"].as_str()).or(all.get("continuationCommand").and_then(|n| n["token"].as_str())).map(String::from).or_else(|| all.values().find_map(next_youtube)),
+        _ => None,
+    }
 }
 fn parse_youtube(json: &Value) -> Vec<Track> {
     fn find<'a>(node: &'a Value, rows: &mut Vec<&'a Value>) {
@@ -233,6 +277,7 @@ fn parse_youtube(json: &Value) -> Vec<Track> {
                 preview: false,
                 locked: false,
                 full: 0.0,
+                by: String::new(),
             })
         })
         .collect()
@@ -259,12 +304,19 @@ fn client_id(page: &str) -> Option<String> {
     let id: String = page.split_once(r#""apiClient","data":{"id":""#)?.1.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
     (id.len() == 32).then_some(id)
 }
-async fn sound_cloud(query: &str) -> Option<Vec<Track>> {
+const SEARCH: &str = "https://api-v2.soundcloud.com/search/tracks";
+async fn sound_cloud(query: &str) -> Option<Page> {
+    ask_soundcloud(SEARCH, &[("q", query), ("limit", "50")]).await
+}
+async fn ask_soundcloud(address: &str, query: &[(&str, &str)]) -> Option<Page> {
     // The key expires, so a refused request gets one retry with a fresh one.
     for _ in 0..2 {
-        let answer = WEB.get("https://api-v2.soundcloud.com/search/tracks").query(&[("q", query), ("limit", "20"), ("client_id", &key().await?)]).send().await.ok()?;
+        let answer = WEB.get(address).query(query).query(&[("client_id", key().await?)]).send().await.ok()?;
         if answer.status().is_success() {
-            return Some(parse_soundcloud(&answer.json().await.ok()?));
+            let json: Value = answer.json().await.ok()?;
+            // The key goes along with it, so it only ever goes back to where it came from.
+            let next = json["next_href"].as_str().filter(|n| n.starts_with(SEARCH)).map(String::from);
+            return Some((parse_soundcloud(&json), next));
         }
         *KEY.lock().ok()? = None;
         if !matches!(answer.status().as_u16(), 401 | 403) {
@@ -287,12 +339,18 @@ fn parse_soundcloud(json: &Value) -> Vec<Track> {
             }
             let avatar = text(&item["user"]["avatar_url"]).filter(|a| !a.contains("default_avatar"));
             let cover = text(&item["artwork_url"]).or(avatar).unwrap_or_default();
+            let (who, artist) = (text(&item["user"]["username"]), text(&item["publisher_metadata"]["artist"]));
+            let official = item["user"]["badges"]["verified"] == true || item["user"]["verified"] == true || item["monetization_model"] == "AD_SUPPORTED" && artist.is_some();
+            // Fans write the artist into the title. Somebody who names nobody else uploaded something of their own.
+            let named = artist.clone().or(title.split_once(" - ").map(|t| t.0.to_string()));
+            let same = named.is_none_or(|a| !words(who.as_deref().unwrap_or_default()).is_disjoint(&words(&a)));
             Some(Track {
+                by: if official || same { String::new() } else { who.clone().unwrap_or_default() },
                 id: format!("sc:{id}"),
                 source: Source::SoundCloud,
                 reference: id.to_string(),
                 title: title.into(),
-                artist: text(&item["publisher_metadata"]["artist"]).or(text(&item["user"]["username"])).unwrap_or("Unknown artist".into()),
+                artist: artist.or(who).unwrap_or("Unknown artist".into()),
                 duration: (item["duration"].as_f64().unwrap_or(0.0) / 1000.0).round(),
                 art: cover.replace("-large.", "-t500x500."),
                 thumb: cover,
@@ -469,7 +527,7 @@ pub mod tests {
     use super::*;
 
     pub fn track(id: &str, title: &str, artist: &str, duration: f64) -> Track {
-        Track { id: id.into(), source: Source::SoundCloud, reference: id.into(), title: title.into(), artist: artist.into(), duration, art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: 0.0, locked: false }
+        Track { id: id.into(), source: Source::SoundCloud, reference: id.into(), title: title.into(), artist: artist.into(), duration, art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: 0.0, locked: false, by: String::new() }
     }
 
     #[test]
@@ -503,6 +561,9 @@ pub mod tests {
         let item = |id: u64, policy: &str| json!({ "id": id, "title": "T", "permalink_url": "https://soundcloud.com/a/b", "policy": policy, "embeddable_by": "all", "duration": 61400, "artwork_url": "https://i/x-large.jpg", "user": { "username": "U" } });
         let found = parse_soundcloud(&json!({ "collection": [item(1, "SNIP"), item(2, "ALLOW"), item(3, "BLOCK")] }));
         assert_eq!(found.iter().map(|t| (t.reference.as_str(), t.preview, t.duration)).collect::<Vec<_>>(), [("2", false, 61.0), ("1", true, 61.0)]);
+        let upload = |title: &str, who: &str, artist: Option<&str>, verified: bool| parse_soundcloud(&json!({ "collection": [{ "id": 1, "title": title, "permalink_url": "https://soundcloud.com/a/b", "embeddable_by": "all", "user": { "username": who, "verified": verified }, "publisher_metadata": { "artist": artist } }] }))[0].by.clone();
+        assert_eq!([upload("Кино - Группа крови", "mor", None, false), upload("Группа крови", "Кино", Some("Кино"), false), upload("My Song", "Me", None, false), upload("A - B", "Label", None, true)], ["mor", "", "", ""]);
+        assert_eq!(next_youtube(&json!({ "a": [{ "b": { "nextContinuationData": { "continuation": "xyz" } } }] })).as_deref(), Some("xyz"));
         let media = |protocols: &[&str]| parse_soundcloud(&json!({ "collection": [{ "id": 1, "title": "T", "permalink_url": "https://soundcloud.com/a/b", "embeddable_by": "all", "media": { "transcodings": protocols.iter().map(|p| json!({ "format": { "protocol": p } })).collect::<Vec<_>>() } }] }))[0].locked;
         assert_eq!([media(&["cbc-encrypted-hls", "ctr-encrypted-hls"]), media(&["hls", "ctr-encrypted-hls"]), media(&[])], [true, false, false]);
         assert_eq!(client_id(&format!(r#"x"apiClient","data":{{"id":"{}"}}"#, "a".repeat(32))).unwrap().len(), 32);

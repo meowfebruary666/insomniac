@@ -359,6 +359,7 @@ fn Video() -> Element {
     let endless = studio.endless() && (studio.drawer)().is_none();
     let drag = (studio.drag)();
     let find = |all: Vec<Placed>| all.into_iter().filter(|p| p.widget.kind == WidgetKind::cover && !studio.hidden(&p.widget)).map(|p| (p.widget.clone(), drag.filter(|d| d.id == p.widget.id.0).map_or(p.rect, |d| d.now))).find(|p| p.1.w >= 200.0 && p.1.h >= 200.0);
+    let beside = studio.video_beside();
     let mut spot = find(studio.placed(page)).or_else(|| find(studio.fixed()));
     if endless {
         let (x, y) = studio.origin(page);
@@ -368,6 +369,7 @@ fn Video() -> Element {
     let layout = studio.layout.read();
     let desk = &layout.desk;
     let (rect, radius) = match spot {
+        _ if beside.is_some() && !(studio.overview)() => (beside.map(|b| b.1).unwrap_or_default(), layout.theme.radius),
         Some((w, r)) if !(studio.overview)() => (r, w.look.radius.unwrap_or(layout.theme.radius)),
         _ => {
             let (w, h) = (desk.video.max(200.0), (desk.video * 0.5625).max(200.0));
@@ -408,7 +410,7 @@ fn Plus() -> Element {
     let layout = studio.layout.read();
     let chrome = &layout.chrome;
     let in_bar = chrome.plusInBar && layout.window.frame == crate::model::Frame::own && !(studio.fullscreen)();
-    if !chrome.plus || in_bar || layout.is_empty() {
+    if !chrome.plus || in_bar || layout.is_empty() || studio.quiet() {
         return rsx! {};
     }
     rsx! {
@@ -422,7 +424,7 @@ fn Dots() -> Element {
     let studio = use_context::<Studio>();
     let (layout, pages) = (studio.layout.read(), studio.pages());
     let chrome = &layout.chrome;
-    if !chrome.dots || pages.len() < 2 {
+    if !chrome.dots || pages.len() < 2 || studio.quiet() {
         return rsx! {};
     }
     let on = css(chrome.dotOn.unwrap_or(layout.theme.text.with(0.9)));

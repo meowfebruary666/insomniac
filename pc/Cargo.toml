@@ -1,10 +1,12 @@
 [package]
 name = "insomniac"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 description = "A music player where you can customise everything"
 
 [dependencies]
+base64 = "0.22"
+portable-pty = "0.9"
 dioxus = { version = "0.7.10", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch", "document"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fontdb = "0.23"

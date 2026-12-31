@@ -1,4 +1,4 @@
-"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|options|hands|sound|speed"""
+"""Uses the finished program on Windows like a person would, and takes pictures. check.py looks|options|hands|terminal|sound|speed"""
 import ctypes, json, os, pathlib, subprocess, sys, time
 from PIL import ImageGrab
 
@@ -87,9 +87,12 @@ def key(*codes):
 
 def write(text):
     for letter in text:
-        code = user.VkKeyScanW(ord(letter)) & 0xFF
-        user.keybd_event(code, 0, 0, 0)
-        user.keybd_event(code, 0, 2, 0)
+        code = user.VkKeyScanW(ord(letter))
+        shift = code & 0x100
+        if shift: user.keybd_event(0x10, 0, 0, 0)
+        user.keybd_event(code & 0xFF, 0, 0, 0)
+        user.keybd_event(code & 0xFF, 0, 2, 0)
+        if shift: user.keybd_event(0x10, 0, 2, 0)
         time.sleep(0.02)
 
 
@@ -160,7 +163,7 @@ if part == "options":
         answer = do("set", lines)
         check("no setting" not in answer and "=" not in answer, f"{name} can be set {answer}")
         do("page", "3" if "pages.3" in lines else "1")
-        time.sleep(4 if "toy" in lines else 1.6)
+        time.sleep(9 if "terminal" in lines or "toy" in lines else 1.6)
         shot(f"option-{name}")
     do("load", str(home / "base.conf"))
     for rice in ["panelki", "kovyor", "elektronika", "plakat", "doomer", "mocha", "ninety-five"]:
@@ -238,6 +241,65 @@ if part == "hands":
     time.sleep(1)
     shot("maximised")
     check("nothing" in do("theme", "nothing") or app.poll() is None, "still running")
+
+if part == "terminal":
+    out = home.absolute()
+    os.environ["OUT"] = str(out)
+
+    def line(text, wait=2.0):
+        write(text), key(0x0D)
+        time.sleep(wait)
+
+    def said(name, tries=30):
+        for _ in range(tries):
+            if (out / name).exists() and (text := (out / name).read_text(encoding="utf-8-sig", errors="replace")).strip():
+                return text
+            time.sleep(0.3)
+        return ""
+
+    do("start")
+    time.sleep(1)
+    import re
+    text = conf()
+    last = max(int(n) for n in re.findall(r"\[pages\.1\.widgets\.(\d+)", text))
+    text += f"\n[pages.1.widgets.{last + 1}]\nkind = terminal\nx = 0.1\ny = 0.1\nw = 0.8\nh = 0.8\noptions.terminal.alone = on\n"
+    (home / "insomniac.conf").write_text(text, encoding="utf-8")
+    time.sleep(9)
+    shot("opened")
+    click(700, 700)
+    line("$PSVersionTable.PSVersion.ToString() | Out-File -Encoding utf8 \"" + str(out / "version.txt") + "\"")
+    print("shell", said("version.txt"))
+    check(said("version.txt")[:1].isdigit(), "a real shell runs in it")
+    line("search kino gruppa krovi", 9)
+    shot("search")
+    line("found | Out-File -Encoding utf8 \"" + str(out / "found.txt") + "\"", 4)
+    first = said("found.txt")
+    check("soundcloud" in first, "a search is listed and goes through a pipe")
+    line("more", 9)
+    shot("more")
+    line("found | Out-File -Encoding utf8 \"" + str(out / "found2.txt") + "\"", 4)
+    print(len(first.splitlines()), "lines, then", len(said("found2.txt").splitlines()))
+    check(len(said("found2.txt").splitlines()) > len(first.splitlines()) + 10, "more finds more")
+    line("play 1", 5)
+    print(do("status"))
+    check(json.loads(do("status")).get("title"), "play 1 plays")
+    for name, wait in [("now", 5), ("lyrics", 6), ("player", 5), ("fetch", 3), ("bonsai", 4), ("conf corner", 3), ("help", 3)]:
+        line("cls", 1), line(name, wait)
+        shot(name.split()[0])
+        if name in ("lyrics", "player", "bonsai"): key(0x51)
+    line("cls", 1), line("conf theme.radius 3", 3)
+    check("radius = 3" in conf(), "a setting can be changed in it")
+    write("ping -n 30 localhost"), key(0x0D)
+    time.sleep(3), key(0x11, 0x43), time.sleep(1)
+    line("echo still-here | Out-File -Encoding utf8 \"" + str(out / "here.txt") + "\"")
+    check("still-here" in said("here.txt"), "ctrl+c stops a program")
+    line("cls", 1), line("Get-ChildItem C:\\Windows | Select-Object -First 300", 3)
+    shot("list")
+    line("alone", 3)
+    shot("together")
+    check("alone = on" not in conf(), "the rest can come back")
+    key(0x11, 0x10, 0x45), time.sleep(2)
+    shot("customise")
 
 if part == "speed":
     from PIL import ImageChops, ImageStat

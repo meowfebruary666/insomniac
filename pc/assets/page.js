@@ -23,6 +23,8 @@ addEventListener('keydown', (e) => {
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
   const keys = combo(e), field = e.target.closest?.('input, textarea, select')
   if (field?.dataset.capture !== undefined) return
+  const terminal = e.target.closest?.('.terminal')
+  if (terminal && (terminal.dataset.shortcuts !== 'true' || keys === 'escape')) return
   if (keys === 'escape') { field?.blur(); return post({ keys, typing: !!field }) }
   if (field && (editing.test(keys) || !(e.ctrlKey || e.altKey || /^f\d+$/.test(keys)))) return
   const arranging = app().dataset.arranging === 'true'
@@ -43,6 +45,7 @@ const scrolls = (el, dx, dy) => {
 let resting
 addEventListener('wheel', (e) => {
   if (e.ctrlKey) e.preventDefault()
+  if (e.target.closest?.('.terminal') && !e.ctrlKey) return
   if (e.target.closest?.('[data-wheel]')) return e.preventDefault()
   if (!e.target.closest?.('#board')) return
   const strip = e.target.closest('.strip')
@@ -141,6 +144,7 @@ addEventListener('mousemove', (e) => {
   near = true
   requestAnimationFrame(() => {
     near = false
+    if (document.getElementById('app')?.dataset.mouse) post({ mouse: [mouse.x / innerWidth, mouse.y / innerHeight] })
     for (const el of document.querySelectorAll('.scenery .whole[style*="--mouse-x"]')) {
       el.parentElement.style.setProperty('--mouse-x', (mouse.x / innerWidth - 0.5).toFixed(3))
       el.parentElement.style.setProperty('--mouse-y', (mouse.y / innerHeight - 0.5).toFixed(3))
@@ -339,6 +343,9 @@ function paint(c, all, w, h, scale, d, one, two) {
   c.fill()
 }
 
+const site = document.getElementById('players')?.src.replace(/\/players\.html.*/, '')
+const terminals = makeTerminals(post, () => performance.now() - heard.when < 300 ? heard.bars : null, () => document.head.append(Object.assign(document.createElement('script'), { src: `${site}/xterm.js` })))
+
 function copy(text) {
   const area = Object.assign(document.createElement('textarea'), { value: text })
   document.body.append(area)
@@ -355,5 +362,10 @@ for (;;) {
   if (order.show) document.getElementById(order.show)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
   if (order.center) glide(order)
   if (order.cue) cue(order.cue)
+  if (order.term) {
+    if (order.say) terminals.say(order.term, order.say)
+    if (order.answer) terminals.answer(order.term, order.answer, order.value)
+    if (order.press) terminals.press(order.term, order.press)
+  }
   if (order.bars) heard = { bars: order.bars, when: performance.now() }
 }

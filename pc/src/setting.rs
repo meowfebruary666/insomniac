@@ -42,6 +42,10 @@ impl Color {
     pub fn shade(self, part: f64) -> Self {
         Self::new(self.r * part, self.g * part, self.b * part, self.a)
     }
+    pub fn toward(self, other: Self, part: f64) -> Self {
+        let one = |a: f64, b: f64| a + (b - a) * part;
+        Self::new(one(self.r, other.r), one(self.g, other.g), one(self.b, other.b), one(self.a, other.a))
+    }
     pub fn luminance(self) -> f64 {
         let linear = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
         0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
@@ -513,6 +517,10 @@ pub fn apply(text: &str, setup: &mut impl Setting) -> Vec<Problem> {
         };
         let (key, value) = (key.trim(), value.trim());
         let path = if section.is_empty() { key.into() } else { format!("{section}.{key}") };
+        if let Some(lines) = crate::model::todays_lines(&path, value) {
+            for (path, value) in lines { _ = change(setup, &path, &Change::Set(&value)) }
+            continue;
+        }
         if let Err(why) = change(setup, &path, &Change::Set(value)) {
             problems.push(Problem { line: at + 1, text: if why.starts_with("there is") { format!("there is no setting called {path}") } else { format!("{key} {why}") } });
         }

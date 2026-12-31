@@ -1,6 +1,6 @@
 # insomniac for PC
 
-A music player for Windows where you can customise everything, written in Rust. It searches YouTube Music and SoundCloud and plays them through their own official players.
+A music player for Windows where you can customise everything, written in Rust. It searches YouTube Music and SoundCloud, also what fans uploaded, and plays them through their own official players.
 
 ## Start
 
@@ -20,10 +20,28 @@ A music player for Windows where you can customise everything, written in Rust. 
 - **Colours:** 66 schemes, a base16 file of your own, or the colours of the cover. Change one colour and everything painted with it follows.
 - **Animations:** more than 40 ready-made, and your own from any number of moments. Every widget, button, song row, page, message and menu can have them, when it shows up, when you point at it, with every line of the lyrics and so on.
 - **The app itself:** the plus, the first screen, the editor and its tabs, the right click menu, messages, dots, the overview and every word.
+- **Follow something:** any number, colour or switch can follow the music, the mouse, the time of day, the volume and more, and a whole look can come on for a moment: at night, while music is paused, for one song.
 - **Widgets:** 24 kinds, dragged and resized anywhere. Each piece of text, button and bar in them has its own colours, font, size and symbol.
 - **Desktops:** 13 ways to tile, and one click makes the app behave like vxwm, Hyprland, niri, dwm, GNOME or KDE Plasma.
 - **Keys, mouse and rules:** any key, click, flick or screen corner can run any list of actions. Keys can also work while another app is in front.
 - **Your own CSS:** for one widget, or for the whole app.
+
+## The terminal
+
+Add a **terminal** and the plus, the dots and the other widgets make room for it. It is a real one: PowerShell (or any other shell you choose) with your own prompt, history and programs. The player is in there as words you type:
+
+| | |
+|---|---|
+| `search`, `more`, `play 3`, `add 3`, `like 3` | songs, in a list drawn in Iosevka with the cover out of letters |
+| `queue`, `liked`, `recent`, `now`, `lyrics`, `cover` | what plays and what comes |
+| `player` | everything at once, with keys, like ncmpcpp |
+| `conf corners`, `conf theme.radius 4` | finds and changes any setting there is |
+| `theme`, `scheme`, `desktop`, `moves`, `setup` | looks, by name |
+| `matrix`, `pipes`, `bonsai`, `fetch`, `bars` … | the ones everybody runs |
+| `alone` | hides the rest of the app, or brings it back |
+| `customise` or `Ctrl+Shift+E` | the editor |
+
+They also work in pipes: `queue | sls kino`. The words are there in PowerShell; other shells run as they are. Font, 16 colours, cursor, glow, prompt, frames, the letters covers are made of and your own words are all in the terminal's settings.
 
 Everything is kept in `%APPDATA%\insomniac`:
 

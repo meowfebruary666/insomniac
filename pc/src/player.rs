@@ -1,6 +1,6 @@
 //! Songs, queue, library and lyrics. The sound itself comes from YouTube's and SoundCloud's own players in players.html.
 use crate::home;
-use crate::model::{Habits, Library, Tap};
+use crate::model::{Habits, Library, Only, Tap};
 use crate::notice::Notice;
 use crate::queue::{Queue, Repeat};
 use crate::search::{self, Lyrics, Source, Track};
@@ -45,13 +45,15 @@ pub struct Music {
     pub liked: Signal<Vec<Track>>,
     pub recent: Signal<Vec<Track>>,
     pub found: Signal<Vec<Track>>,
+    /// Where the next results are, for "search more".
+    pub rest: Signal<search::Rest>,
     pub note: Signal<String>,
     pub searching: Signal<bool>,
     pub lyrics: Signal<Option<Lyrics>>,
     pub stand_in: Signal<Option<Track>>,
     pub message: Signal<Option<String>>,
     pub shelf: Signal<Library>,
-    pub only: Signal<Option<Source>>,
+    pub only: Signal<Only>,
     pub volume: Signal<f64>,
     pub muted: Signal<bool>,
     pub habits: Signal<Habits>,
@@ -93,6 +95,7 @@ impl Music {
             liked: Signal::new(saved.liked),
             recent: Signal::new(saved.recent),
             found: Signal::default(),
+            rest: Signal::default(),
             note: Signal::default(),
             searching: Signal::default(),
             lyrics: Signal::default(),
@@ -157,7 +160,7 @@ impl Music {
         match library {
             Library::search => {
                 let only = (self.only)();
-                plain(&self.found.read()).into_iter().filter(|r| only.is_none_or(|s| s == r.track.source)).collect()
+                plain(&self.found.read()).into_iter().filter(|r| only.fits(&r.track)).collect()
             }
             Library::liked => plain(&self.liked.read()),
             Library::recent => plain(&self.recent.read()),
@@ -183,7 +186,9 @@ impl Music {
         self.searching.set(true);
         self.note.set(String::new());
         let (youtube, soundcloud) = (self.habits.peek().youtube, self.habits.peek().soundcloud);
-        let result = search::both(&query, youtube, soundcloud).await;
+        let mut result = search::both(&query, youtube, soundcloud).await;
+        let from = self.habits.peek().uploads;
+        result.tracks.retain(|t| from.fits(t));
         if self.inner.peek().searches != mine {
             return;
         }
@@ -200,7 +205,32 @@ impl Music {
             None if result.tracks.is_empty() => self.word(Notice::nothingFound, &[("search", &query)]),
             None => String::new(),
         });
+        self.rest.set(result.rest);
         self.found.set(result.tracks);
+    }
+    /// The next results of the same search, below the others. Gives how many came.
+    pub async fn search_more(mut self) -> usize {
+        let rest = self.rest.peek().clone();
+        if rest.is_empty() || self.searching.now() {
+            return 0;
+        }
+        let mine = self.inner.peek().searches;
+        self.searching.set(true);
+        let result = search::more(&rest).await;
+        if self.inner.peek().searches != mine {
+            return 0;
+        }
+        self.searching.set(false);
+        if let Some(failed) = result.failed.first() {
+            self.say(Notice::sourceDown, &[("source", failed.name())]);
+        }
+        self.rest.set(result.rest);
+        let known: std::collections::HashSet<String> = self.found.peek().iter().map(|t| t.id.clone()).collect();
+        let from = self.habits.peek().uploads;
+        let new: Vec<Track> = result.tracks.into_iter().filter(|t| from.fits(t) && !known.contains(&t.id)).collect();
+        let count = new.len();
+        self.found.write().extend(new);
+        count
     }
 
     // MARK: Playing
@@ -503,7 +533,7 @@ impl Music {
     #[cfg(debug_assertions)]
     pub fn rehearse(mut self, guess: bool) {
         let words = "The kettle hums, the hallway light is low\nNine floors of windows and nowhere to go\nSnow on the wires and salt on the stairs\nSomebody's radio, nobody cares\n\nOh, leave one window on for me\nI'm coming home on the last trolley\nCount every light until it's three\nAnd leave one window on for me\n\nThe lift is broken, it was broken before\nTwo cats are guarding the basement door\nA coat on the hook and tea gone cold\nWe were the future, or so we were told";
-        let track = |n: usize| Track { id: format!("rehearsal-{n}"), title: ["One Window On", "Last Trolley", "Salt on the Stairs", "Nobody's Radio", "Tea Gone Cold", "Two Cats"][n].into(), artist: "The Rehearsal".into(), duration: 60.0, source: Source::SoundCloud, reference: String::new(), art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: Default::default(), locked: false };
+        let track = |n: usize| Track { id: format!("rehearsal-{n}"), title: ["One Window On", "Last Trolley", "Salt on the Stairs", "Nobody's Radio", "Tea Gone Cold", "Two Cats"][n].into(), artist: "The Rehearsal".into(), duration: 60.0, source: Source::SoundCloud, reference: String::new(), art: String::new(), thumb: String::new(), url: String::new(), preview: false, full: Default::default(), locked: false, by: String::new() };
         let mut time = 1.0;
         let lines = words.lines().enumerate().map(|(n, line)| { let at = time; time += 2.0 + (n % 3) as f64; (at, line.to_string()) }).collect();
         self.queue.write().play((0..6).map(track).collect(), 0);

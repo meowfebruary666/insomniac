@@ -1,4 +1,4 @@
-//! Clocks, calendars, gauges, what commands say, and the toys everybody runs in a terminal.
+//! Clocks, calendars, gauges, and what commands say.
 use super::css;
 use super::parts::*;
 use super::widgets::{Filled, date_text, clock_text, length, use_now};
@@ -269,15 +269,6 @@ pub fn Output(command: String, every: f64, look: TextLook, class: &'static str) 
         return rsx! { button { class: "link words", title: command.clone(), onclick: move |e| { e.stop_propagation(); command::ask(command.clone()) }, {studio.music.word(Notice::waiting, &[])} } };
     }
     rsx! { Line { look, text: said(), class } }
-}
-
-/// page.js plays with these.
-#[component]
-pub fn Toy(widget: Widget) -> Element {
-    let o = &widget.options;
-    let one = o.toyColor.map_or("var(--accent)".into(), css);
-    let two = o.toyColor2.map_or("var(--text)".into(), css);
-    rsx! { canvas { class: "toy", style: "color: {one}; caret-color: {two};", "data-kind": o.toy.id(), "data-size": o.toySize, "data-speed": o.toySpeed, "data-text": o.toyText.clone(), "data-music": o.toyMusic } }
 }
 
 #[cfg(test)]

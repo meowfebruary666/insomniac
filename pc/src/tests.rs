@@ -15,6 +15,8 @@ fn full() -> Layout {
     layout.binds.push(Bind { steps: vec![Step::new(Action::widget)], ..Bind::default() });
     layout.animations.push(Animation { poses: vec![Pose::default(), Pose { at: 50.0, turn: 4.5, css: "color: red".into(), ..Pose::default() }], ..Animation::default() });
     layout.motion.widgets.push(Play { when: Cue::song, seconds: Some(2.0), ..Play::default() });
+    layout.links.push(Link { setting: "theme.radius".into(), among: "1 | 2".into(), ..Link::default() });
+    layout.moods.push(Mood { changes: vec![Tweak { setting: "theme.titleFont".into(), becomes: "\"a # b\"".into() }], ..Mood::default() });
     layout.chrome.plusSteps.push(Step::new(Action::rice));
     layout.chrome.menuItems.push(MenuItem { steps: vec![Step::new(Action::paint)], ..MenuItem::default() });
     layout.chrome.renames.push(Rename { name: "customise".into(), to: "\"mine\"".into() });

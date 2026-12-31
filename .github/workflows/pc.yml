@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [looks, options, hands, sound, speed]
+        part: [looks, options, hands, terminal, sound, speed]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7

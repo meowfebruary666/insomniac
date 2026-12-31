@@ -4,6 +4,7 @@ use crate::rice::{self, RICES, SCHEMES};
 use crate::search::{cover_color, picture_color};
 use crate::desk::{self, Camera, DESKTOPS, Rect, Size};
 use crate::home;
+use crate::live::{self, Facts, Live, Plan};
 use crate::model::*;
 use crate::model::Action;
 use crate::notice::Notice;
@@ -17,6 +18,8 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::time::sleep;
+
+static OPENED: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tab {
@@ -72,7 +75,19 @@ pub struct Placed {
 #[derive(Clone, Copy, PartialEq)]
 pub struct Studio {
     pub music: Music,
-    pub layout: Signal<Layout>,
+    /// What is on the screen: the setup with everything that moves by itself. Read from this one, change the other.
+    pub layout: Memo<Layout>,
+    /// The setup itself, the way it is edited and saved.
+    pub base: Signal<Layout>,
+    plan: Memo<Plan>,
+    live: Signal<Live>,
+    /// The mood whose look is being shown to the app right now.
+    pub showing: Signal<Option<usize>>,
+    before: CopyValue<Option<(Layout, Vec<Layout>)>>,
+    /// Moods that a button switched.
+    pub moods: Signal<BTreeSet<String>>,
+    pub mouse: CopyValue<(f64, f64)>,
+    pub away: CopyValue<bool>,
     pub page: Signal<usize>,
     pub drawer: Signal<Option<usize>>,
     pub overview: Signal<bool>,
@@ -108,9 +123,20 @@ pub struct Studio {
 impl Studio {
     pub fn new(music: Music) -> Self {
         let (layout, problems, recovered) = home::open();
+        let base = Signal::new(layout);
+        let (live, showing) = (Signal::<Live>::default(), Signal::<Option<usize>>::default());
+        let plan = Memo::new(move || if showing().is_some() { Plan::default() } else { Plan::of(&base.read()) });
         let studio = Self {
             music,
-            layout: Signal::new(layout),
+            layout: Memo::new(move || if plan.read().is_empty() { base.read().clone() } else { plan.read().dress(&base.read(), &live.read()) }),
+            base,
+            plan,
+            live,
+            showing,
+            before: CopyValue::default(),
+            moods: Signal::default(),
+            mouse: CopyValue::new((0.5, 0.5)),
+            away: CopyValue::default(),
             page: Signal::default(),
             drawer: Signal::default(),
             overview: Signal::default(),
@@ -154,9 +180,12 @@ impl Studio {
 
     /// Changes with the same tag right after each other are undone together, so a slider is one step.
     pub fn edit(mut self, tag: &str, work: impl FnOnce(&mut Layout)) {
-        let before = self.layout.peek().clone();
-        work(&mut self.layout.write());
-        if before == *self.layout.peek() {
+        let before = self.base.peek().clone();
+        self.base.with_mut(|layout| {
+            work(layout);
+            live::keep_places(&before, layout);
+        });
+        if before == *self.base.peek() {
             return;
         }
         let same = !tag.is_empty() && self.last.peek().0 == tag && self.last.peek().1.is_some_and(|t| t.elapsed() < Duration::from_millis(900));
@@ -187,17 +216,21 @@ impl Studio {
         });
     }
     pub fn can_undo(self) -> bool {
-        _ = self.layout.read();
+        _ = self.base.read();
         !self.past.peek().is_empty()
     }
     pub fn undo(mut self) {
         let Some(before) = self.past.write().pop() else { return };
         self.last.set(Default::default());
-        self.layout.set(before);
+        self.base.set(before);
         self.land();
         self.save();
     }
     fn save(mut self) {
+        // What is only being shown is not the setup yet.
+        if self.showing.peek().is_some() {
+            return;
+        }
         *self.saving.write() += 1;
         let mine = self.saving.now();
         spawn_forever(async move {
@@ -208,15 +241,16 @@ impl Studio {
         });
     }
     pub fn save_now(mut self) {
+        self.stop_showing(true);
         *self.saving.write() += 1;
-        if home::save(&home::conf(), &self.layout.peek()).is_err() {
+        if home::save(&home::conf(), &self.base.peek()).is_err() {
             self.music.say(Notice::storageFull, &[]);
         }
         self.seen.write()[0] = home::changed(&home::conf());
     }
     /// After pages came or went: stay on one that exists.
     fn land(mut self) {
-        let layout = self.layout.peek();
+        let layout = self.base.peek();
         let pages: Vec<usize> = (0..layout.pages.len()).filter(|at| !layout.pages[*at].drawer).collect();
         if !pages.contains(&self.page.now()) {
             self.page.set(pages.iter().rfind(|at| **at < self.page.now()).or(pages.first()).copied().unwrap_or(0));
@@ -243,10 +277,10 @@ impl Studio {
             && now[0].is_some()
             && let Some((mut layout, problems)) = home::load(&home::conf())
         {
-            layout.adopt(&self.layout.peek());
-            if layout != *self.layout.peek() {
-                self.past.write().push(self.layout.peek().clone());
-                self.layout.set(layout);
+            layout.adopt(&self.base.peek());
+            if layout != *self.base.peek() {
+                self.past.write().push(self.base.peek().clone());
+                self.base.set(layout);
                 self.land();
                 if problems.is_empty() {
                     self.music.say(Notice::reloaded, &[]);
@@ -254,6 +288,104 @@ impl Studio {
             }
             self.complain(&problems);
         }
+    }
+
+    // MARK: Settings that move by themselves
+
+    /// How things are right now, for everything that depends on it.
+    fn facts(self) -> Facts {
+        use chrono::{Datelike, Timelike};
+        let now = chrono::Local::now();
+        let music = self.music;
+        let (playing, since) = (music.state.now() == crate::player::State::Playing, OPENED.elapsed().as_secs_f64());
+        let song = music.queue.peek().current().map(|e| e.track.clone());
+        let (cpu, used, all) = crate::ui::widgets::machine();
+        let mean = |bars: &[f32]| bars.iter().sum::<f32>() as f64 / bars.len().max(1) as f64;
+        let (loud, bass) = match crate::sound::bars() {
+            _ if !playing => (0.0, 0.0),
+            Some(bars) => ((mean(&bars) * 1.5).min(1.0), mean(&bars[2..14]).min(1.0)),
+            // Nothing can be heard here, so it dances to a song of its own.
+            None => (0.45 + 0.3 * (since * 2.3).sin() * (since * 0.7).cos(), (1.0 - (since * 1.9).fract()).powi(2) * 0.9),
+        };
+        let length = music.duration.now();
+        Facts {
+            playing,
+            hour: now.hour() as f64 + now.minute() as f64 / 60.0 + now.second() as f64 / 3600.0,
+            weekend: now.weekday().num_days_from_monday() > 4,
+            year: now.ordinal0() as f64 / 365.0,
+            page: self.base.peek().pages.get(self.page.now()).map(|p| p.name.clone()).unwrap_or_default(),
+            number: song.as_ref().map_or(0, |s| s.title.bytes().chain(s.artist.bytes()).fold(7, |n: u64, b| n.wrapping_mul(31).wrapping_add(b as u64))),
+            youtube: song.as_ref().is_some_and(|s| s.source == crate::search::Source::YouTube),
+            liked: song.as_ref().is_some_and(|s| music.liked.peek().iter().any(|t| t.id == s.id)),
+            song: song.map(|s| format!("{} {}", s.title, s.artist).to_lowercase()).unwrap_or_default(),
+            away: self.away.now(),
+            width: self.canvas.peek().w,
+            battery: crate::ui::toys::battery(),
+            cover: self.cover.now(),
+            loud,
+            bass,
+            position: if length > 0.0 { (music.time.now() / length).clamp(0.0, 1.0) } else { 0.0 },
+            volume: music.volume.now() / 100.0,
+            cpu: cpu as f64 / 100.0,
+            memory: if all > 0.0 { used / all } else { 0.0 },
+            mouse: self.mouse.now(),
+            since,
+            called: self.moods.peek().clone(),
+        }
+    }
+    /// Moves everything that follows something, only as often as it has to.
+    pub async fn follow_facts(mut self) {
+        let (mut exact, mut last, mut moving) = (Live::default(), Instant::now(), false);
+        loop {
+            let often = self.base.peek().motion.often.clamp(1.0, 60.0);
+            let fast = moving || self.plan.peek().fast();
+            sleep(Duration::from_secs_f64(if fast { 1.0 / often } else { 0.25 })).await;
+            let passed = last.elapsed().as_secs_f64().min(1.0);
+            last = Instant::now();
+            if self.plan.peek().is_empty() {
+                moving = false;
+                continue;
+            }
+            let next = self.plan.peek().step(&exact, &self.facts(), passed);
+            moving = next != exact;
+            if next.differs(&self.live.peek()) {
+                self.live.set(next.clone());
+            }
+            exact = next;
+        }
+    }
+    pub fn follows(self, what: &[Follow]) -> bool {
+        self.plan.read().follows(what)
+    }
+    /// From here on, everything that is changed becomes part of one mood instead of the setup.
+    pub fn show_mood(mut self, at: usize) {
+        // Also calls off a save that was about to happen.
+        self.save_now();
+        let before = self.base.peek().clone();
+        let Some(mood) = before.moods.get(at).cloned() else { return };
+        self.before.set(Some((before, std::mem::take(&mut *self.past.write()))));
+        self.showing.set(Some(at));
+        self.base.with_mut(|layout| {
+            for tweak in &mood.changes { _ = setting::change(layout, &tweak.setting, &Change::Set(&tweak.becomes)) }
+        });
+        self.picked.set(None);
+    }
+    pub fn stop_showing(mut self, keep: bool) {
+        let Some(at) = self.showing.write().take() else { return };
+        let Some((before, past)) = self.before.write().take() else { return };
+        let mut after = self.base.peek().clone();
+        let changes = live::take_differences(&before, &mut after);
+        self.past.set(past);
+        self.last.set(Default::default());
+        self.base.set(before.clone());
+        if keep {
+            self.edit("", |layout| {
+                *layout = after;
+                if let Some(mood) = layout.moods.get_mut(at) { mood.changes = changes }
+            });
+        }
+        self.land();
+        self.save();
     }
 
     // MARK: Where things are
@@ -277,8 +409,47 @@ impl Studio {
             Shown::called => !self.called.read().contains(&widget.id.0),
         }
     }
+    fn terminal(self, only_alone: bool) -> Option<(Widget, bool)> {
+        let layout = self.layout.read();
+        let on = (self.page)();
+        let wanted = |w: &&Widget| w.kind == WidgetKind::terminal && (!only_alone || w.options.terminal.alone) && !self.hidden(w);
+        let pinned = layout.pages.iter().flat_map(|p| &p.widgets).filter(|w| w.everywhere()).find(wanted).map(|w| (w.clone(), true));
+        pinned.or_else(|| layout.pages.get(on)?.widgets.iter().filter(|w| !w.everywhere()).find(wanted).map(|w| (w.clone(), false)))
+    }
+    /// The plus and the dots go while there is a terminal, which can do what they do.
+    pub fn quiet(self) -> bool {
+        self.layout.read().chrome.quiet && !(self.arranging)() && self.terminal(false).is_some()
+    }
+    /// YouTube wants its player to be seen, and the terminal wants to be read. They sit side by side when there is room.
+    pub fn video_beside(self) -> Option<(TermVideo, Rect)> {
+        if (self.arranging)() || self.music.source() != Some(crate::search::Source::YouTube) { return None }
+        let term = self.terminal(true)?.0.options.terminal;
+        let canvas = (self.canvas)();
+        let (w, h) = (self.layout.read().desk.video.max(200.0), (self.layout.read().desk.video * 0.5625).max(200.0));
+        let room = match term.video { TermVideo::over => false, TermVideo::left | TermVideo::right => canvas.w > w + 320.0, _ => canvas.h > h + 200.0 };
+        let (x, y) = match term.video { TermVideo::left => (term.around, term.around), TermVideo::below => (canvas.w - w - term.around, canvas.h - h - term.around), _ => (canvas.w - w - term.around, term.around) };
+        room.then_some((term.video, Rect::new(x, y, w, h)))
+    }
+    /// The terminal that is the whole app now, and whether it is on every page.
+    fn alone(self) -> Option<(Placed, bool)> {
+        if (self.arranging)() { return None }
+        let (widget, pinned) = self.terminal(true)?;
+        let (canvas, around) = ((self.canvas)(), widget.options.terminal.around);
+        let mut rect = Rect::new(around, around, (canvas.w - around * 2.0).max(40.0), (canvas.h - around * 2.0).max(40.0));
+        if let Some((side, video)) = self.video_beside() {
+            let (wide, high) = (video.w + around.max(8.0), video.h + around.max(8.0));
+            match side {
+                TermVideo::left => (rect.x, rect.w) = (rect.x + wide, rect.w - wide),
+                TermVideo::right => rect.w -= wide,
+                TermVideo::above => (rect.y, rect.h) = (rect.y + high, rect.h - high),
+                _ => rect.h -= high,
+            }
+        }
+        Some((Placed { widget: self.layout.read().dressed(&widget), rect, place: Place::Free }, pinned))
+    }
     /// Panels and pinned widgets, which stay while pages turn.
     pub fn fixed(self) -> Vec<Placed> {
+        if let Some((alone, pinned)) = self.alone() { return if pinned { vec![alone] } else { vec![] } }
         let (layout, canvas) = (self.layout.read(), (self.canvas)());
         let all = layout.pages.iter().flat_map(|p| &p.widgets).filter(|w| w.everywhere());
         let (panels, pinned): (Vec<&Widget>, Vec<&Widget>) = all.partition(|w| w.edge != Edge::none);
@@ -302,6 +473,7 @@ impl Studio {
     pub fn placed(self, at: usize) -> Vec<Placed> {
         let (layout, canvas) = (self.layout.read(), (self.canvas)());
         let Some(page) = layout.pages.get(at) else { return vec![] };
+        if at == (self.page)() && !page.drawer && let Some((alone, pinned)) = self.alone() { return if pinned { vec![] } else { vec![alone] } }
         let panels = Self::taken(&self.fixed());
         let arranging = (self.arranging)();
         let mut own: Vec<&Widget> = page.widgets.iter().filter(|w| !w.everywhere() && (arranging || !self.hidden(w))).collect();
@@ -512,12 +684,12 @@ impl Studio {
     }
     /// Another name for one of the user's own animations, everywhere it is used.
     pub fn rename_animation(self, at: usize, name: &str) {
-        let Some(old) = self.layout.peek().animations.get(at).map(|a| a.name.clone()) else { return };
+        let Some(old) = self.base.peek().animations.get(at).map(|a| a.name.clone()) else { return };
         let name = name.trim();
         if name.is_empty() || name == old {
             return;
         }
-        let used: Vec<String> = setting::entries(&*self.layout.peek()).into_iter().filter(|e| e.leaf() == "play" && e.value == setting::Value::Text(Some(old.clone()))).map(|e| e.path()).collect();
+        let used: Vec<String> = setting::entries(&*self.base.peek()).into_iter().filter(|e| e.leaf() == "play" && e.value == setting::Value::Text(Some(old.clone()))).map(|e| e.path()).collect();
         let quoted = json!(name).to_string();
         self.edit("animation name", |layout| {
             layout.animations[at].name = name.into();
@@ -551,6 +723,8 @@ impl Studio {
         if kind == WidgetKind::button {
             widget.options.steps = vec![Step::new(Action::play)];
         }
+        // It can do everything the others do, so they make room. They are only hidden: `alone` brings them back.
+        widget.options.terminal.alone = kind == WidgetKind::terminal;
         let id = widget.id.0;
         self.edit("", |layout| layout.pages[page].widgets.push(widget));
         self.arranging.set(true);
@@ -560,7 +734,7 @@ impl Studio {
         self.edit("", |layout| layout.pages.iter_mut().for_each(|p| p.widgets.retain(|w| w.id.0 != id)));
     }
     pub fn duplicate(self, id: u64) {
-        let Some(mut copy) = self.layout.peek().widget(id).cloned() else { return };
+        let Some(mut copy) = self.base.peek().widget(id).cloned() else { return };
         copy.id = Default::default();
         (copy.x, copy.y, copy.extra) = (copy.x + 0.02, copy.y + 0.03, false);
         let new = copy.id.0;
@@ -589,7 +763,7 @@ impl Studio {
     }
     /// Every widget gets the look of this one, except how it is turned and its own CSS.
     pub fn look_for_all(self, id: u64) {
-        let Some(look) = self.layout.peek().widget(id).map(|w| w.look.clone()) else { return };
+        let Some(look) = self.base.peek().widget(id).map(|w| w.look.clone()) else { return };
         self.edit("", |layout| {
             for widget in layout.pages.iter_mut().flat_map(|p| &mut p.widgets).filter(|w| w.id.0 != id) {
                 let own = widget.look.clone();
@@ -626,7 +800,7 @@ impl Studio {
     }
     pub fn wear(self, name: &str) {
         let presets = Preset::all();
-        let now = presets.iter().position(|p| p.name == self.layout.peek().theme.name);
+        let now = presets.iter().position(|p| p.name == self.base.peek().theme.name);
         let at = if name.is_empty() { Some(now.map_or(0, |at| (at + 1) % presets.len())) } else { presets.iter().position(|p| p.name == name) };
         match at {
             Some(at) => self.edit("theme", |layout| desk::wear(layout, &presets[at])),
@@ -635,7 +809,7 @@ impl Studio {
     }
     /// An empty name means the next one.
     pub fn use_rice(mut self, name: &str) {
-        let now = RICES.iter().position(|r| r.name == self.layout.peek().theme.name);
+        let now = RICES.iter().position(|r| r.name == self.base.peek().theme.name);
         let next = now.map_or(0, |at| (at + 1) % RICES.len());
         let Some(rice) = (if name.is_empty() { RICES.get(next) } else { RICES.iter().find(|r| r.name == name) }) else {
             return self.music.say(Notice::noRice, &[("name", name)]);
@@ -674,7 +848,7 @@ impl Studio {
         if known { self.edit("", |layout| _ = anim::wear(layout, name)) } else { self.music.say(Notice::noMoves, &[("name", name)]) }
     }
     pub fn keep_setup(mut self, name: &str) {
-        if home::save(&home::setup(name), &self.layout.peek()).is_err() {
+        if home::save(&home::setup(name), &self.base.peek()).is_err() {
             self.music.say(Notice::storageFull, &[]);
         }
         self.setups.set(home::setups());
@@ -811,7 +985,15 @@ impl Studio {
     // MARK: Doing things
 
     pub fn run(self, steps: &[Step]) {
-        for step in steps {
+        for (at, step) in steps.iter().enumerate() {
+            if step.action == Action::wait {
+                let (seconds, rest) = (step.amount.clamp(0.0, 86400.0), steps[at + 1..].to_vec());
+                spawn_forever(async move {
+                    sleep(Duration::from_secs_f64(seconds)).await;
+                    self.run(&rest);
+                });
+                return;
+            }
             self.act(step);
         }
     }
@@ -841,6 +1023,10 @@ impl Studio {
                 self.page_order(json!({ "focus": ".search input" }));
             }
             Action::search => show(music, Library::search),
+            Action::more => {
+                show(music, Library::search);
+                spawn_forever(async move { _ = music.search_more().await });
+            }
             Action::liked => show(music, Library::liked),
             Action::recent => show(music, Library::recent),
             Action::queue => show(music, Library::queue),
@@ -911,6 +1097,16 @@ impl Studio {
                 }
             }
             Action::undo => self.undo(),
+            Action::wait => {}
+            Action::mood => {
+                let found = self.base.peek().moods.iter().position(|m| m.name == step.name).map(|at| (at, self.base.peek().moods[at].clone()));
+                match found {
+                    None => music.say(Notice::noMood, &[("name", &step.name)]),
+                    Some((_, mood)) if mood.when == While::called => self.moods.with_mut(|all| if !all.remove(&mood.name) { _ = all.insert(mood.name) }),
+                    // One that waits for something is switched off and on as a whole.
+                    Some((at, mood)) => self.edit("", |layout| layout.moods[at].on = !mood.on),
+                }
+            }
             Action::message => music.tell(step.name.clone()),
             Action::customise => self.customise(!self.arranging.now()),
             Action::fullscreen => {
@@ -918,7 +1114,7 @@ impl Studio {
                 window().set_fullscreen(self.fullscreen.now());
             }
             Action::onTop => {
-                let on = !self.layout.peek().window.onTop;
+                let on = !self.base.peek().window.onTop;
                 self.set("window.onTop", if on { "on" } else { "off" });
             }
             Action::set => {

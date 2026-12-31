@@ -3,6 +3,7 @@ use super::parts::*;
 use crate::anim;
 use crate::desk::DESKTOPS;
 use crate::home;
+use crate::live;
 use crate::model::*;
 use crate::model::Action;
 use crate::notice::Notice;
@@ -18,7 +19,7 @@ pub fn under(path: &str, part: &impl Setting) -> Vec<Entry> {
     walk.out
 }
 /// Fonts that are always there. Most of them know Cyrillic too.
-const OURS: [&str; 9] = ["rounded", "system", "serif", "mono", "jetbrains", "oswald", "russo", "pixel", "segments"];
+const OURS: [&str; 10] = ["rounded", "system", "serif", "mono", "iosevka", "jetbrains", "oswald", "russo", "pixel", "segments"];
 /// A text that is written into the config as it is.
 fn quoted(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_default()
@@ -26,7 +27,19 @@ fn quoted(text: &str) -> String {
 
 /// Long sets of settings are cut into chapters. A set is known by one setting only it has; what is in no chapter stays on top.
 type Chapter = (&'static str, &'static str, &'static [&'static str]);
-const CHAPTERS: [(&str, &[Chapter]); 12] = [
+const CHAPTERS: [(&str, &[Chapter]); 13] = [
+    // Terminal
+    ("artRamp", &[
+        ("shell, prompt and my own words", "square-terminal", &["shell", "folder", "prompt", "greeting", "myWords", "shortcuts", "copies", "scrollback"]),
+        ("letters", "type", &["font", "size", "bold", "thick", "high", "spacing"]),
+        ("colours and glow", "palette", &["ink", "paper", "chosen", "accent", "glow", "glowColor"]),
+        ("cursor", "text-cursor", &["cursor", "cursorBlink", "cursorColor"]),
+        ("the 16 colours programs use", "swatch-book", &["color0", "color1", "color2", "color3", "color4", "color5", "color6", "color7", "color8", "color9", "color10", "color11", "color12", "color13", "color14", "color15"]),
+        ("song lists", "list-music", &["frame", "banner", "row", "listArt"]),
+        ("covers out of letters", "image", &["artWide", "artRamp", "artInk"]),
+        ("progress and sound", "audio-lines", &["barFull", "barEmpty", "barWide", "soundLetters"]),
+        ("matrix, pipes and friends", "sparkles", &["toyColor", "toyColor2", "toySize", "toySpeed", "toyText", "toyAscii", "toyMusic"]),
+    ]),
     // Trim, the frame of anything
     ("topLeft", &[
         ("corners and shape", "square-dashed", &["corner", "topLeft", "topRight", "bottomRight", "bottomLeft", "shape"]),
@@ -172,14 +185,31 @@ pub fn Group(#[props(into)] title: String, #[props(default)] open: bool, #[props
     }
 }
 
+/// `becomes` hands the new value over instead of setting it, for settings that are only written down.
 #[component]
-pub fn Field(entry: Entry) -> Element {
+pub fn Field(entry: Entry, #[props(default)] becomes: Option<EventHandler<String>>) -> Element {
     let studio = use_context::<Studio>();
     let path = entry.path();
-    let set = {
-        let path = path.clone();
-        EventHandler::new(move |value: String| studio.set(&path, &value))
+    let set = match becomes {
+        Some(becomes) => becomes,
+        None => {
+            let path = path.clone();
+            EventHandler::new(move |value: String| studio.set(&path, &value))
+        }
     };
+    // Which link moves this setting, if one does.
+    let own = path.clone();
+    let linked = use_memo(use_reactive!(|own| studio.base.read().links.iter().position(|l| l.setting == own)));
+    let mut open = use_signal(|| false);
+    let can = becomes.is_none() && live::can_follow(&path) && !matches!(entry.value, Value::Text(_));
+    let follow = { let entry = entry.clone(); move |_| {
+        if linked.peek().is_none() {
+            studio.edit("", |layout| layout.links.push(link_for(&entry, layout.theme.accent)));
+            open.set(true);
+        } else {
+            open.toggle();
+        }
+    } };
     let unset = entry.optional && entry.value.write() == "same";
     let leaf = entry.leaf().to_string();
     let wide = matches!(leaf.as_str(), "code" | "css" | "art" | "facts" | "command");
@@ -212,7 +242,13 @@ pub fn Field(entry: Entry) -> Element {
                 if entry.optional && !unset {
                     button { class: "plain reset", title: "Same as the rest", aria_label: "Same as the rest", onclick: move |_| set.call("same".into()), Symbol { name: "rotate-ccw" } }
                 }
+                if can {
+                    button { class: if linked().is_some() { "plain follow on" } else { "plain follow" }, title: "Let this follow the music, the time or something else", aria_label: "Follow something", onclick: follow, Symbol { name: "audio-waveform" } }
+                }
             }
+        }
+        if let Some(at) = linked().filter(|_| can && open()) {
+            div { class: "item", OneLink { at, inline: true } }
         }
     }
 }
@@ -398,7 +434,7 @@ pub fn Steps(path: String, steps: Vec<Step>) -> Element {
 #[component]
 fn OneStep(path: String, step: Step, at: usize, count: usize) -> Element {
     let studio = use_context::<Studio>();
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let needs = step.action.needs();
     let set = |key: &str| {
         let path = format!("{path}.{key}");
@@ -414,6 +450,7 @@ fn OneStep(path: String, step: Step, at: usize, count: usize) -> Element {
         Action::moves => anim::SETS.iter().map(|s| (s.0.into(), s.0.into())).collect(),
         Action::theme => next.chain(Preset::all().iter().map(|p| (p.name.into(), p.name.into()))).collect(),
         Action::desktop => DESKTOPS.iter().map(|d| (d.id.into(), d.like.into())).collect(),
+        Action::mood => layout.moods.iter().map(|m| (m.name.clone(), m.name.clone())).collect(),
         Action::setup => studio.setups.read().iter().map(|n| (n.clone(), n.clone())).collect(),
         _ => vec![],
     };
@@ -511,7 +548,7 @@ fn SettingField(text: String, swaps: bool, put: EventHandler<String>) -> Element
     let studio = use_context::<Studio>();
     let looked = text.clone();
     let found = if text.contains('=') || text.trim().len() < 2 { vec![] } else {
-        let layout = studio.layout.read();
+        let layout = studio.base.read();
         let words: Vec<String> = looked.to_lowercase().split_whitespace().map(String::from).collect();
         crate::setting::entries(&*layout).into_iter().map(|e| (layout.title(&e.section), e)).filter(|(title, e)| { let all = format!("{title} {} {}", e.label, e.path()).to_lowercase(); words.iter().all(|w| all.contains(w.as_str())) }).take(12).collect::<Vec<_>>()
     };
@@ -525,6 +562,208 @@ fn SettingField(text: String, swaps: bool, put: EventHandler<String>) -> Element
             }
         }
         p { class: "hint", if swaps { "Write what it goes between: theme.radius = 0 | 24" } else { "What it becomes: theme.radius = 24" } }
+    }
+}
+
+// MARK: Settings that follow something, and looks for a moment
+
+/// A link that already does something to see.
+fn link_for(entry: &Entry, accent: Color) -> Link {
+    let (low, high) = entry.range.unwrap_or((0.0, 100.0));
+    let mut link = Link { setting: entry.path(), ..Link::default() };
+    match entry.value {
+        Value::Number(now) => {
+            link.from = now.unwrap_or(low);
+            // Far enough to be seen, and not farther than the slider goes.
+            let far = (high - low) * 0.3;
+            link.to = if link.from + far <= high { link.from + far } else { link.from - far };
+        }
+        Value::Color(now) => (link.color, link.color2) = (now.unwrap_or(accent), if now == Some(accent) { accent.toward(Color::hex(0xffffff, 1.0), 0.6) } else { accent }),
+        _ => {}
+    }
+    link
+}
+/// The setting with this name, as it is without anything moving it.
+fn entry_of(studio: Studio, path: &str) -> Option<Entry> {
+    let path = todays_name(path.trim());
+    crate::setting::entries(&*studio.base.read()).into_iter().find(|e| e.path() == path)
+}
+fn place_of(studio: Studio, entry: &Entry) -> String {
+    format!("{}{}", studio.base.read().title(&entry.section), inside_of(&entry.key))
+}
+/// Finds a setting by a few letters. Shows what is chosen until it is clicked.
+#[component]
+fn PickSetting(path: String, put: EventHandler<Entry>) -> Element {
+    let studio = use_context::<Studio>();
+    let mut words = use_signal(String::new);
+    let chosen = use_memo(use_reactive!(|path| entry_of(studio, &path)));
+    let mut open = use_signal(|| false);
+    let found = use_memo(move || {
+        let all: Vec<String> = words.read().to_lowercase().split_whitespace().map(String::from).collect();
+        if all.iter().map(String::len).sum::<usize>() < 2 { return vec![] }
+        let layout = studio.base.read();
+        crate::setting::entries(&*layout).into_iter().filter(|e| live::can_follow(&e.path())).map(|e| (format!("{}{}", layout.title(&e.section), inside_of(&e.key)), e)).filter(|(title, e)| { let whole = format!("{title} {} {}", e.label, e.path()).to_lowercase(); all.iter().all(|w| whole.contains(w.as_str())) }).take(24).collect::<Vec<_>>()
+    });
+    rsx! {
+        if let (Some(entry), false) = (chosen(), open()) {
+            button { class: "wide chosen", title: entry.path(), onclick: move |_| open.set(true), {say(studio, &entry.label)} small { "{place_of(studio, &entry)}" } }
+        } else {
+            TextBox { value: "{words}", placeholder: "which setting? like: corners", put: move |text| words.set(text) }
+            div { class: "find-setting",
+                for (title , entry) in found() {
+                    button { key: "{entry.path()}", onclick: { let entry = entry.clone(); move |_| { put.call(entry.clone()); open.set(false); words.set(String::new()) } }, "{entry.label}" small { "{title}" } }
+                }
+            }
+        }
+    }
+}
+/// Changes some of the settings of one thing in a list, and leaves out those that do nothing now.
+fn some_of(path: &str, part: &impl Setting, shown: impl Fn(&str) -> bool) -> Vec<Entry> {
+    under(path, part).into_iter().filter(|e| shown(e.leaf())).collect()
+}
+#[component]
+pub fn OneLink(at: usize, #[props(default)] inline: bool) -> Element {
+    let studio = use_context::<Studio>();
+    let mut more = use_signal(|| false);
+    let (count, link) = { let layout = studio.base.read(); (layout.links.len(), layout.links.get(at).cloned()) };
+    let Some(link) = link else { return rsx! {} };
+    let path = format!("links.{}", at + 1);
+    let target = entry_of(studio, &link.setting);
+    let (mut number, mut color, mut among) = (false, false, false);
+    match target.as_ref().map(|t| &t.value) {
+        Some(Value::Number(_)) => number = true,
+        Some(Value::Color(_)) => color = true,
+        Some(Value::Choice(..) | Value::Text(_)) => among = true,
+        _ => {}
+    }
+    let mut first = some_of(&path, &link, |key| match key { "follows" => true, "seconds" => link.follows == Follow::sway, "from" | "to" => number, "color" | "color2" => color, "among" => among, _ => false });
+    for entry in first.iter_mut().filter(|e| matches!(e.leaf(), "from" | "to")) { entry.range = target.as_ref().and_then(|t| t.range) }
+    let rest = some_of(&path, &link, |key| matches!(key, "calm" | "low" | "high" | "bend" | "steps") || key == "among" && (number || color));
+    rsx! {
+        if !inline {
+            PickSetting { path: link.setting.clone(), put: { let path = path.clone(); move |entry: Entry| studio.edit("", |layout| {
+                let new = link_for(&entry, layout.theme.accent);
+                let Some(link) = layout.links.get_mut(at) else { return };
+                *link = Link { follows: link.follows, seconds: link.seconds, calm: link.calm, ..new };
+                _ = &path;
+            }) } }
+        }
+        for entry in first { Field { key: "{entry.path()}", entry } }
+        button { class: "link small-link", onclick: move |_| more.toggle(), if more() { "less" } else { "how it gets there" } }
+        if more() { for entry in rest { Field { key: "{entry.path()}", entry } } }
+        div { class: "step-line",
+            Field { entry: under(&path, &link).into_iter().find(|e| e.leaf() == "on").unwrap_or_else(|| under("links.1", &Link::default()).remove(0)) }
+            Order { path, at, count }
+        }
+    }
+}
+/// Something to begin with, because an empty list says nothing.
+const LINKS: [(&str, &str, Follow, &str, &str); 12] = [
+    ("borders beat with the bass", "theme.borderWidth", Follow::bass, "1", "9"), ("corners breathe", "theme.radius", Follow::sway, "8", "44"), ("colours turn with the song", "effects.hue", Follow::song, "0", "360"),
+    ("the background gets close when it is loud", "back.zoom", Follow::loud, "1", "1.25"), ("the picture wakes up with the bass", "back.bright", Follow::bass, "0.75", "1.35"), ("other colours for every song", "effects.hue", Follow::chance, "0", "360"),
+    ("evenings are warm", "effects.warm", Follow::light, "0.6", "0"), ("another drawn place for every song", "back.seed", Follow::chance, "1", "200"), ("shadows follow the mouse", "all.trim.shadowX", Follow::mouseX, "24", "-24"),
+    ("everything leans to the mouse", "all.trim.tiltY", Follow::mouseX, "-9", "9"), ("the picture gets blurry when it is quiet", "back.blur", Follow::loud, "18", "0"), ("old screen shakes with the bass", "effects.split", Follow::bass, "0", "5"),
+];
+#[component]
+pub fn Links() -> Element {
+    let studio = use_context::<Studio>();
+    let count = studio.base.read().links.len();
+    rsx! {
+        p { class: "hint", "Any setting can move by itself: with the music, the time, the mouse and more. Every setting also has a small wave next to it that does this." }
+        for at in 0..count { div { key: "{at}-{count}", class: "item", OneLink { at } } }
+        More { path: "links", label: "let a setting follow something" }
+        h4 { {say(studio, "ideas, click one to add it")} }
+        div { class: "ideas",
+            for (name , setting , follows , from , to) in LINKS {
+                button { key: "{name}", onclick: move |_| studio.edit("", |layout| {
+                    // A border or shadow without a colour cannot be seen moving.
+                    if setting.ends_with("borderWidth") && layout.theme.border.is_none() { layout.theme.border = Some(layout.theme.accent) }
+                    if setting.ends_with("shadowX") && layout.theme.shadow.is_none() { layout.theme.shadow = Some(Color::hex(0, 0.55)) }
+                    let calm = match (setting, follows) { ("back.seed", _) => 0.0, (_, Follow::chance | Follow::loud) => 1.0, _ => 0.12 };
+                    layout.links.push(Link { setting: setting.into(), follows, from: from.parse().unwrap_or(0.0), to: to.parse().unwrap_or(1.0), calm, ..Link::default() });
+                }), {say(studio, name)} }
+            }
+        }
+    }
+}
+
+#[component]
+fn OneMood(at: usize) -> Element {
+    let studio = use_context::<Studio>();
+    let (count, mood, pages) = { let layout = studio.base.read(); (layout.moods.len(), layout.moods.get(at).cloned(), layout.pages.iter().map(|p| p.name.clone()).collect::<Vec<_>>()) };
+    let Some(mood) = mood else { return rsx! {} };
+    let path = format!("moods.{}", at + 1);
+    let changes = mood.changes.len();
+    let entries = some_of(&path, &Mood { changes: vec![], ..mood.clone() }, |key| match key {
+        "from" | "until" => mood.when == While::hours,
+        "about" => mood.when == While::song,
+        "below" => matches!(mood.when, While::narrow | While::battery),
+        _ => true,
+    });
+    rsx! {
+        Fields { entries }
+        if mood.when == While::page {
+            div { class: "field", span { class: "label", "page" }
+                div { class: "control", select { onchange: { let path = path.clone(); move |e: Event<FormData>| studio.set(&format!("{path}.about"), &quoted(&e.value())) },
+                    if !pages.contains(&mood.about) { option { value: "", selected: true, "which page…" } }
+                    for page in pages.iter() { option { value: page.clone(), selected: *page == mood.about, "{page}" } }
+                } }
+            }
+        }
+        if mood.when == While::called { p { class: "hint", "Give a button, key or rule the action “switch a look for a moment” and choose this one." } }
+        h4 { {say(studio, "what is different then")} }
+        for (n , tweak) in mood.changes.into_iter().enumerate() { OneTweak { key: "{n}-{changes}", path: "{path}.changes.{n + 1}", tweak, at: n, count: changes } }
+        button { class: "wide add", onclick: move |_| studio.show_mood(at), Symbol { name: "wand-sparkles" } {say(studio, "show insomniac how it looks")} }
+        More { path: "{path}.changes", label: "or choose a setting" }
+        Order { path: path.clone(), at, count }
+    }
+}
+#[component]
+fn OneTweak(path: String, tweak: Tweak, at: usize, count: usize) -> Element {
+    let studio = use_context::<Studio>();
+    let target = entry_of(studio, &tweak.setting);
+    let becomes = { let path = path.clone(); EventHandler::new(move |value: String| studio.set(&format!("{path}.becomes"), &quoted(&value))) };
+    rsx! {
+        div { class: "step",
+            div { class: "step-line",
+                PickSetting { path: tweak.setting.clone(), put: { let path = path.clone(); move |entry: Entry| studio.edit("", |layout| {
+                    _ = layout.change(&format!("{path}.setting").split('.').collect::<Vec<_>>(), &Change::Set(&quoted(&entry.path())));
+                    _ = layout.change(&format!("{path}.becomes").split('.').collect::<Vec<_>>(), &Change::Set(&quoted(&entry.value.write())));
+                }) } }
+                Order { path: path.clone(), at, count }
+            }
+            if let Some(mut entry) = target {
+                for value in [live::read(&entry.value, &tweak.becomes).unwrap_or(entry.value.clone())] {
+                    Field { entry: { entry.value = value; entry.label = "becomes".into(); entry.clone() }, becomes }
+                }
+            }
+        }
+    }
+}
+type Idea = (&'static str, While, f64, f64, &'static [(&'static str, &'static str)]);
+const MOODS: [Idea; 7] = [
+    ("night", While::hours, 22.0, 7.0, &[("effects.bright", "0.7"), ("effects.warm", "0.5"), ("theme.shadowSize", "0")]),
+    ("asleep without music", While::paused, 0.0, 0.0, &[("effects.colorful", "0.25"), ("back.blur", "14"), ("back.dim", "0.4")]),
+    ("snow in the evening", While::hours, 18.0, 23.0, &[("effects.snow", "0.6")]),
+    ("weekend", While::weekend, 0.0, 0.0, &[("effects.hue", "40"), ("effects.colorful", "1.3")]),
+    ("nobody is looking", While::away, 0.0, 0.0, &[("effects.bright", "0.6"), ("effects.colorful", "0.5")]),
+    ("small window", While::narrow, 0.0, 0.0, &[("window.margin", "0"), ("theme.radius", "8"), ("desk.room", "on")]),
+    ("cinema", While::called, 0.0, 0.0, &[("effects.vignette", "0.8"), ("effects.grain", "0.2"), ("theme.glass", "#00000033"), ("back.dim", "0.55")]),
+];
+#[component]
+pub fn Moods() -> Element {
+    let studio = use_context::<Studio>();
+    let count = studio.base.read().moods.len();
+    rsx! {
+        p { class: "hint", "While something is so, any settings can be different. Afterwards everything goes back by itself." }
+        for at in 0..count { div { key: "{at}-{count}", class: "item", OneMood { at } } }
+        More { path: "moods", label: "new look for a moment" }
+        h4 { {say(studio, "ideas, click one to add it")} }
+        div { class: "ideas",
+            for (name , when , from , until , changes) in MOODS {
+                button { key: "{name}", onclick: move |_| studio.edit("", |layout| layout.moods.push(Mood { name: name.into(), when, from, until, changes: changes.iter().map(|c| Tweak { setting: c.0.into(), becomes: c.1.into() }).collect(), ..Mood::default() })), {say(studio, name)} }
+            }
+        }
     }
 }
 
@@ -543,7 +782,7 @@ pub fn Plays(path: String, plays: Vec<Play>, #[props(default)] lines: bool) -> E
 fn OnePlay(path: String, play: Play, at: usize, count: usize, lines: bool) -> Element {
     let studio = use_context::<Studio>();
     let mut open = use_signal(|| false);
-    let layout = studio.layout.read();
+    let layout = studio.base.read();
     let set = |key: &str| {
         let path = format!("{path}.{key}");
         EventHandler::new(move |value: String| studio.set(&path, &value))
