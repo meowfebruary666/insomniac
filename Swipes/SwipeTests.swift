@@ -62,8 +62,9 @@ final class SwipeTests: XCTestCase {
     private func press(_ name: String) {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         // Holding still at the end keeps the list from flying past the row. Dragging back down would close the editor's sheet.
+        // Beside the rows, because a finger that lands on a slider's knob moves the slider and not the list.
         for _ in 0..<20 where !(row.exists && row.isHittable) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.85)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.62)), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         XCTAssertTrue(row.exists, "no \(name)")
         if !row.exists { shoot("lost-\(name.prefix(12))") }
@@ -100,15 +101,16 @@ final class SwipeTests: XCTestCase {
         // Away from the bottom edge, where a finger would leave the app.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66)))
         sleep(1)
-        // By hand, five times to and fro, so that one missed drag shows up as one.
-        var at = 0.5
-        for (round, to) in [0.7, 0.4, 0.8, 0.3, 0.65].enumerated() {
-            let before = slider.value as? String
-            slider.coordinate(withNormalizedOffset: CGVector(dx: at, dy: 0.5)).press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        // By hand, ten times to and fro, each time from where the knob is, so that one missed drag shows up as one.
+        var missed: [String] = []
+        for to in [0.7, 0.4, 0.8, 0.3, 0.65, 0.2, 0.75, 0.45, 0.85, 0.5] {
+            let before = slider.normalizedSliderPosition, half = 18 / slider.frame.width
+            let knob = half + before * (1 - 2 * half)
+            slider.coordinate(withNormalizedOffset: CGVector(dx: knob, dy: 0.5)).press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2)
             sleep(1)
-            XCTAssertNotEqual(slider.value as? String, before, "drag \(round) from \(at) to \(to) did not move the slider at \(slider.frame)")
-            if slider.value as? String != before { at = to }
+            if abs(slider.normalizedSliderPosition - before) < 0.02 { missed.append("\(before) to \(to)") }
         }
+        XCTAssertEqual(missed, [], "drags that did not move the slider")
         shoot("edit-moment-moved")
     }
 }
