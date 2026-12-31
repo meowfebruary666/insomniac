@@ -108,10 +108,15 @@ private struct Pages: View {
                     now.placed = true
                     settle(reader, animated: false)
                 }
-                for wait in [0.7, 1.0] {
-                    try? await Task.sleep(for: .seconds(wait))
+                try? await Task.sleep(for: .seconds(0.7))
+                if Task.isCancelled { return }
+                if now.phase == .idle { settle(reader) }
+                // An interrupted animation can go on counting as one, and the place last heard of can be an old one.
+                // So in the end the open page is put where it belongs without asking, unless a finger holds the pages.
+                for _ in 0..<3 {
+                    try? await Task.sleep(for: .seconds(1))
                     if Task.isCancelled { return }
-                    if now.phase == .idle { settle(reader) }
+                    if !now.held, let page = studio.deskPages.first(where: { $0.id == studio.pageID }) { reader.scrollTo(page.id, anchor: .topLeading) }
                 }
             }
             .ignoresSafeArea(edges: down ? .vertical : [])

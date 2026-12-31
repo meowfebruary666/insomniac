@@ -39,10 +39,10 @@ final class SwipeTests: XCTestCase {
     func testUpAndDown() { turn("strip", CGVector(dx: 0.3, dy: 0.88), CGVector(dx: 0.3, dy: 0.3)) }
     /// A layout that changes while the pages are moving must not leave them halfway.
     func testManyTimes() {
-        for round in 0..<4 {
+        for round in 0..<8 {
             app.launchArguments = ["-demo", "dusk", "-page", "1", "-desktop", "strip"]
             app.launch()
-            sleep(7)
+            sleep(8)
             shoot("strip-again-\(round)")
             XCTAssertTrue(isOpen("playing"))
             let search = app.textFields.firstMatch
