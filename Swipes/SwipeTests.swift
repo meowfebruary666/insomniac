@@ -61,10 +61,13 @@ final class SwipeTests: XCTestCase {
     /// Scrolls the editor until something is there, then taps it.
     private func press(_ name: String) {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        for _ in 0..<8 where !(row.exists && row.isHittable) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)))
+        // Down first, then back up in case it went past. Holding still at the end keeps the list from flying on.
+        for go in 0..<20 where !(row.exists && row.isHittable) {
+            let low = CGVector(dx: 0.5, dy: 0.85), high = CGVector(dx: 0.5, dy: 0.62)
+            app.coordinate(withNormalizedOffset: go < 8 ? low : high).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: go < 8 ? high : low), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         XCTAssertTrue(row.exists, "no \(name)")
+        if !row.exists { shoot("lost-\(name.prefix(12))") }
         if row.exists { row.tap() }
         sleep(1)
     }
