@@ -101,20 +101,38 @@ final class SwipeTests: XCTestCase {
         // Away from the bottom edge, where a finger would leave the app.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.66)), withVelocity: .slow, thenHoldForDuration: 0.3)
         sleep(1)
+        // Where the slider is and how far along. A busy machine sometimes gets no answer from an app that is fine, so it asks again,
+        // but never quietly: the photograph shows whether a person would have seen the slider go.
+        var gone: [String] = []
+        func look(_ when: String) -> (part: Double, frame: CGRect)? {
+            for round in 0..<8 {
+                if let seen = try? slider.snapshot() {
+                    let part = (seen.value as? String).flatMap { Double($0.filter { $0.isNumber || $0 == "." }) }.map { $0 / 100 }
+                    return (part ?? Double(slider.normalizedSliderPosition), seen.frame)
+                }
+                shoot("slider-gone-\(gone.count)")
+                gone.append("\(when), look \(round + 1)")
+                sleep(1)
+            }
+            return nil
+        }
         // By hand, ten times to and fro, each time from where the knob is, so that one missed drag shows up as one.
         var missed: [String] = []
         for to in [0.7, 0.4, 0.8, 0.3, 0.65, 0.2, 0.75, 0.45, 0.85, 0.5] {
-            guard slider.waitForExistence(timeout: 10) else {
-                shoot("slider-gone")
+            guard let before = look("before \(to)") else {
                 XCTFail("the slider is gone before going to \(to), after missing \(missed). App state \(app.state.rawValue), pages \(app.navigationBars.allElementsBoundByIndex.map(\.identifier)), sliders \(app.sliders.allElementsBoundByIndex.map(\.label))")
                 return
             }
-            let before = slider.normalizedSliderPosition, half = 18 / slider.frame.width
-            let knob = half + before * (1 - 2 * half)
-            slider.coordinate(withNormalizedOffset: CGVector(dx: knob, dy: 0.5)).press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            let half = 18 / before.frame.width, knob = half + before.part * (1 - 2 * half), corner = app.coordinate(withNormalizedOffset: .zero)
+            func spot(_ part: Double) -> XCUICoordinate { corner.withOffset(CGVector(dx: before.frame.minX + before.frame.width * part, dy: before.frame.midY)) }
+            spot(knob).press(forDuration: 0.1, thenDragTo: spot(to), withVelocity: .slow, thenHoldForDuration: 0.2)
             sleep(1)
-            if abs(slider.normalizedSliderPosition - before) < 0.02 { missed.append("\(before) to \(to)") }
+            guard let after = look("after \(to)") else { XCTFail("the slider is gone after going to \(to)"); return }
+            if abs(after.part - before.part) < 0.02 { missed.append("\(before.part) to \(to)") }
         }
+        try? "looked away \(gone)".write(to: URL(filePath: ProcessInfo.processInfo.environment["SHOTS"] ?? NSTemporaryDirectory()).appending(path: "slider.txt"), atomically: true, encoding: .utf8)
+        // Once is a slow machine. More often than that is something to look into.
+        XCTAssertLessThan(gone.count, 3, "\(gone)")
         XCTAssertEqual(missed, [], "drags that did not move the slider")
         shoot("edit-moment-moved")
     }
