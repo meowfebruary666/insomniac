@@ -173,6 +173,18 @@ setInterval(() => {
 }, 700)
 addEventListener('focus', () => post({ focus: true }))
 addEventListener('blur', () => setTimeout(() => document.hasFocus() || post({ focus: false })))
+// A player takes the keyboard when its song starts. Unless the mouse is on it, whoever was typing gets it back.
+let typedIn = null, over = null
+addEventListener('focusin', (e) => { if (e.target.tagName !== 'IFRAME') typedIn = e.target })
+addEventListener('pointerdown', () => setTimeout(() => { if (document.activeElement === document.body) typedIn = null }), true)
+addEventListener('pointerover', (e) => over = e.target)
+setInterval(() => {
+  const thief = document.activeElement
+  if (thief?.tagName !== 'IFRAME' || over === thief) return
+  thief.blur()
+  window.focus()
+  if (typedIn?.isConnected) typedIn.focus({ preventScroll: true })
+}, 150)
 
 function pop(e) {
   const shape = document.getElementById('pop')
