@@ -299,8 +299,10 @@ struct ClipPreview: View {
     /// Holds still at one moment, while that moment is being changed.
     var held: Pose?
     @Environment(Studio.self) private var studio
+    /// Another page can lie on top of this one, and then nobody sees it move.
+    @State private var covered = false
     var body: some View {
-        TimelineView(.animation(paused: held != nil)) { context in
+        TimelineView(.animation(paused: held != nil || covered)) { context in
             RoundedRectangle(cornerRadius: 18).fill(.tint).frame(width: 84, height: 84)
                 .overlay { Image(systemName: "music.note").font(.system(size: 32, weight: .semibold)).foregroundStyle(.background) }
                 .modifier(Posed(pose: held ?? pose(context.date), anchor: clip?.origin.point ?? .center, dyes: true))
@@ -310,6 +312,7 @@ struct ClipPreview: View {
             if held != nil { RoundedRectangle(cornerRadius: 18).strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])).frame(width: 84, height: 84) }
         }
         .frame(maxWidth: .infinity).frame(height: 170).clipped().accessibilityHidden(true)
+        .onAppear { covered = false }.onDisappear { covered = true }
     }
     private func pose(_ date: Date) -> Pose {
         guard let clip else { return Pose() }

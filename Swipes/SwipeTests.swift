@@ -99,11 +99,16 @@ final class SwipeTests: XCTestCase {
         let slider = app.sliders["left or right"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
         // Away from the bottom edge, where a finger would leave the app.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66)))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.66)), withVelocity: .slow, thenHoldForDuration: 0.3)
         sleep(1)
         // By hand, ten times to and fro, each time from where the knob is, so that one missed drag shows up as one.
         var missed: [String] = []
         for to in [0.7, 0.4, 0.8, 0.3, 0.65, 0.2, 0.75, 0.45, 0.85, 0.5] {
+            guard slider.waitForExistence(timeout: 10) else {
+                shoot("slider-gone")
+                XCTFail("the slider is gone before going to \(to), after missing \(missed). App state \(app.state.rawValue), pages \(app.navigationBars.allElementsBoundByIndex.map(\.identifier)), sliders \(app.sliders.allElementsBoundByIndex.map(\.label))")
+                return
+            }
             let before = slider.normalizedSliderPosition, half = 18 / slider.frame.width
             let knob = half + before * (1 - 2 * half)
             slider.coordinate(withNormalizedOffset: CGVector(dx: knob, dy: 0.5)).press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2)
