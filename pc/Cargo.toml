@@ -1,6 +1,6 @@
 [package]
 name = "insomniac"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 description = "A music player where you can customise everything"
 

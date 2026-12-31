@@ -29,7 +29,7 @@ choices! {
     pub enum Finish { regular = "liquid glass", clear = "clear glass", solid = "solid colour", none = "nothing" }
     pub enum ButtonShape { circle = "circle", rounded = "rounded", square = "square" }
     pub enum BackKind { color = "one colour", gradient = "gradient", aurora = "moving aurora", cover = "the song's cover", file = "my picture or video", scene = "a drawn place", pattern = "a pattern" }
-    pub enum Scene { blocks = "panel blocks in winter", stairwell = "a stairwell", carpet = "a carpet on the wall", space = "space, as promised", poster = "a poster" }
+    pub enum Scene { blocks = "panel blocks in winter", courtyard = "a courtyard with a rocket", kitchen = "a kitchen at night", busStop = "a bus stop in the steppe", stairwell = "a stairwell", carpet = "a carpet on the wall", space = "space, as promised", poster = "a poster" }
     /// What a widget has on its top edge.
     pub enum FrameTop { none = "nothing", name = "its name, in the border", bar = "a title bar" }
     /// How the pieces of a panel sit together.

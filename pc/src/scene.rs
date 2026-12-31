@@ -40,6 +40,9 @@ pub fn draw(back: &Backdrop) -> String {
         Scene::carpet => carpet(dice, a, b, c),
         Scene::space => space(dice, a, b, c),
         Scene::poster => poster(dice, a, b, c),
+        Scene::kitchen => kitchen(dice, a, b, c, back.lights),
+        Scene::busStop => bus_stop(dice, a, b, c),
+        Scene::courtyard => courtyard(dice, a, b, c, back.lights),
     };
     format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice' width='100%' height='100%'>{inside}</svg>")
 }
@@ -284,6 +287,278 @@ fn poster(dice: &mut Dice, a: Color, b: Color, c: Color) -> String {
     out
 }
 
+// The three below are drawn from points, exactly as on the phone.
+type Line = Vec<(f64, f64)>;
+const TAU: f64 = std::f64::consts::TAU;
+const PI: f64 = std::f64::consts::PI;
+const WIDE: f64 = 1600.0;
+#[derive(Default)]
+struct Pen(String, u32);
+impl Pen {
+    fn path(lines: &[Line]) -> String {
+        let mut d = String::new();
+        for line in lines {
+            for (n, (x, y)) in line.iter().enumerate() {
+                _ = write!(d, "{}{x:.1} {y:.1}", if n == 0 { "M" } else { "L" });
+            }
+        }
+        d
+    }
+    fn fill(&mut self, lines: &[Line], color: Color, solid: f64) {
+        if !lines.is_empty() {
+            _ = write!(self.0, "<path d='{}' fill='{color}' opacity='{solid:.3}'/>", Self::path(lines));
+        }
+    }
+    /// From one colour above to another below.
+    fn fade(&mut self, lines: &[Line], top: Color, under: Color) {
+        self.1 += 1;
+        _ = write!(self.0, "<defs><linearGradient id='f{0}' x2='0' y2='1'><stop offset='0' stop-color='{top}'/><stop offset='1' stop-color='{under}'/></linearGradient></defs><path d='{1}' fill='url(#f{0})'/>", self.1, Self::path(lines));
+    }
+    fn line(&mut self, lines: &[Line], color: Color, width: f64, solid: f64) {
+        if !lines.is_empty() {
+            _ = write!(self.0, "<path d='{}' fill='none' stroke='{color}' stroke-width='{width}' stroke-linecap='round' stroke-linejoin='round' opacity='{solid:.3}'/>", Self::path(lines));
+        }
+    }
+}
+fn rect(x: f64, y: f64, w: f64, h: f64) -> Line {
+    vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]
+}
+fn oval(x: f64, y: f64, rx: f64, ry: f64, turn: f64) -> Line {
+    (0..=48).map(|n| { let angle = n as f64 / 48.0 * TAU; let (dx, dy) = (angle.cos() * rx, angle.sin() * ry); (x + dx * turn.cos() - dy * turn.sin(), y + dx * turn.sin() + dy * turn.cos()) }).collect()
+}
+fn gem(x: f64, y: f64, w: f64, h: f64) -> Line {
+    vec![(x, y - h), (x + w, y), (x, y + h), (x - w, y), (x, y - h)]
+}
+/// Points along something, from 0 to 1.
+fn along(steps: i32, at: impl Fn(f64) -> (f64, f64)) -> Line {
+    (0..=steps).map(|n| at(n as f64 / steps as f64)).collect()
+}
+
+/// Two in the morning, the kettle is on.
+fn kitchen(dice: &mut Dice, a: Color, b: Color, c: Color, lights: f64) -> String {
+    let mut pen = Pen::default();
+    let (wall, wood, frame) = (mix(b, a, 0.35), mix(c, BLACK, 0.62), mix(mix(c, WHITE, 0.35), a, 0.3));
+    pen.fade(&[rect(0.0, 0.0, WIDE, 900.0)], mix(wall, a, 0.3), wall);
+    // Wallpaper with the same little flower a thousand times.
+    let (mut stems, mut petals) = (vec![], vec![]);
+    for column in 0..=34 {
+        for row in 0..16 {
+            let (x, y) = (column as f64 * 46.0 + if row % 2 == 0 { 10.0 } else { 33.0 }, 24.0 + row as f64 * 46.0);
+            stems.push(vec![(x, y), (x - 3.0, y + 14.0)]);
+            petals.push(gem(x, y - 3.0, 5.0, 7.0));
+        }
+    }
+    pen.line(&stems, c, 1.2, 0.14);
+    pen.fill(&petals, c, 0.16);
+    // The window, and everybody else who is awake.
+    let (w, y, h) = (605.0, 120.0, 330.0);
+    let x = (WIDE - w) / 2.0 + dice.from(-20.0, 20.0);
+    pen.fill(&[rect(x - 14.0, y - 14.0, w + 28.0, h + 28.0)], frame, 1.0);
+    pen.fade(&[rect(x, y, w, h)], mix(a, BLACK, 0.3), mix(b, a, 0.35));
+    let mut at = x;
+    while at < x + w - 4.0 {
+        let (bw, top) = (dice.from(60.0, 120.0).min(x + w - at), y + dice.from(70.0, 190.0));
+        pen.fill(&[rect(at, top, bw, y + h - top)], mix(a, BLACK, dice.from(0.3, 0.5)), 1.0);
+        let (mut lit, mut dark) = (vec![], vec![]);
+        for column in 0..(((bw - 8.0) / 14.0) as i32).max(1) {
+            for row in 0..((y + h - top - 10.0) / 17.0) as i32 {
+                let pane = rect(at + 7.0 + column as f64 * 14.0, top + 9.0 + row as f64 * 17.0, 7.0, 8.0);
+                if dice.is(lights) { lit.push(pane) } else { dark.push(pane) }
+            }
+        }
+        pen.fill(&dark, mix(a, BLACK, 0.6), 1.0);
+        pen.fill(&lit, c, 0.85);
+        at += bw;
+    }
+    pen.line(&[vec![(x + w * 0.64, y), (x + w * 0.64, y + h)], vec![(x, y + 84.0), (x + w * 0.64, y + 84.0)]], frame, 11.0, 1.0);
+    pen.fill(&[rect(x - 30.0, y + h + 12.0, w + 60.0, 16.0)], mix(frame, WHITE, 0.12), 1.0);
+    // Lace curtains, pulled aside.
+    for side in [-1.0, 1.0] {
+        let edge = if side < 0.0 { x - 24.0 } else { x + w + 24.0 };
+        let inner = edge - side * w * 0.32;
+        let mut lace = vec![(edge, y - 30.0), (inner, y - 30.0)];
+        lace.extend(along(8, |t| (inner + (edge - side * 34.0 - inner) * t * t, y - 30.0 + t * (h + 10.0))));
+        lace.push((edge, y + h - 20.0));
+        pen.fill(&[lace], mix(c, WHITE, 0.7), 0.22);
+    }
+    pen.line(&[vec![(x - 46.0, y - 32.0), (x + w + 46.0, y - 32.0)]], wood, 7.0, 1.0);
+    // A plant that lives on tea leaves.
+    let (pot, sill) = (x + w * dice.from(0.72, 0.86), y + h + 12.0);
+    let leaves: Vec<Line> = (0..11).map(|_| { let (angle, far) = (dice.from(-2.7, -0.4), dice.from(26.0, 62.0)); oval(pot + angle.cos() * far * 0.7, sill - 38.0 + angle.sin() * far, 13.0, 6.0, angle) }).collect();
+    pen.fill(&leaves, mix(Color::hex(0x6f9a6a, 1.0), b, 0.4), 1.0);
+    pen.fill(&[vec![(pot - 22.0, sill - 38.0), (pot + 22.0, sill - 38.0), (pot + 15.0, sill), (pot - 15.0, sill)]], mix(wood, c, 0.3), 1.0);
+    // The lamp under its cloth shade, and its circle of light.
+    let lamp = WIDE * dice.from(0.42, 0.58);
+    for ring in 0..10 {
+        pen.fill(&[oval(lamp, 640.0, 400.0 - ring as f64 * 36.0, 260.0 - ring as f64 * 23.0, 0.0)], c, 0.034);
+    }
+    pen.line(&[vec![(lamp, 0.0), (lamp, 520.0)]], mix(a, BLACK, 0.5), 3.0, 1.0);
+    pen.fade(&[vec![(lamp - 26.0, 520.0), (lamp + 26.0, 520.0), (lamp + 92.0, 588.0), (lamp - 92.0, 588.0)]], c, mix(c, WHITE, 0.4));
+    pen.line(&(0..=22).map(|n| { let x = lamp - 90.0 + n as f64 * 180.0 / 22.0; vec![(x, 588.0), (x, 602.0)] }).collect::<Vec<_>>(), mix(c, BLACK, 0.2), 2.0, 1.0);
+    // The table, in its oilcloth.
+    pen.fill(&[rect(0.0, 770.0, WIDE, 130.0)], mix(mix(c, WHITE, 0.45), b, 0.35), 1.0);
+    let checks: Vec<Line> = (0..48).flat_map(|n| (0..4).map(move |row| (n, row))).filter(|(n, row)| (n + row) % 2 == 0).map(|(n, row)| rect(n as f64 * 34.0, 770.0 + row as f64 * 34.0, 34.0, 34.0)).collect();
+    pen.fill(&checks, mix(b, c, 0.2), 0.5);
+    pen.fill(&[rect(0.0, 764.0, WIDE, 9.0)], mix(mix(c, WHITE, 0.6), b, 0.25), 1.0);
+    // Tea in a glass with a metal holder. The spoon stays in.
+    let (tea, metal) = (lamp - 78.0, mix(WHITE, b, 0.35));
+    pen.line(&[vec![(tea + 9.0, 768.0), (tea + 25.0, 676.0)]], mix(WHITE, b, 0.25), 3.5, 1.0);
+    pen.fill(&[rect(tea - 19.0, 700.0, 38.0, 92.0)], WHITE, 0.2);
+    pen.fill(&[rect(tea - 17.0, 716.0, 34.0, 74.0)], mix(Color::hex(0xb4501e, 1.0), c, 0.25), 0.92);
+    pen.line(&[rect(tea - 22.0, 742.0, 44.0, 52.0), oval(tea + 32.0, 766.0, 13.0, 17.0, 0.0)], metal, 5.0, 1.0);
+    pen.fill(&(0..4).map(|n| gem(tea - 13.5 + n as f64 * 9.0, 768.0, 4.0, 15.0)).collect::<Vec<_>>(), metal, 1.0);
+    for n in [0.0, 1.0] {
+        pen.line(&[along(12, |t| (tea - 8.0 + n * 13.0 + (t * 6.0 + n).sin() * 6.0, 690.0 - t * 62.0))], WHITE, 3.0, 0.13);
+    }
+    // The kettle, enamelled, with a poppy on it.
+    let (pan, enamel) = (lamp + 82.0, mix(b, WHITE, 0.35));
+    pen.fill(&[vec![(pan - 46.0, 742.0), (pan - 86.0, 706.0), (pan - 76.0, 700.0), (pan - 38.0, 722.0)]], mix(enamel, BLACK, 0.12), 1.0);
+    pen.line(&[along(16, |t| (pan - (t * PI).cos() * 44.0, 716.0 - (t * PI).sin() * 62.0))], mix(a, BLACK, 0.4), 7.0, 1.0);
+    pen.fade(&[vec![(pan - 40.0, 704.0), (pan + 40.0, 704.0), (pan + 60.0, 796.0), (pan - 60.0, 796.0)]], enamel, mix(enamel, BLACK, 0.25));
+    pen.fill(&[rect(pan - 42.0, 698.0, 84.0, 8.0), oval(pan, 691.0, 8.0, 8.0, 0.0)], mix(a, BLACK, 0.4), 1.0);
+    pen.fill(&[oval(pan - 9.0, 748.0, 13.0, 12.0, 0.0), oval(pan + 10.0, 746.0, 13.0, 12.0, 0.0), oval(pan, 758.0, 13.0, 11.0, 0.0)], mix(Color::hex(0xd2453a, 1.0), c, 0.2), 1.0);
+    pen.fill(&[oval(pan, 750.0, 5.0, 5.0, 0.0)], mix(a, BLACK, 0.5), 1.0);
+    pen.0
+}
+
+/// The last one went at 23:40, says a woman who is also waiting.
+fn bus_stop(dice: &mut Dice, a: Color, b: Color, c: Color) -> String {
+    let mut pen = Pen::default();
+    pen.fade(&[rect(0.0, 0.0, WIDE, 900.0)], a, mix(b, c, 0.22));
+    for _ in 0..110 {
+        let (x, y, solid) = (dice.from(0.0, WIDE), dice.from(0.0, 420.0), dice.from(0.1, 0.5));
+        pen.fill(&[gem(x, y, 1.3, 1.3)], WHITE, solid);
+    }
+    for (base, up, part) in [(640.0, 40.0, 0.35), (668.0, 22.0, 0.55)] {
+        let mut hills = vec![(0.0, 760.0)];
+        for n in 0..=10 { hills.push((n as f64 / 10.0 * WIDE, base - dice.from(0.0, up))) }
+        hills.push((WIDE, 760.0));
+        pen.fill(&[hills], mix(b, a, part), 1.0);
+    }
+    // Wires on their way to somewhere else.
+    let (steel, apart, first) = (mix(a, BLACK, 0.35), 260.0, dice.from(20.0, 90.0));
+    for n in -1..=7 {
+        let x = first + n as f64 * apart;
+        pen.line(&[vec![(x - 17.0, 676.0), (x, 470.0), (x + 17.0, 676.0)], vec![(x - 11.0, 610.0), (x + 11.0, 610.0)], vec![(x - 34.0, 500.0), (x + 34.0, 500.0)], vec![(x - 26.0, 524.0), (x + 26.0, 524.0)]], steel, 2.2, 1.0);
+        let wires = [(-34.0, 500.0), (34.0, 500.0), (-26.0, 524.0), (26.0, 524.0)].map(|(arm, up)| along(12, |t| (x + arm + t * apart, up + (t * PI).sin() * 34.0)));
+        pen.line(&wires, steel, 0.9, 1.0);
+    }
+    let ground = mix(b, a, 0.6);
+    pen.fade(&[rect(0.0, 676.0, WIDE, 224.0)], ground, mix(ground, BLACK, 0.3));
+    pen.fill(&[vec![(0.0, 822.0), (WIDE, 806.0), (WIDE, 868.0), (0.0, 888.0)]], mix(a, BLACK, 0.4), 1.0);
+    pen.line(&(0..18).map(|n| { let x = 10.0 + n as f64 * 90.0; vec![(x, 855.0 - x / WIDE * 18.0), (x + 44.0, 855.0 - (x + 44.0) / WIDE * 18.0)] }).collect::<Vec<_>>(), mix(c, WHITE, 0.3), 4.0, 0.55);
+    // Concrete that wanted to be a wave, with a mosaic nobody ordered twice.
+    let (w, floor, roof, stone) = (330.0, 796.0, 560.0, mix(mix(c, WHITE, 0.4), b, 0.42));
+    let x = (WIDE - w) / 2.0 + dice.from(-14.0, 14.0);
+    pen.fill(&[rect(x - 14.0, floor, w + 28.0, 16.0)], mix(stone, BLACK, 0.4), 1.0);
+    pen.fill(&[rect(x + 14.0, roof, w - 28.0, floor - roof)], mix(stone, BLACK, 0.34), 1.0);
+    let size = 11.0;
+    let (columns, rows) = (((w - 36.0) / size) as i32, ((floor - roof - 60.0) / size) as i32);
+    let (middle, sun) = (columns as f64 / 2.0, dice.from(0.42, 0.6) * rows as f64);
+    let tones = [c, mix(c, Color::hex(0xe04a34, 1.0), 0.6), mix(b, WHITE, 0.35), mix(b, Color::hex(0x3f8fd0, 1.0), 0.55), mix(stone, WHITE, 0.4)];
+    let mut tiles: [Vec<Line>; 5] = Default::default();
+    for column in 0..columns {
+        for row in 0..rows {
+            let (dx, dy) = (column as f64 + 0.5 - middle, row as f64 + 0.5 - sun);
+            let (far, ray) = (dx.hypot(dy), ((dy.atan2(dx) + PI) / TAU * 24.0) as i32 % 2 == 0);
+            let mut tone = if far < 3.4 { 0 } else if far < 4.6 { 1 } else if ray && far < 11.0 { 0 } else { 3 };
+            if row as f64 > rows as f64 - 3.0 + (column as f64 * 0.8).sin() * 1.2 { tone = 2 }
+            if dice.is(0.07) { tone = 4 }
+            // Some of them fell off.
+            if !dice.is(0.05) { tiles[tone].push(rect(x + 18.0 + column as f64 * size, roof + 26.0 + row as f64 * size, size - 1.4, size - 1.4)) }
+        }
+    }
+    for (tone, all) in tiles.iter().enumerate() { pen.fill(all, tones[tone], 1.0) }
+    for side in [x, x + w - 22.0] { pen.fade(&[rect(side, roof - 6.0, 22.0, floor - roof + 6.0)], stone, mix(stone, BLACK, 0.3)) }
+    let mut waves = along(30, |t| (x - 26.0 + t * (w + 52.0), roof - 14.0 - (t * PI * 3.0).sin().abs() * 40.0));
+    waves.extend([(x + w + 26.0, roof + 6.0), (x - 26.0, roof + 6.0)]);
+    pen.fade(&[waves], mix(stone, WHITE, 0.15), mix(stone, BLACK, 0.1));
+    pen.fill(&[rect(x + 34.0, 752.0, w - 68.0, 9.0), rect(x + w * 0.2 - 5.0, 760.0, 10.0, 36.0), rect(x + w * 0.5 - 5.0, 760.0, 10.0, 36.0), rect(x + w * 0.8 - 5.0, 760.0, 10.0, 36.0)], mix(a, BLACK, 0.45), 1.0);
+    // The sign, and one lamp for the whole road.
+    let sign = x + w + 30.0;
+    pen.line(&[vec![(sign, 812.0), (sign, 610.0)]], steel, 5.0, 1.0);
+    pen.fill(&[rect(sign - 21.0, 594.0, 42.0, 52.0)], a, 1.0);
+    pen.fill(&[rect(sign - 19.0, 596.0, 38.0, 48.0)], c, 1.0);
+    pen.fill(&[rect(sign - 11.0, 606.0, 22.0, 17.0), rect(sign - 9.0, 623.0, 5.0, 5.0), rect(sign + 4.0, 623.0, 5.0, 5.0)], a, 1.0);
+    let pole = x - 24.0;
+    for ring in 0..10 { let r = 230.0 - ring as f64 * 22.0; pen.fill(&[oval(pole + 62.0, 470.0, r, r, 0.0)], c, 0.032) }
+    pen.fill(&[oval(pole + 62.0, 806.0, 170.0, 15.0, 0.0)], c, 0.18);
+    pen.line(&[vec![(pole, 816.0), (pole, 480.0), (pole + 5.0, 466.0), (pole + 20.0, 460.0), (pole + 58.0, 460.0)]], steel, 5.0, 1.0);
+    _ = write!(pen.0, "<rect x='{:.0}' y='458' width='30' height='7' rx='3' fill='{}' class='lamp early'/>", pole + 46.0, mix(c, WHITE, 0.4));
+    // Grass that comes through everything.
+    let grass: Vec<Line> = (0..320).map(|_| { let (x, y, tall) = (dice.from(0.0, WIDE), dice.from(884.0, 902.0), dice.from(10.0, 40.0)); vec![(x, y), (x + dice.from(-9.0, 9.0), y - tall)] }).collect();
+    pen.line(&grass, mix(a, BLACK, 0.55), 1.7, 1.0);
+    pen.0
+}
+
+/// Every child in this yard has been to space and is back for dinner.
+fn courtyard(dice: &mut Dice, a: Color, b: Color, c: Color, lights: f64) -> String {
+    let mut pen = Pen::default();
+    pen.fade(&[rect(0.0, 0.0, WIDE, 900.0)], mix(a, b, 0.2), mix(c, b, 0.45));
+    // Two blocks close to the eye, so the sky is only a piece.
+    let places = [(-10.0, WIDE + 20.0, dice.from(400.0, 450.0), 30.0, 0.35), (-10.0, WIDE * 0.3, dice.from(150.0, 220.0), 44.0, 0.55), (WIDE * 0.76, WIDE * 0.24 + 10.0, dice.from(190.0, 270.0), 44.0, 0.62)];
+    for (x, w, top, cell, part) in places {
+        let wall = mix(b, a, part);
+        let (columns, floors) = (((w / cell) as i32).max(1), ((770.0 - top) / (cell * 1.15)) as i32);
+        let one = w / columns as f64;
+        pen.fade(&[rect(x, top, w, 780.0 - top)], wall, mix(wall, BLACK, 0.18));
+        pen.fill(&[rect(x, top - 9.0, w, 9.0)], mix(wall, BLACK, 0.35), 1.0);
+        let (mut seams, mut dark, mut lit, mut rails) = (vec![], vec![], vec![], vec![]);
+        for floor in 0..floors {
+            let y = top + floor as f64 * cell * 1.15;
+            seams.push(vec![(x, y), (x + w, y)]);
+            for column in 0..columns {
+                let left = x + column as f64 * one;
+                let pane = rect(left + one * 0.22, y + cell * 0.26, one * 0.56, cell * 0.56);
+                if dice.is(lights) { lit.push(pane) } else { dark.push(pane) }
+                if column % 3 == 1 { rails.push(rect(left + one * 0.06, y + cell * 0.64, one * 0.88, cell * 0.42)) }
+            }
+        }
+        for column in 1..columns { let at = x + column as f64 * one; seams.push(vec![(at, top), (at, 780.0)]) }
+        pen.line(&seams, mix(wall, BLACK, 0.25), 1.2, 1.0);
+        pen.fill(&dark, mix(a, BLACK, 0.25), 1.0);
+        pen.fill(&lit, mix(c, WHITE, 0.25), 1.0);
+        pen.fill(&rails, mix(wall, WHITE, 0.1), 1.0);
+    }
+    // Poplars older than the houses.
+    for at in [0.34, 0.7] {
+        let (x, tall) = (WIDE * at + dice.from(-12.0, 12.0), dice.from(300.0, 380.0));
+        pen.fill(&[rect(x - 5.0, 720.0, 10.0, 70.0)], mix(a, BLACK, 0.5), 1.0);
+        let crown: Vec<Line> = (0..26).map(|n| { let t = n as f64 / 26.0; oval(x + dice.from(-14.0, 14.0), 740.0 - t * tall, 30.0 * ((t * 0.86 + 0.12) * PI).sin() + 5.0, 25.0, 0.0) }).collect();
+        pen.fill(&crown, mix(Color::hex(0x4f7350, 1.0), a, 0.5), 1.0);
+    }
+    let sand = mix(c, b, 0.5);
+    pen.fade(&[rect(0.0, 772.0, WIDE, 128.0)], mix(sand, a, 0.35), mix(sand, a, 0.6));
+    pen.fill(&[oval(WIDE / 2.0, 836.0, 250.0, 32.0, 0.0)], mix(sand, WHITE, 0.12), 1.0);
+    // The rocket. Climb inside, mind the paint.
+    let x = WIDE / 2.0 + dice.from(-24.0, 24.0);
+    let (red, blue, yellow) = (mix(Color::hex(0xd8432f, 1.0), c, 0.12), mix(Color::hex(0x3d78b8, 1.0), b, 0.2), mix(c, Color::hex(0xffd24a, 1.0), 0.6));
+    let half = |y: f64| if y < 420.0 { (y - 330.0).max(0.0) * 0.5 } else if y < 560.0 { 45.0 + (y - 420.0) * 0.13 } else if y < 690.0 { 63.0 - (y - 560.0) * 0.08 } else { 52.6 };
+    pen.fill(&[oval(x, 838.0, 130.0, 13.0, 0.0)], BLACK, 0.25);
+    for side in [-1.0, 1.0] {
+        pen.line(&[vec![(x + side * 50.0, 660.0), (x + side * 112.0, 780.0), (x + side * 112.0, 836.0)], vec![(x + side * 54.0, 740.0), (x + side * 112.0, 800.0)], vec![(x + side * 80.0, 718.0), (x + side * 80.0, 764.0)]], red, 7.0, 1.0);
+    }
+    for (n, rib) in [-1.0, -0.62, 0.0, 0.62, 1.0].into_iter().enumerate() {
+        pen.line(&[(0..=41).map(|s| { let y = 330.0 + s as f64 * 12.0; (x + half(y) * rib, y) }).collect()], if n % 2 == 0 { blue } else { yellow }, 5.5, 1.0);
+    }
+    for n in 0..10 {
+        let y = 384.0 + n as f64 * 48.0;
+        pen.line(&[along(12, |t| (x - (t * PI).cos() * half(y), y + (t * PI).sin() * 7.0))], [red, yellow, blue][n % 3], 5.0, 1.0);
+    }
+    pen.fill(&[gem(x, 322.0, 9.0, 22.0)], red, 1.0);
+    pen.line(&[oval(x, 500.0, 19.0, 19.0, 0.0)], mix(WHITE, c, 0.3), 6.0, 1.0);
+    // Where carpets are beaten, and two halves of tyres as swans.
+    let (rack, bar) = (if x > WIDE / 2.0 { WIDE * 0.12 } else { WIDE * 0.76 }, 90.0);
+    pen.line(&[vec![(rack, 830.0), (rack, 716.0), (rack + bar, 716.0), (rack + bar, 830.0)]], mix(a, BLACK, 0.4), 6.0, 1.0);
+    pen.fill(&[rect(rack + bar * 0.16, 713.0, bar * 0.68, 79.0)], mix(red, a, 0.25), 1.0);
+    pen.fill(&[gem(rack + bar / 2.0, 752.0, bar * 0.22, 26.0)], yellow, 1.0);
+    for n in 0..21 {
+        let tyre = 34.0 + n as f64 * 74.0;
+        pen.line(&[along(12, |t| (tyre - (t * PI).cos() * 22.0, 884.0 - (t * PI).sin() * 22.0))], [mix(WHITE, b, 0.2), mix(red, a, 0.2), mix(yellow, a, 0.2)][n % 3], 9.0, 1.0);
+    }
+    pen.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,6 +569,7 @@ mod tests {
             for seed in [0.0, 1.0, 42.0, -3.0] {
                 let back = Backdrop { scene, seed, ..Backdrop::default() };
                 let picture = draw(&back);
+                if let Ok(folder) = std::env::var("SCENES") { std::fs::write(format!("{folder}/pc-{scene:?}-{seed}.svg"), &picture).unwrap() }
                 assert_eq!(picture, draw(&back));
                 assert!(picture.len() > 1500 && picture.len() < 700_000 && !picture.contains("NaN"), "{scene:?} {}", picture.len());
                 for tag in ["path", "rect", "circle"] {

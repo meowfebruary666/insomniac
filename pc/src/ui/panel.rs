@@ -276,7 +276,7 @@ fn BackFields(path: String, back: Backdrop) -> Element {
     let used = move |key: &str| match key {
         "color" => true,
         "scene" | "seed" => kind == BackKind::scene,
-        "lights" => kind == BackKind::scene && back.scene == Scene::blocks,
+        "lights" => kind == BackKind::scene && matches!(back.scene, Scene::blocks | Scene::courtyard | Scene::kitchen),
         "color2" | "color3" => !matches!(kind, BackKind::color | BackKind::file | BackKind::pattern),
         "fromCover" => !matches!(kind, BackKind::cover | BackKind::file),
         "angle" => matches!(kind, BackKind::gradient | BackKind::cover),
