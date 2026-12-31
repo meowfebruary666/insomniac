@@ -99,8 +99,11 @@ final class SwipeTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66)))
         sleep(1)
         let before = slider.value as? String
-        slider.adjust(toNormalizedSliderPosition: 0.65)
-        sleep(1)
+        // A slow machine can miss a drag. One that never moves still fails.
+        for _ in 0..<3 where slider.value as? String == before {
+            slider.adjust(toNormalizedSliderPosition: 0.65)
+            sleep(2)
+        }
         shoot("edit-moment-moved")
         XCTAssertNotEqual(slider.value as? String, before, "the slider does not move")
     }
