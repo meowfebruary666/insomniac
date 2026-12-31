@@ -27,7 +27,7 @@ struct WidgetBody: View {
         case .shape: Color.clear
         case .calendar: CalendarWidget(widget: widget)
         case .gauge: GaugeWidget(widget: widget)
-        case .toy: ToyWidget(widget: widget)
+        case .terminal: TerminalWidget(widget: widget)
         }
     }
 }
@@ -134,6 +134,7 @@ private struct SongsWidget: View {
                     }
                 }
                 .padding(.horizontal, max(0, pad - 6)).padding(.bottom, 12)
+                if list == .search, !rows.isEmpty, !music.rest.isEmpty { more.padding(.bottom, 14) }
             }
             .scrollIndicators(.hidden)
             // A list that fits lets the swipe through to the pages.
@@ -143,13 +144,32 @@ private struct SongsWidget: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    private var more: some View {
+        let look = widget.options.buttons["more"] ?? ButtonLook()
+        return Group {
+            if !look.hidden {
+                Button { Task { await music.searchMore() } } label: {
+                    HStack(spacing: 8) {
+                        if music.searching { ProgressView().tint(style.icon) } else { Glyph(name: look.symbol ?? "plus.magnifyingglass", size: 15) }
+                        Words(widget: widget, part: "more", text: music.words(music.searching ? .searching : .searchMore), size: 15, color: look.color?.color ?? style.icon).fixedSize()
+                    }
+                    .foregroundStyle(look.color?.color ?? style.icon)
+                    .padding(.horizontal, 18).frame(minHeight: 40 * look.size)
+                    .modifier(Backing(material: look.finish ?? .none, tint: look.fill?.color ?? .clear, shape: AnyShape(.capsule)))
+                    .overlay { if let border = look.border { Capsule().strokeBorder(border.color, lineWidth: look.borderWidth) } }
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(Press()).disabled(music.searching)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
     private var filter: some View {
         Menu {
-            Button("both") { music.only = nil }
-            ForEach(Source.allCases) { source in Button(source.name) { music.only = source } }
+            ForEach(Only.allCases) { one in Button(one.name) { music.only = one } }
         } label: {
             HStack(spacing: 4) {
-                Words(widget: widget, part: "filter", text: music.only?.name ?? "both", size: 14, color: style.dim)
+                Words(widget: widget, part: "filter", text: music.only.name, size: 14, color: style.dim)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(style.icon.opacity(0.7))
             }
             .frame(minHeight: 32).contentShape(.rect)
@@ -191,7 +211,7 @@ private struct SongRow: View {
                     if options.showArt, !options.artRight { art(side) }
                     VStack(alignment: .leading, spacing: 2) {
                         Words(widget: widget, part: "title", text: track.title, size: 16, weight: 0.23, titled: true, color: color)
-                        Words(widget: widget, part: "artist", text: track.artist, size: 14, color: style.dim)
+                        Words(widget: widget, part: "artist", text: track.byline, size: 14, color: style.dim)
                     }
                     Spacer(minLength: 0)
                     Words(widget: widget, part: "time", text: track.preview ? "preview" : clock(track.duration), size: 13, color: style.dim).monospacedDigit()
@@ -291,7 +311,7 @@ private struct SongCard: View {
                 Art(address: track.art).aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: options.artRadius ?? 10))
                 if options.rows == .cards {
                     Words(widget: widget, part: "title", text: track.title, size: 14, weight: 0.23, titled: true, color: on ? style.accent.color : nil)
-                    Words(widget: widget, part: "artist", text: track.artist, size: 12, color: style.dim)
+                    Words(widget: widget, part: "artist", text: track.byline, size: 12, color: style.dim)
                 }
             }
             .padding(options.rows == .cards || on ? 5 : 0).contentShape(.rect)

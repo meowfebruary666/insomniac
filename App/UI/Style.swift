@@ -61,13 +61,22 @@ extension EnvironmentValues {
 
 @MainActor
 enum Fonts {
-    static let designs = ["system", "rounded", "serif", "mono"]
+    static let designs = ["system", "rounded", "serif", "mono", "iosevka"]
     static let families = UIFont.familyNames.sorted()
     private static let known = Set(families)
 
     static func label(_ name: String) -> String {
         name.hasPrefix("file:") ? (Files.family(ofFont: String(name.dropFirst(5))) ?? "my font") : name
     }
+    /// The terminal's font, for everything else. Its letters come in three files, which stand in for each other.
+    private static let iosevka: UIFontDescriptor? = {
+        let parts = ["iosevka-latin", "iosevka-cyrillic", "iosevka-extra"].compactMap { name -> UIFontDescriptor? in
+            guard let url = Bundle.main.url(forResource: name, withExtension: "woff2"), let data = try? Data(contentsOf: url),
+                  let found = CTFontManagerCreateFontDescriptorFromData(data as CFData) else { return nil }
+            return found as UIFontDescriptor
+        }
+        return parts.first?.addingAttributes([.cascadeList: Array(parts.dropFirst())])
+    }()
     /// `weight` runs from -0.8 (thin) to 0.62 (black), 0 is regular.
     static func make(_ name: String, _ size: Double, _ weight: Double) -> Font {
         let weight = UIFont.Weight(min(0.62, max(-0.8, weight)))
@@ -76,10 +85,11 @@ enum Fonts {
         case "system": .default
         case "rounded": .rounded
         case "serif": .serif
-        case "mono": .monospaced
+        case "mono", "monospaced": .monospaced
         default: nil
         }
         if let design { return Font(plain.fontDescriptor.withDesign(design).map { UIFont(descriptor: $0, size: size) } ?? plain) }
+        if name == "iosevka" { return iosevka.map { Font(UIFont(descriptor: $0, size: size)) } ?? make("mono", size, Double(weight.rawValue)) }
         let family = label(name)
         guard known.contains(family) || name.hasPrefix("file:") else { return Font(plain) }
         let descriptor = UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: weight]])

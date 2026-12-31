@@ -368,56 +368,16 @@ struct FetchWidget: View {
         if look.font == nil, widget.look.font == nil { look.font = "monospaced" }
         return look
     }
-    private func parts(_ date: Date) -> [String: String] {
-        let layout = studio.layout, level = UIDevice.current.batteryLevel
-        return ["colours": layout.palette.name, "tiling": layout.pages[studio.deskIndex].tile.kind.name, "font": Fonts.label(layout.theme.titleFont), "song": music.track?.title ?? "nothing",
+    private func parts(_ date: Date) -> [String: String] { studio.facts(music, date) }
+}
+
+extension Studio {
+    /// What can be filled into texts, like {song} or {memory}.
+    func facts(_ music: Music, _ date: Date = .now) -> [String: String] {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let level = UIDevice.current.batteryLevel, page = layout.pages[deskIndex]
+        return ["colours": layout.palette.name, "tiling": page.tile.kind.name, "font": Fonts.label(layout.theme.titleFont), "song": music.track?.title ?? "nothing",
                 "artist": music.track?.artist ?? "nobody", "liked": String(music.liked.count), "battery": level < 0 ? "–" : "\(Int(level * 100))%", "time": date.formatted(date: .omitted, time: .shortened),
-                "widgets": String(layout.widgets.count), "ios": UIDevice.current.systemVersion, "page": layout.pages[studio.deskIndex].name]
-    }
-}
-
-// MARK: - Toys
-
-/// Falling letters, pipes, a bonsai and the rest. The same drawings as in the computer app.
-struct ToyWidget: View {
-    let widget: Widget
-    @Environment(Music.self) private var music
-    @Environment(\.style) private var style
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        let o = widget.options
-        let text = o.toyText.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "<", with: "&lt;")
-        let first = Config.hex(o.toyColor ?? style.accent), second = Config.hex(o.toyColor2 ?? RGBA(style.text))
-        ToyView(page: """
-        <!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><style>html,body,canvas,#app{margin:0;width:100%;height:100%;display:block;overflow:hidden}</style>
-        <div id=app style="--beat: \(music.playing ? "running" : "paused")"><canvas class=toy style="color:\(first);caret-color:\(second)" data-kind="\(o.toy.rawValue)" data-size="\(o.toySize)" data-speed="\(still ? 0 : o.toySpeed)" data-text="\(text)" data-music="\(o.toyMusic)"></canvas></div>
-        """, plays: music.playing)
-        .padding(6 * widget.look.padding).accessibilityHidden(true).allowsHitTesting(false)
-    }
-}
-private struct ToyView: UIViewRepresentable {
-    let page: String
-    let plays: Bool
-    private static let script = Bundle.main.url(forResource: "toys", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-
-    final class Known { var page = "" }
-    func makeCoordinator() -> Known { Known() }
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.isOpaque = false
-        view.backgroundColor = .clear
-        view.scrollView.backgroundColor = .clear
-        view.isUserInteractionEnabled = false
-        return view
-    }
-    func updateUIView(_ view: WKWebView, context: Context) {
-        // Whether music plays only changes one property, so the drawing does not start over.
-        let same = page.replacingOccurrences(of: "--beat: running", with: "--beat: paused")
-        if context.coordinator.page != same {
-            context.coordinator.page = same
-            view.loadHTMLString(page + "<script>" + Self.script + "</script>", baseURL: nil)
-        } else { view.evaluateJavaScript("document.getElementById('app')?.style.setProperty('--beat', '\(plays ? "running" : "paused")')") }
+                "widgets": String(layout.widgets.count), "ios": UIDevice.current.systemVersion, "page": page.name, "cpu": System.processor(), "memory": System.memory(), "disk": System.disk()]
     }
 }

@@ -8,7 +8,7 @@ There is also a [version for PC](pc/README.md), written in Rust.
 
 Tap the plus, or hold two fingers anywhere. Drag widgets to move them, drag the corner to resize, tap one to change it.
 
-- **Widgets:** search bar, song list, library bar, mini player, cover, title, lyrics, play buttons, single buttons, progress, volume, text, pictures and videos, clock, calendar, gauges, dancing bars, a terminal greeting, terminal toys (falling letters, pipes, bonsai, fire and more), a cat, empty boxes, panels and docks, your own HTML.
+- **Widgets:** search bar, song list, library bar, mini player, cover, title, lyrics, play buttons, single buttons, progress, volume, text, pictures and videos, clock, calendar, gauges, dancing bars, a neofetch-style page, a terminal (songs, lyrics, covers and settings as text, and the usual Unix tools), a cat, empty boxes, panels and docks, your own HTML.
 - **Every widget, or all at once, or one sort at a time:** colours, glass, gradients, patterns, corners, outlines like arrows and tickets, up to three borders in ten styles, shadows, glow, title bar, tilt, slant, font, size, and another look while music plays.
 - **Every button:** symbol (or emoji) and words, colours, glass, shape, border, size, and other looks while pressed or on.
 - **Every piece of text:** wording, colour, gradient, outline, glow, font, size, boldness, spacing, box, and what happens when it is too long.

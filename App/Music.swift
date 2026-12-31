@@ -29,7 +29,9 @@ final class Music {
     private(set) var standIn: Track?
     private(set) var message: String?
     var shelf = Library.recent
-    var only: Source?
+    var only = Only.everything
+    /// Where the search goes on.
+    private(set) var rest = Search.Rest()
     /// The user's own wording for app messages.
     var wording: [String: String] = [:]
     var habits = Habits()
@@ -93,7 +95,7 @@ final class Music {
     func rows(in library: Library) -> [Row] {
         func plain(_ tracks: [Track]) -> [Row] { tracks.map { Row(id: $0.id, track: $0) } }
         switch library {
-        case .search: return plain(only == nil ? found : found.filter { $0.source == only })
+        case .search: return plain(found.filter(only.fits))
         case .liked: return plain(liked)
         case .recent: return plain(recent)
         case .queue: return queue.upcoming.map { Row(id: $0.id.uuidString, track: $0.track, entry: $0.id) }
@@ -112,17 +114,34 @@ final class Music {
         let mine = searchRun
         shelf = .search
         searching = true
+        rest = Search.Rest()
         note = ""
         let result = await Search.both(query, youtube: habits.youtube, soundcloud: habits.soundcloud)
         guard mine == searchRun else { return }
         searching = false
-        found = result.tracks
+        found = result.tracks.filter(habits.uploads.fits)
+        rest = result.rest
         for source in Source.allCases {
             if let first = found.first(where: { $0.source == source }) { engine.warm(first) }
         }
         if !result.failed.isEmpty, result.failed.count == [habits.youtube, habits.soundcloud].filter({ $0 }).count { note = words(.offline) }
         else if let failed = result.failed.first { note = words(.sourceDown, ["source": failed.name]) }
         else if found.isEmpty { note = words(.nothingFound, ["search": query]) }
+    }
+
+    /// The next songs of the same search. Says how many were new.
+    @discardableResult func searchMore() async -> Int {
+        guard !rest.isEmpty, !searching else { return 0 }
+        let mine = searchRun
+        searching = true
+        let result = await Search.more(rest)
+        guard mine == searchRun else { return 0 }
+        searching = false
+        if let failed = result.failed.first { say(.sourceDown, ["source": failed.name]) }
+        rest = result.rest
+        let known = Set(found.map(\.id)), new = result.tracks.filter { habits.uploads.fits($0) && !known.contains($0.id) }
+        found += new
+        return new.count
     }
 
     // MARK: Playing

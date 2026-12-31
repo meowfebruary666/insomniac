@@ -343,7 +343,7 @@ struct Motion: Codable, Equatable {
 
 enum ButtonAction: String, Codable, CaseIterable, Identifiable {
     case play, next, back, forward, rewind, shuffle, `repeat`, like, surprise, sleep
-    case search, liked, recent, queue, emptyQueue
+    case search, more, liked, recent, queue, emptyQueue
     case page, nextPage, previousPage, home, overview, drawer, nextWidget, previousWidget, zoomIn, zoomOut
     case tiling, theme, scheme, paint, desktop, moves, picture, setup, widget, set, swap, undo, message, customise
     var id: Self { self }
@@ -376,6 +376,7 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .surprise: "play a random liked song"
         case .sleep: "stop the music after a while"
         case .search: "show search results"
+        case .more: "search more"
         case .liked: "show liked songs"
         case .recent: "show recently played"
         case .queue: "show up next"
@@ -417,6 +418,7 @@ enum ButtonAction: String, Codable, CaseIterable, Identifiable {
         case .like: "heart"
         case .surprise: "dice.fill"
         case .sleep: "moon.zzz.fill"
+        case .more: "plus.magnifyingglass"
         case .emptyQueue: "text.badge.minus"
         case .page: "arrow.right"
         case .nextPage: "chevron.right"
@@ -591,6 +593,13 @@ struct Habits: Codable, Equatable {
     var tap = Tap.from
     var youtube = true
     var soundcloud = true
+    /// Whose uploads SoundCloud is searched for.
+    enum Uploads: String, Choice {
+        case everyone, artists, fans
+        static let said = ["artists": "artists only", "fans": "everybody else only"]
+        func fits(_ track: Track) -> Bool { track.source == .youtube || self == .everyone || (self == .artists) == (track.by == nil) }
+    }
+    var uploads = Uploads.everyone
     /// Play another upload by the artist when a song cannot be played here.
     var otherUploads = true
     /// After those, anybody's upload of the very same recording.

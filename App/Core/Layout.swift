@@ -138,10 +138,10 @@ struct TouchEffect: Codable, Equatable {
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case search, songs, player, cover, title, lyrics, controls, button, seek, volume, shelf
     case text, picture, clock, cat, panel, code
-    case bars, fetch, shape, calendar, gauge, toy
+    case bars, fetch, shape, calendar, gauge, terminal
     var id: Self { self }
 
-    var isMusic: Bool { ![.text, .picture, .clock, .cat, .panel, .code, .fetch, .shape, .calendar, .gauge, .toy].contains(self) }
+    var isMusic: Bool { ![.text, .picture, .clock, .cat, .panel, .code, .fetch, .shape, .calendar, .gauge, .terminal].contains(self) }
     var name: String {
         switch self {
         case .search: "search bar"
@@ -157,7 +157,6 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .panel: "panel or dock"
         case .bars: "dancing bars"
         case .shape: "empty box"
-        case .toy: "terminal toy"
         default: rawValue
         }
     }
@@ -185,7 +184,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .shape: "square.dashed"
         case .calendar: "calendar"
         case .gauge: "gauge.with.needle"
-        case .toy: "sparkles.tv"
+        case .terminal: "apple.terminal"
         }
     }
     /// Size in points when first added.
@@ -213,7 +212,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .shape: CGSize(width: 240, height: 160)
         case .calendar: CGSize(width: 280, height: 256)
         case .gauge: CGSize(width: 120, height: 120)
-        case .toy: CGSize(width: 344, height: 240)
+        case .terminal: CGSize(width: 360, height: 420)
         }
     }
     /// Bars keep their height in a tiling, everything else stretches.
@@ -223,12 +222,13 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .search, .seek, .volume, .shelf: CGSize(width: 120, height: 40)
         case .songs, .lyrics: CGSize(width: 160, height: 80)
         case .player: CGSize(width: 200, height: 56)
+        case .terminal: CGSize(width: 160, height: 96)
         case .controls: CGSize(width: 96, height: 40)
         default: CGSize(width: 40, height: 32)
         }
     }
     /// Bars and lists sit on glass; pictures, words and single buttons float on the background.
-    var material: Finish? { [.search, .songs, .player, .shelf, .panel, .fetch, .shape, .calendar, .gauge, .toy].contains(self) ? nil : Finish.none }
+    var material: Finish? { [.search, .songs, .player, .shelf, .panel, .fetch, .shape, .calendar, .gauge, .terminal].contains(self) ? nil : Finish.none }
 
     struct Piece: Identifiable {
         let id, name, symbol: String
@@ -249,7 +249,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .controls: Self.transport
         case .player: [Self.heart] + Self.transport.filter { !["shuffle", "repeat"].contains($0.id) }
-        case .songs: [Self.heart]
+        case .songs: [Self.heart, Piece(id: "more", name: "search more", symbol: "plus.magnifyingglass")]
         case .shelf: Library.allCases.map { Piece(id: $0.rawValue, name: $0.name, symbol: $0.icon) }
         case .button: [Piece(id: "button", name: "button", symbol: "play.fill")]
         default: []
@@ -259,7 +259,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     var texts: [(id: String, name: String)] {
         switch self {
         case .search: [("typed", "typed text"), ("placeholder", "hint")]
-        case .songs: [("heading", "heading"), ("filter", "source filter"), ("title", "song titles"), ("artist", "artists"), ("time", "song lengths"), ("note", "messages")]
+        case .songs: [("heading", "heading"), ("filter", "source filter"), ("title", "song titles"), ("artist", "artists"), ("time", "song lengths"), ("note", "messages"), ("more", "search more")]
         case .player, .title: [("title", "title"), ("artist", "artist")]
         case .lyrics: [("now", "line being sung"), ("rest", "other lines")]
         case .seek: [("now", "time played"), ("left", "song length")]
@@ -374,6 +374,8 @@ struct BarLook: Codable, Equatable {
 /// The parts of the app that are not widgets.
 struct Chrome: Codable, Equatable {
     var plus = true
+    /// A terminal knows the word "customise", so the plus and the dots can go.
+    var quiet = true
     /// Fractions of the canvas, like a widget.
     var plusX = 0.93, plusY = 0.035
     var plusLook = ButtonLook()
@@ -603,16 +605,7 @@ struct Options: Codable, Equatable {
     var gaugeWidth = 10.0
     var gaugeColor: RGBA?, gaugeColor2: RGBA?, gaugeTrack: RGBA?
     var gaugeText = "{name}\n{value}"
-    enum ToyKind: String, Choice {
-        case letters, pipes, bonsai, stars, fire, life, fish, donut, maze
-        static let said = ["letters": "falling letters", "stars": "flying through stars", "life": "game of life", "fish": "fish tank", "donut": "spinning donut"]
-    }
-    var toy = ToyKind.letters
-    var toyColor: RGBA?, toyColor2: RGBA?
-    var toySize = 14.0, toySpeed = 1.0
-    var toyText = "アイウエオカキクケコサシスセソ0123456789"
-    /// Stands still without music.
-    var toyMusic = false
+    var terminal = Terminal()
     var code = "<h1 style=\"font:600 32px ui-rounded;color:white\">hello</h1>"
 
     static let catArt = #"""

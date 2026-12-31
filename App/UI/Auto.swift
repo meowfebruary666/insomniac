@@ -38,7 +38,7 @@ struct AutoField: View {
         let own = Binding<String?>(get: { text }, set: { set(.text($0)) })
         if ["font", "titleFont", "bodyFont", "editorFont"].contains(key) {
             if entry.optional { FontField(entry.name, own) } else { FontField(entry.name, Binding(get: { text ?? "system" }, set: { set(.text($0)) })) }
-        } else if key == "symbol" { SymbolField(value: own, normal: "circle.dashed") } else if ["art", "facts", "gaugeText"].contains(key) {
+        } else if key == "symbol" { SymbolField(value: own, normal: "circle.dashed") } else if ["art", "facts", "gaugeText", "myWords", "greeting"].contains(key) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.name)
                 Typed(name: entry.name, value: text ?? "", many: true) { set(.text($0)) }

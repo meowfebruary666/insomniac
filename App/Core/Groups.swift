@@ -32,6 +32,19 @@ enum Groups {
         ("bar", ["style", "fill", "fill2", "track", "thickness", "trackThickness", "round", "glow", "pieces", "gap", "letters"]),
         ("knob", ["knob", "knobSize", "knobShape", "knobText", "border"]),
     ]
+    static let terminal: [Group] = [
+        ("terminal", ["alone", "starts", "around", "video", "space"]),
+        ("prompt and my own words", ["folder", "prompt", "greeting", "myWords", "scrollback"]),
+        ("letters", ["font", "size", "bold", "thick", "high", "spacing"]),
+        ("colours and glow", ["ink", "paper", "chosen", "accent", "glow", "glowColor"]),
+        ("cursor", ["cursor", "cursorBlink", "cursorColor"]),
+        ("keys over the keyboard", ["keys", "keySize", "keyColor", "keyFill"]),
+        ("the 16 colours programs use", (0..<16).map { "color\($0)" }),
+        ("song lists", ["frame", "banner", "row", "listArt"]),
+        ("covers out of letters", ["artWide", "artRamp", "artInk"]),
+        ("progress and sound", ["barFull", "barEmpty", "barWide", "soundLetters"]),
+        ("matrix, pipes and friends", ["toyColor", "toyColor2", "toySize", "toySpeed", "toyText", "toyAscii", "toyMusic"]),
+    ]
     static let theme: [Group] = [
         ("text", ["text", "titleFont", "bodyFont"]),
         ("accent", ["accent", "accentFromCover"]),
@@ -52,7 +65,7 @@ enum Groups {
         ("screen", ["wholeScreen", "statusBar"]),
     ]
     /// Parts of the app settings with rows of their own in the editor.
-    static let appElsewhere = ["plus", "plusX", "plusY", "plusLook", "welcomeX", "welcomeY", "welcomeLook", "welcomeText", "starter", "tabs", "words"]
+    static let appElsewhere = ["plus", "quiet", "plusX", "plusY", "plusLook", "welcomeX", "welcomeY", "welcomeLook", "welcomeText", "starter", "tabs", "words"]
 
     /// The backgrounds' settings that do something for this kind.
     static func back(_ kind: Backdrop.Kind) -> [Group] {
@@ -106,8 +119,7 @@ extension WidgetKind {
         case .fetch: [("what it says", ["facts", "art", "swatches"])]
         case .calendar: [("calendar", ["weekStarts", "weekNumbers"])]
         case .gauge: [("gauge", ["gaugeOf", "gauge", "gaugeWidth", "gaugeColor", "gaugeColor2", "gaugeTrack", "gaugeText"])]
-        case .toy: [("toy", ["toy", "toyColor", "toyColor2", "toySize", "toySpeed", "toyText", "toyMusic"])]
-        case .search, .controls, .button, .seek, .volume, .shape, .code: []
+        case .search, .controls, .button, .seek, .volume, .shape, .code, .terminal: []
         }
     }
 }

@@ -18,6 +18,10 @@ struct Track: Codable, Hashable, Identifiable {
     var url: String
     /// SoundCloud only gives other apps 30 seconds of this one.
     var preview = false
+    /// Who put it up, when that is somebody other than the artist. Libraries saved by older versions have none.
+    var by: String?
+    /// The artist, and whose upload it is.
+    var byline: String { by.flatMap { $0 == artist ? nil : "\(artist) · \($0)" } ?? artist }
 }
 
 enum RepeatMode: String { case off, all, one }

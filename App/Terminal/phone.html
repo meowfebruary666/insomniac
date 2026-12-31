@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>/*STYLE*/</style>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; -webkit-text-size-adjust: none; }
+  body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #app { position: fixed; inset: 0 0 auto; height: 100%; display: flex; flex-direction: column; }
+  .terminal { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--term-paper, transparent); text-shadow: var(--term-glow, none); }
+  .terminal-sheet, .terminal-over { position: absolute; inset: 0; padding: var(--term-space, 12px); outline: none; }
+  .terminal-over { z-index: 2; background: var(--term-paper, transparent); }
+  .terminal:has(.terminal-over) .terminal-sheet { visibility: hidden; }
+  .terminal-over .toy { display: block; width: 100%; height: 100%; }
+  .terminal .xterm { height: 100%; }
+  .terminal .xterm-viewport, .terminal .xterm-scrollable-element { background: transparent !important; }
+  #keys { display: none; flex: none; gap: 6px; padding: 6px 8px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+  #keys::-webkit-scrollbar { display: none; }
+  #keys.up { display: flex; }
+  #keys button { flex: 1 0 auto; min-width: 38px; height: 38px; padding: 0 10px; border: 0; border-radius: 9px; font: inherit; color: var(--key, #fff); background: var(--key-fill, #ffffff22); }
+  #keys button.on { color: var(--key-fill-on, #000); background: var(--key-on, #fff); }
+</style>
+<div id="app" style="--beat: paused"><div class="terminal"></div><div id="keys" role="toolbar" aria-label="Keys"></div></div>
+<script>/*XTERM*/</script>
+<script>/*TOYS*/</script>
+<script>/*TERMINAL*/</script>
+<script>
+  const app = document.getElementById('app'), box = document.querySelector('.terminal'), bar = document.getElementById('keys')
+  const post = (message) => webkit.messageHandlers.term.postMessage(message)
+  let ctrl = false
+  const phone = {
+    /** The ctrl key stays down for one letter. */
+    typed: (d) => {
+      if (!ctrl || !/^[a-z[\]\\@_^ ]$/i.test(d)) return d
+      hold(false)
+      return String.fromCharCode(d.toUpperCase().charCodeAt(0) & 31)
+    },
+  }
+  const hold = (on) => { ctrl = on; bar.querySelector('[data-key=ctrl]')?.classList.toggle('on', on) }
+  const terminals = makeTerminals(post, () => null, null, phone)
+
+  const KEYS = { esc: '\x1b', tab: '\t', '←': '\x1b[D', '→': '\x1b[C', '↑': '\x1b[A', '↓': '\x1b[B', home: '\x1b[H', end: '\x1b[F', enter: '\r', stop: '\x03' }
+  const press = async (name) => {
+    if (name === 'ctrl') return hold(!ctrl)
+    if (name === 'hide') return document.activeElement?.blur()
+    if (name === 'copy') return post({ copy: terminals.last(1) })
+    if (name === 'paste') return post({ paste: true })
+    const now = ctrl && name.length === 1 ? phone.typed(name) : KEYS[name] ?? name
+    terminals.press(1, now)
+  }
+  let made = ''
+  /** Everything the user chose, from the app. */
+  function wear(text) {
+    const l = JSON.parse(text)
+    box.dataset.look = text
+    box.dataset.term = '1'
+    bar.style.cssText = `font: 500 ${l.keySize}px ${l.family}; --key: ${l.keyColor ?? l.ink}; --key-fill: ${l.keyFill ?? l.ink.slice(0, 7) + '22'}; --key-on: ${l.accent}; --key-fill-on: ${l.colors[0]}`
+    if (made === l.keys) return
+    made = l.keys
+    bar.replaceChildren(...l.keys.split(/\s+/).filter(Boolean).map((name) => {
+      const key = Object.assign(document.createElement('button'), { textContent: name, type: 'button' })
+      key.dataset.key = name
+      // Losing the focus would close the keyboard.
+      key.addEventListener('mousedown', (e) => e.preventDefault())
+      key.addEventListener('click', () => press(name))
+      return key
+    }))
+  }
+  function plays(on) { app.style.setProperty('--beat', on ? 'running' : 'paused') }
+
+  // Only what the keyboard leaves free is used.
+  const fit = () => {
+    const view = visualViewport, up = innerHeight - view.height > 60
+    app.style.height = up ? `${view.height}px` : '100%'
+    app.style.transform = view.offsetTop ? `translateY(${view.offsetTop}px)` : ''
+    bar.classList.toggle('up', up && made !== '')
+    if (scrollX || scrollY) scrollTo(0, 0)
+  }
+  visualViewport.addEventListener('resize', fit)
+  visualViewport.addEventListener('scroll', fit)
+
+  // A finger scrolls, and what it threw goes on for a while.
+  let finger = null, glide = 0
+  const roll = (by) => { finger.left += by; const high = terminals.cell(1), lines = Math.trunc(finger.left / high); if (lines) { finger.left -= lines * high; terminals.wheel(1, -lines) } }
+  box.addEventListener('touchstart', (e) => {
+    cancelAnimationFrame(glide)
+    const t = e.touches[0]
+    finger = { y: t.clientY, start: t.clientY, x: t.clientX, left: 0, speed: 0, when: e.timeStamp, moved: false }
+  }, { passive: true, capture: true })
+  box.addEventListener('touchmove', (e) => {
+    if (!finger) return
+    const t = e.touches[0], by = t.clientY - finger.y
+    if (!finger.moved && Math.abs(t.clientY - finger.start) < 8) return
+    finger.moved = true
+    finger.speed = finger.speed * 0.6 + by / Math.max(1, e.timeStamp - finger.when) * 0.4
+    finger.y = t.clientY
+    finger.when = e.timeStamp
+    roll(by)
+    e.preventDefault()
+    e.stopPropagation()
+  }, { passive: false, capture: true })
+  box.addEventListener('touchend', (e) => {
+    if (!finger?.moved) return
+    e.preventDefault()
+    e.stopPropagation()
+    let speed = e.timeStamp - finger.when < 60 ? finger.speed : 0, last = performance.now()
+    const on = (now) => { const past = now - last; last = now; roll(speed * past); speed *= 0.997 ** past; if (Math.abs(speed) > 0.03) glide = requestAnimationFrame(on) }
+    glide = requestAnimationFrame(on)
+  }, { passive: false, capture: true })
+  // A song under the finger plays. Anywhere else the keyboard opens.
+  for (const kind of ['mousedown', 'click']) box.addEventListener(kind, (e) => {
+    if (!terminals.tap(1, e.clientX, e.clientY, kind === 'click')) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }, true)
+  addEventListener('error', (e) => post({ wrong: String(e.message) }))
+  addEventListener('unhandledrejection', (e) => post({ wrong: String(e.reason) }))
+  post({ ready: true })
+</script>

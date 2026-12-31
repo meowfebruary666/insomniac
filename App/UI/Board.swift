@@ -6,28 +6,33 @@ final class Dock { var covers: [UUID: CGRect] = [:] }
 
 struct Board: View {
     @Environment(Studio.self) private var studio
+    @Environment(Music.self) private var music
     @State private var dock = Dock()
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let desk = studio.layout.desk
+            let stage = studio.stage(size, video: music.source == .youtube && music.state != .paused)
             ZStack(alignment: .topLeading) {
                 if studio.arranging { Dots(color: studio.layout.chrome.gridColor?.color, step: desk.grid, camera: studio.endless ? studio.camera : nil).allowsHitTesting(false) }
                 Group {
-                    if studio.endless { Endless(canvas: size) } else { Pages(canvas: size, bars: geometry.safeAreaInsets).id(desk.flow) }
+                    if let stage {
+                        // Everything else is still there, only out of sight.
+                        WidgetFrame(widget: stage.widget, canvas: size, rect: stage.rect, place: .edge).animation(studio.animation, value: stage.rect).transition(.opacity)
+                    } else if studio.endless { Endless(canvas: size) } else { Pages(canvas: size, bars: geometry.safeAreaInsets).id(desk.flow) }
 
-                    ForEach(studio.everywhere.filter { studio.arranging || !studio.hiddenNow.contains($0.id) }) {
+                    if stage == nil { ForEach(studio.everywhere.filter { studio.arranging || !studio.hiddenNow.contains($0.id) }) {
                         WidgetFrame(widget: $0, canvas: size, rect: $0.rect(in: size), place: $0.edge == .none ? .page : .edge)
-                    }
+                    } }
                 }
                 .modifier(Screened(effects: studio.layout.effects))
                 // Weather and old screens go over the widgets, but never over YouTube's player.
                 if studio.layout.effects.fallsFront { Falling(effects: studio.layout.effects) }
                 Glassware(effects: studio.layout.effects)
-                VideoDock(canvas: size)
+                VideoDock(canvas: size, beside: stage?.video)
                 if studio.layout.isEmpty, !studio.arranging { Welcome() }
-                if studio.endless { if desk.map, !studio.layout.isEmpty { MiniMap(canvas: size) } } else { PageDots(canvas: size) }
+                if studio.endless { if desk.map, !studio.layout.isEmpty, stage == nil { MiniMap(canvas: size) } } else { PageDots(canvas: size) }
                 if let page = studio.layout.pages.first(where: { $0.id == studio.drawer }) { Drawer(page: page, canvas: size).transition(desk.drawerFrom.side.map { .move(edge: $0).combined(with: .opacity) } ?? .opacity) }
                 Plus(canvas: size)
                 if studio.overview { Overview(canvas: size).transition(.opacity) }
@@ -443,7 +448,7 @@ private struct Plus: View {
 
     var body: some View {
         let chrome = studio.layout.chrome
-        if chrome.plus, !studio.layout.isEmpty {
+        if chrome.plus, !studio.layout.isEmpty, !studio.quiet {
             let side = 40 * chrome.plusLook.size
             let at = CGPoint(x: min(max(side / 2, chrome.plusX * canvas.width), max(side / 2, canvas.width - side / 2)),
                              y: min(max(side / 2, chrome.plusY * canvas.height), max(side / 2, canvas.height - side / 2)))
@@ -488,7 +493,7 @@ private struct PageDots: View {
 
     var body: some View {
         let chrome = studio.layout.chrome
-        if chrome.dots, studio.deskPages.count > 1 {
+        if chrome.dots, studio.deskPages.count > 1, !studio.quiet {
             let size = chrome.dotSize, down = chrome.dotsDown, shown = Array(studio.layout.pages.enumerated()).filter { !$0.element.drawer }
             (down ? AnyLayout(VStackLayout(spacing: chrome.dotGap)) : AnyLayout(HStackLayout(spacing: chrome.dotGap))) {
                 ForEach(shown, id: \.element.id) { index, page in
@@ -605,7 +610,7 @@ struct WidgetFrame: View {
         let head = look.head, tall = max(8, head.height ?? 30)
         // A bar would leave nothing of a widget this low.
         let kind: Head.Kind = head.kind == .bar && Double(rect.height) < tall + 40 ? .none : head.kind ?? .none
-        let filled: Bool = [.cover, .picture, .shape, .code, .toy].contains(widget.kind)
+        let filled: Bool = [.cover, .picture, .shape, .code, .terminal].contains(widget.kind)
         let sides: (left: Double, right: Double) = filled ? (0, 0) : look.trim.room(rect.size)
         let title = Facts.fill(head.says ?? "{widget}", ["widget": widget.kind.name, "song": music.track?.title ?? "", "artist": music.track?.artist ?? ""])
         // Loose glass buttons cast a shadow past their widget, which would otherwise end in a straight line.
@@ -640,7 +645,7 @@ struct WidgetFrame: View {
             .rotationEffect(.degrees(look.turn))
             .rotation3DEffect(.degrees(swing.width), axis: (x: 0, y: 1, z: 0.3))
             .rotation3DEffect(.degrees(-swing.height), axis: (x: 1, y: 0, z: 0))
-            .position(x: rect.midX + pulled.width, y: rect.midY + pulled.height)
+            .position(x: rect.midX + pulled.width, y: rect.midY + pulled.height - (studio.lift?.id == widget.id ? studio.lift?.by ?? 0 : 0))
             .zIndex(pulled == .zero ? level : 100)
             .animation(place == .tile || place == .edge ? studio.animation : nil, value: rect)
             .sensoryFeedback(.selection, trigger: rect) { _, _ in start != nil && studio.layout.chrome.haptics }
@@ -807,6 +812,8 @@ struct WidgetFrame: View {
 /// It sits on a cover that is big enough, or floats when there is none on this page.
 private struct VideoDock: View {
     let canvas: CGSize
+    /// Next to a terminal that is the whole app.
+    var beside: CGRect?
     @Environment(Studio.self) private var studio
     @Environment(Music.self) private var music
     @Environment(Dock.self) private var dock
@@ -816,7 +823,7 @@ private struct VideoDock: View {
     var body: some View {
         let on = music.source == .youtube && music.state != .paused && !studio.arranging
         let bounds = CGRect(origin: .zero, size: canvas).insetBy(dx: -2, dy: -2)
-        let spot = dock.covers.values.first { bounds.contains($0) && min($0.width, $0.height) >= 200 }
+        let spot = beside ?? dock.covers.values.first { bounds.contains($0) && min($0.width, $0.height) >= 200 }
         // YouTube asks for at least 200 points each way.
         let side: CGFloat = min(max(200, CGFloat(studio.layout.desk.video)), max(200, canvas.width - 32))
         let room = CGSize(width: max(0, canvas.width - side - 32), height: max(0, canvas.height - side - 40))

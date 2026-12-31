@@ -1,4 +1,7 @@
 name: Insomniac
+packages:
+  Tools:
+    path: Tools
 options:
   deploymentTarget:
     iOS: "26.0"
@@ -11,6 +14,19 @@ targets:
       # The computer app draws the same toys.
       - path: pc/assets/toys.js
         buildPhase: resources
+      # And the same terminal.
+      - path: pc/assets/terminal.js
+        buildPhase: resources
+      - path: pc/assets/xterm.js
+        buildPhase: resources
+      - path: pc/assets/xterm.css
+        buildPhase: resources
+      - path: pc/assets/fonts
+        includes: ["iosevka-*.woff2"]
+        buildPhase: resources
+    dependencies:
+      - package: Tools
+        product: Tools
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.insomniac.player
@@ -24,8 +40,8 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         SWIFT_VERSION: "5.0"
-        CURRENT_PROJECT_VERSION: 10
-        MARKETING_VERSION: 0.3.3
+        CURRENT_PROJECT_VERSION: 11
+        MARKETING_VERSION: 0.4.0
     scheme:
       testTargets: [InsomniacTests, Swipes]
   InsomniacTests:

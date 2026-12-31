@@ -299,6 +299,7 @@ final class Studio {
         case .search, .liked, .recent, .queue:
             music.shelf = Library(rawValue: step.action.rawValue)!
             show(.songs)
+        case .more: Task { await music.searchMore() }
         case .emptyQueue: music.emptyQueue()
         case .page: go(to: step.page)
         case .nextPage: self.step(1)
@@ -350,6 +351,51 @@ final class Studio {
         case .customise: arranging = true
         }
     }
+
+    /// An order written in the terminal, like "page 2" or "scheme nord". Says what went wrong, if anything did.
+    func ordered(_ words: [String], _ music: Music) -> String {
+        guard let word = words.first else { return "" }
+        guard let action = ButtonAction(rawValue: word) else { return "there is no order called \(word)" }
+        let rest = words.dropFirst().joined(separator: " "), number = Double(rest)
+        var step = Step(action: action)
+        step.name = action == .desktop ? Desktop.all.first { $0.like == rest }?.id ?? rest : rest
+        step.page = max(0, min(999, Int(number.flatMap { $0.isFinite && abs($0) < 1000 ? $0 : nil } ?? 1)) - 1)
+        step.amount = number ?? step.amount
+        run(step, music)
+        return ""
+    }
+
+    // MARK: The terminal
+
+    /// A terminal in view, on this page or on all of them.
+    func terminal(alone: Bool) -> Widget? {
+        func fits(_ widget: Widget) -> Bool { widget.kind == .terminal && (!alone || widget.options.terminal.alone) && !hiddenNow.contains(widget.id) }
+        return everywhere.first(where: fits) ?? layout.pages[pageIndex].widgets.first(where: fits)
+    }
+    /// The plus and the dots go while there is a terminal, which can do what they do.
+    var quiet: Bool { layout.chrome.quiet && !arranging && terminal(alone: false) != nil }
+    /// The one that is the whole app, and where YouTube's picture goes meanwhile. It wants to be seen, and the terminal wants to be read.
+    func stage(_ canvas: CGSize, video: Bool) -> (widget: Widget, rect: CGRect, video: CGRect?)? {
+        guard !arranging, let widget = terminal(alone: true) else { return nil }
+        let term = widget.options.terminal, around = min(max(0, term.around), 200), side = min(max(200, CGFloat(layout.desk.video)), max(200, canvas.width - around * 2))
+        var rect = CGRect(origin: .zero, size: canvas).insetBy(dx: min(around, canvas.width / 2 - 20), dy: min(around, canvas.height / 2 - 20))
+        guard video, term.video != .over else { return (widget, rect, nil) }
+        var place = term.video
+        // A phone is too narrow for two things beside each other.
+        if [.left, .right].contains(place), canvas.width < side + 320 { place = .above }
+        guard [.left, .right].contains(place) || canvas.height > side + 160 else { return (widget, rect, nil) }
+        let gap = max(8, around)
+        let picture = CGRect(x: place == .left ? around : place == .right ? canvas.width - side - around : (canvas.width - side) / 2, y: place == .below ? canvas.height - side - around : around, width: side, height: side)
+        switch place {
+        case .left: (rect.origin.x, rect.size.width) = (rect.minX + side + gap, rect.width - side - gap)
+        case .right: rect.size.width -= side + gap
+        case .above: (rect.origin.y, rect.size.height) = (rect.minY + side + gap, rect.height - side - gap)
+        default: rect.size.height -= side + gap
+        }
+        return (widget, rect, picture)
+    }
+    /// How far a widget moves up so the keyboard does not cover it.
+    var lift: (id: UUID, by: CGFloat)?
 
     /// Swipes to the page that has such a widget, unless one is already in view.
     func show(_ kind: WidgetKind) {
@@ -409,6 +455,8 @@ final class Studio {
             widget.edge = .bottom
             widget.options.modules = [Module(kind: .button, steps: [Step(action: .overview)]), Module(kind: .pages), Module(kind: .gap), Module(kind: .button), Module(kind: .clock)]
         }
+        // A new terminal is the whole app. Everything else only hides, and the word "alone" brings it back.
+        if kind == .terminal { widget.options.terminal.alone = true }
         widget.set(CGRect(origin: spot, size: CGSize(width: width, height: height)), in: canvas)
         layout.pages[pageIndex].widgets.append(widget)
         picked = widget.id

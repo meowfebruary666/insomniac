@@ -307,6 +307,7 @@ enum Labels {
     wide | wider | 0.5 6
     [Chrome]
     plus | show the plus button
+    quiet | a terminal hides the plus and the dots
     plusX | plus, left to right | 0 1
     plusY | plus, top to bottom | 0 1
     welcomeX | left to right | 0 1
@@ -448,18 +449,75 @@ enum Labels {
     gaugeColor | filled part
     gaugeColor2 | second colour
     gaugeTrack | empty part
-    toy | toy
-    toyColor | colour
-    toyColor2 | second colour
-    toySize | size | 6 60
-    toySpeed | speed | 0.1 5
-    toyText | letters
-    toyMusic | stands still without music
     fur | fur
     catLines | lines
     soundSpeed | how fast they dance | 0.1 4
     code | code
     gaugeText | it says ({name} and {value} are filled in)
+    [Terminal]
+    alone | the whole app is this terminal
+    starts | it starts with
+    around | space around the terminal | 0 200
+    video | YouTube's picture, when only the terminal is there
+    folder | opens in the folder
+    prompt | prompt
+    greeting | my own greeting
+    myWords | my own words
+    scrollback | lines to remember | 0 100000
+    font | font
+    size | size | 6 60
+    bold | bold is this thick | 100 900
+    thick | thickness | 100 900
+    high | line height | 0.8 3
+    spacing | space between letters | -2 12
+    space | space inside | 0 100
+    ink | text
+    paper | background
+    chosen | marked text
+    accent | frames and headings
+    glow | glow | 0 40
+    glowColor | glow colour
+    cursor | cursor is
+    cursorBlink | cursor blinks
+    cursorColor | cursor
+    color0 | black
+    color1 | red
+    color2 | green
+    color3 | yellow
+    color4 | blue
+    color5 | magenta
+    color6 | cyan
+    color7 | white
+    color8 | grey
+    color9 | light red
+    color10 | light green
+    color11 | light yellow
+    color12 | light blue
+    color13 | light magenta
+    color14 | light cyan
+    color15 | brightest white
+    frame | boxes have
+    banner | headings in big letters
+    row | a song in a list
+    listArt | covers in lists
+    artWide | covers, how many letters wide | 6 160
+    artRamp | pictures are made of, dark to light
+    artInk | pictures have
+    barFull | progress, played
+    barEmpty | progress, to come
+    barWide | progress, how many letters | 4 200
+    soundLetters | sound bars are made of
+    toyColor | matrix, pipes and friends: colour
+    toyColor2 | second colour
+    toySize | size | 4 60
+    toySpeed | speed | 0.1 5
+    toyText | falling letters
+    toyAscii | made of letters
+    toyMusic | stands still without music
+    keys | keys over the keyboard (separated by spaces)
+    keySize | keys, size | 9 30
+    keyColor | keys, text
+    keyFill | keys, behind them
     [Widget]
     kind | kind
     x | left | -40 40
@@ -528,6 +586,7 @@ enum Labels {
     tap | tapping a song
     youtube | search YouTube Music
     soundcloud | search SoundCloud
+    uploads | songs on SoundCloud from
     otherUploads | try the artist's other uploads
     anyUpload | then anybody's upload of the same recording
     patience | wait for a song to start (seconds) | 3 60

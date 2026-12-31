@@ -2,7 +2,7 @@ import Foundation
 
 /// Everything the app itself says. Each line can be reworded; the parts in braces are filled in.
 enum Notice: String, CaseIterable, Identifiable {
-    case welcome, starter, needList, searching, searchFirst, nothingFound, sourceDown, offline
+    case welcome, starter, needList, searching, searchMore, searchFirst, nothingFound, sourceDown, offline
     case noLiked, noRecent, noQueue, added, songFailed, skipping, otherVersion, anyVersion, pressAgain
     case noLyrics, lyricsLoading, lyricsDown, storageFull, badFile, badFont
     case whyRefused, whyStuck, whyBroken, sleepSet, sleepOff, noTheme, noSetup, noDrawer, ruleLoop, recovered
@@ -14,6 +14,7 @@ enum Notice: String, CaseIterable, Identifiable {
         case .starter: "or start with a full player"
         case .needList: "add a song list to see what is found"
         case .searching: "searching"
+        case .searchMore: "search more"
         case .searchFirst: "search for a song to start"
         case .nothingFound: "nothing found for \"{search}\""
         case .sourceDown: "{source} did not answer, search again to retry"

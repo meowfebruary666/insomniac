@@ -46,6 +46,15 @@ struct InsomniacApp: App {
             // Any lines of the config, to photograph settings that no ready-made look uses.
             if let lines = wish.string(forKey: "config") { studio.layout = Config.apply(lines.replacingOccurrences(of: ";", with: "\n"), to: studio.layout).layout }
             if let name = wish.string(forKey: "scheme"), let scheme = Schemes.all.first(where: { $0.name == name }) { studio.layout.wear(scheme) }
+            // Lines for the terminal, one after the other, and what it said to them.
+            if let lines = wish.string(forKey: "type") {
+                try? await Task.sleep(for: .seconds(4))
+                for line in lines.components(separatedBy: ";;") {
+                    Term.type(line)
+                    try? await Task.sleep(for: .seconds(line.hasPrefix("search") || line.hasPrefix("more") || line.hasPrefix("play") ? 9 : 3))
+                }
+                try? await Term.said().write(to: Files.home.appending(path: "report.txt"), atomically: true, encoding: .utf8)
+            }
             guard wish.bool(forKey: "arrange") else { return }
             studio.arranging = true
             if let tab = wish.string(forKey: "tab").flatMap(Studio.Tab.init) { studio.tab = tab }
@@ -56,7 +65,7 @@ struct InsomniacApp: App {
     private func listen(to query: String, from source: Source?) async {
         await music.search(query)
         var report = "found \(Source.allCases.map { source in "\(source.rawValue) \(music.found.filter { $0.source == source }.count)" }) \(music.note)\n"
-        music.only = source
+        music.only = Only(source)
         if let row = music.rows(in: .search).first(where: { !$0.track.preview }) {
             music.play(row, in: .search)
             for second in stride(from: 2, through: 40, by: 2) {
@@ -101,6 +110,7 @@ struct Root: View {
             studio.changed()
             studio.hide(playing: music.playing)
         }
+        .onChange(of: layout.widgets.filter { $0.kind == .terminal }.map(\.id)) { _, ids in Term.keep(Set(ids)) }
         .onChange(of: music.playing) { _, playing in studio.hide(playing: playing) }
         .onChange(of: layout.habits, initial: true) { _, new in
             music.habits = new

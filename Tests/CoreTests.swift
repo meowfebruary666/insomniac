@@ -107,6 +107,44 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Search.clientID(in: #"x{"hydratable":"apiClient","data":{"id":"\#(key)","#), key)
     }
 
+    func testUploadsFromFansAreTold() throws {
+        func item(_ id: Int, _ title: String, _ who: String, _ more: String = "") -> String {
+            #"{"id":\#(id),"title":"\#(title)","duration":30000,"policy":"ALLOW","embeddable_by":"all","permalink_url":"https://soundcloud.com/u/t","user":{"username":"\#(who)"}\#(more)}"#
+        }
+        let list = [item(1, "Кино - Группа крови", "somebody"), item(2, "Кино - Группа крови", "Кино"), item(3, "my own song", "somebody"),
+                    item(4, "Song", "label", #","publisher_metadata":{"artist":"Singer"},"monetization_model":"AD_SUPPORTED""#), item(5, "Song", "fan", #","publisher_metadata":{"artist":"Singer"}"#)]
+        let found = Search.parseSoundCloud(try JSON(data: Data("{\"collection\":[\(list.joined(separator: ","))]}".utf8)))
+        XCTAssertEqual(found.map(\.by), ["somebody", nil, nil, nil, "fan"])
+        XCTAssertEqual(found[4].byline, "Singer · fan")
+        XCTAssertEqual(found.filter(Only.fans.fits).count, 2)
+        XCTAssertEqual(found.filter(Habits.Uploads.artists.fits).count, 3)
+        XCTAssertTrue(Habits.Uploads.fans.fits(track("yt:1")) == (track("yt:1").source == .youtube))
+        // A library from before knew nothing of this.
+        let old = #"{"id":"sc:1","source":"sc","ref":"1","title":"t","artist":"a","duration":1,"art":"","thumb":"","url":"","preview":false}"#
+        XCTAssertNil(try JSONDecoder().decode(Track.self, from: Data(old.utf8)).by)
+    }
+    func testNextPageIsFound() throws {
+        XCTAssertEqual(Search.nextYouTube(try JSON(data: Data(#"{"a":[{"b":1},{"continuations":[{"nextContinuationData":{"continuation":"abc"}}]}]}"#.utf8)).value), "abc")
+        XCTAssertEqual(Search.nextYouTube(try JSON(data: Data(#"{"a":[{"continuationCommand":{"token":"xyz"}}]}"#.utf8)).value), "xyz")
+        XCTAssertNil(Search.nextYouTube(["a": ["b"]]))
+    }
+    func testToysBecomeTerminals() throws {
+        var layout = Layout()
+        layout.pages[0].widgets = [Widget(kind: .terminal)]
+        var tree = try JSONSerialization.jsonObject(with: JSONEncoder().encode(layout)) as! [String: Any]
+        var pages = tree["pages"] as! [[String: Any]], widgets = pages[0]["widgets"] as! [[String: Any]], options = widgets[0]["options"] as! [String: Any]
+        options["terminal"] = nil
+        (options["toy"], options["toySpeed"], options["toyText"]) = ("letters", 2.5, "abc")
+        (widgets[0]["kind"], widgets[0]["options"]) = ("toy", options)
+        pages[0]["widgets"] = widgets
+        tree["pages"] = pages
+        let new = try XCTUnwrap(Saved.layout(from: JSONSerialization.data(withJSONObject: tree))?.pages[0].widgets.first)
+        XCTAssertEqual(new.kind, .terminal)
+        XCTAssertEqual([new.options.terminal.starts, new.options.terminal.toyText], ["matrix", "abc"])
+        XCTAssertEqual(new.options.terminal.toySpeed, 2.5)
+        XCTAssertFalse(new.options.terminal.alone)
+    }
+
     func testBothSourcesMix() {
         let mixed = Search.interleave([track("1"), track("2"), track("3")], [track("a"), track("b", preview: true), track("1")])
         XCTAssertEqual(mixed.map(\.id), ["1", "a", "2", "3", "b"])
@@ -419,6 +457,7 @@ final class CoreTests: XCTestCase {
         check(Groups.button, ButtonLook(), "button")
         check(Groups.bar, BarLook(), "bar")
         check(Groups.theme, Theme(), "theme")
+        check(Groups.terminal, Terminal(), "terminal")
         check(Groups.effects, Effects(), "effects")
         check(Groups.app + [("elsewhere", Groups.appElsewhere.filter { !["tabs", "words"].contains($0) })], Chrome(), "app")
         for kind in Backdrop.Kind.allCases { check(Groups.back(kind), Backdrop(), "back \(kind)") }

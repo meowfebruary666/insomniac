@@ -1,6 +1,7 @@
 // The terminal, for the computer and the phone. xterm.js draws it, and everything insomniac says in it is made here: lists,
 // covers out of letters, big headings and the programs that fill the screen. `post` talks to the app, `sound` gives the bars.
-function makeTerminals(post, sound, load) {
+// A `phone` is touched instead of clicked, and `phone.typed` may change what its keyboard types.
+function makeTerminals(post, sound, load, phone = null) {
   const all = new Map(), E = '\x1b['
   const pause = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -113,7 +114,8 @@ function makeTerminals(post, sound, load) {
   const place = { yt: 'youtube', sc: 'soundcloud' }
   /** One line for every song, in the user's own order. */
   const songLines = (t, rows, width, from = 0, playing = null) => {
-    const parts = (t.look.row || '{n} {title} {artist} {time} {from}').split(/(\{\w+\})/).filter(Boolean)
+    // Where a song is from is the first thing a narrow terminal has no room for.
+    const parts = (t.look.row || '{n} {title} {artist} {time} {from}').replace(width < 52 ? /\s*\{from\}/g : /$^/, '').split(/(\{\w+\})/).filter(Boolean)
     const fixed = { n: String(from + rows.length).length, time: 7, from: 10, liked: 1 }, loose = { title: 6, artist: 4, by: 3 }
     let rest = width, weight = 0
     for (const p of parts) { const key = p.slice(1, -1); if (fixed[key]) rest -= fixed[key]; else if (loose[key]) weight += loose[key]; else rest -= long(p) }
@@ -162,13 +164,13 @@ function makeTerminals(post, sound, load) {
 
   const KEYS = { '\x1b[A': 'up', '\x1b[B': 'down', '\x1b[C': 'right', '\x1b[D': 'left', '\x1bOA': 'up', '\x1bOB': 'down', '\x1bOC': 'right', '\x1bOD': 'left', '\r': 'enter', '\x1b': 'escape', '\x03': 'escape', '\x7f': 'backspace', '\t': 'tab', '\x1b[5~': 'pageup', '\x1b[6~': 'pagedown', '\x1b[H': 'home', '\x1b[F': 'end' }
   /** Lies over the terminal until it is closed, so the shell below never notices. */
-  const program = async (t, { draw, key, click, every = 100, start }) => {
+  const program = async (t, { draw, key, click, hint, every = 100, start }) => {
     t.close?.()
     const el = Object.assign(document.createElement('div'), { className: 'terminal-over' })
     t.el.append(el)
     const screen = new Terminal({ ...options(t.look), scrollback: 0, cursorBlink: false, disableStdin: false })
     screen.open(el)
-    const over = { el, screen, open: true }
+    const over = { el, screen, open: true, scrolls: !!click }
     let timer, busy = false
     const paint = async () => {
       if (!over.open || busy) return
@@ -186,21 +188,31 @@ function makeTerminals(post, sound, load) {
       el.remove()
       t.close = null
       t.over = null
-      t.term.focus()
+      if (!phone) t.term.focus()
     }
     t.over = over
     screen.attachCustomKeyEventHandler((e) => shortcuts(t, screen, e))
     screen.onData(async (d) => {
+      d = phone?.typed(d) ?? d
       const name = KEYS[d] ?? d
       if (await key?.(name) !== true && (name === 'escape' || name === 'q' || !key)) return t.close?.()
       paint()
     })
     el.addEventListener('click', async (e) => {
       const lines = el.querySelector('.xterm-screen')?.getBoundingClientRect()
-      if (click && lines) { await click(Math.floor((e.clientX - lines.x) / lines.width * screen.cols), Math.floor((e.clientY - lines.y) / lines.height * screen.rows)); paint() }
-      screen.focus()
+      if (!lines) return
+      const x = Math.floor((e.clientX - lines.x) / lines.width * screen.cols), y = Math.floor((e.clientY - lines.y) / lines.height * screen.rows), said = hint?.(x, y)
+      if (said) {
+        // A phone only opens its keyboard while the finger's own event is still being handled.
+        if (said === '/' || !phone) screen.focus()
+        return screen.input(said)
+      }
+      if (phone && !click) return t.close?.()
+      if (!phone) screen.focus()
+      if (click) { await click(x, y); paint() }
     })
-    screen.focus()
+    if (phone) document.activeElement?.blur()
+    else screen.focus()
     await start?.()
     paint()
     timer = setInterval(paint, every)
@@ -214,12 +226,13 @@ function makeTerminals(post, sound, load) {
     el.append(sheet)
     t.el.append(el)
     if (l.toyAscii && kind !== 'letters') return letters(t, el, sheet, kind)
-    t.close = () => { el.remove(); t.close = t.over = null; t.term.focus() }
+    t.close = () => { el.remove(); t.close = t.over = null; if (!phone) t.term.focus() }
     t.over = { el, sheet }
     const away = (e) => { if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || shortcuts(t, t.term, e) === false) return; e.preventDefault(); t.close?.() }
     el.addEventListener('keydown', away)
     el.addEventListener('pointerdown', () => t.close?.())
-    if (document.activeElement === document.body || t.el.contains(document.activeElement)) el.focus({ preventScroll: true })
+    if (phone) document.activeElement?.blur()
+    else if (document.activeElement === document.body || t.el.contains(document.activeElement)) el.focus({ preventScroll: true })
   }
   /** What toys.js draws, out of letters. The drawing itself is there, only nobody sees it. */
   const letters = (t, el, sheet) => {
@@ -290,6 +303,21 @@ function makeTerminals(post, sound, load) {
     const load = async () => { const r = await t.ask('list', { list: tabs[tab] }); rows = r?.rows ?? []; more = tab === 0 && r?.more; at = Math.max(0, Math.min(at, rows.length - 1)) }
     const search = async (text) => { note = 'searching…'; tab = 0; const r = await t.ask('search', { text }); rows = r?.rows ?? []; more = r?.more; at = top = 0; note = r?.note ?? '' }
     const act = (name, ...rest) => t.ask('act', { words: [name, ...rest.map(String)] })
+    const HINTS = phone ? [['/', '/ search'], ['b', '|<'], [' ', 'play'], ['n', '>|'], ['m', 'more'], ['f', 'like'], ['a', 'add'], ['l', 'lyrics'], ['-', 'vol -'], ['+', 'vol +'], ['q', 'close']]
+      : [['\r', 'enter play'], ['a', 'a add'], ['f', 'f like'], [' ', 'space pause'], ['n', 'n next'], ['b', 'b back'], ['', '← → seek'], ['', '+ − volume'], ['/', '/ search'], ['m', 'm more'], ['l', 'l lyrics'], ['q', 'q close']]
+    let hints = [], hintsAt = 0
+    /** The keys, in as many rows as they need. Each can be clicked. */
+    const keysIn = (cols) => {
+      const gap = phone ? '  ' : ' · ', rows = [[]]
+      let x = 0
+      for (const [key, name] of HINTS) {
+        if (x && x + long(name) > cols) { if (!phone) break; rows.push([]); x = 0 }
+        rows.at(-1).push({ key, name, from: x, to: x + long(name) })
+        x += long(name) + gap.length
+      }
+      hints = rows
+      return rows.map((r) => (phone ? (l) => l : dim)(r.map((h) => phone ? turned(h.name) : h.name).join(gap)))
+    }
     const pick = (how) => rows[at] && t.ask('song', { list: tabs[tab], at, do: how })
     await program(t, {
       every: 125,
@@ -303,8 +331,8 @@ function makeTerminals(post, sound, load) {
           t.ask('lyrics').then((l) => { words = l })
           if (tab === 3) load()
         }
-        const width = cols - (side ? side + 2 : 0), line = words?.lines?.findLast?.((l) => l[0] <= (now?.time ?? 0) + 0.2)?.[1] ?? ''
-        high = Math.max(3, rowsHigh - 10)
+        const below = keysIn(cols - 1), width = cols - (side ? side + 2 : 0), line = words?.lines?.findLast?.((l) => l[0] <= (now?.time ?? 0) + 0.2)?.[1] ?? ''
+        high = Math.max(3, rowsHigh - 9 - below.length)
         if (at < top) top = at
         if (at >= top + high) top = at - high + 1
         const bar = names.map((n, i) => i === tab ? turned(` ${i + 1} ${n} `) : dim(` ${i + 1} ${n} `)).join(' ')
@@ -313,11 +341,14 @@ function makeTerminals(post, sound, load) {
         first = 2
         const left = [bar, ...box(t, typing !== null ? `search: ${typing}▏` : names[tab], rows.length ? list : [dim(note || (tab ? 'nothing here yet' : 'press / and type what to look for')), ...list.slice(1)], width, more ? 'm searches more' : rows.length ? `${at + 1} of ${rows.length}` : '')]
         const right = [...(cover ?? Array(Math.round(side / 2)).fill('')), '', ...soundLines(t, now?.on, side, 3)]
-        return [...(side ? beside(left, ['', ...right], width + 2) : left), '', ...nowLines(t, now, cols - 1).filter((l) => l !== ''), ink(t.look.accent, cut(clean(line), cols - 1)), dim(cut('enter play · a add · f like · space pause · n b next, back · ← → seek · + − volume · / search · m more · l lyrics · q close', cols - 1))]
+        const all = [...(side ? beside(left, ['', ...right], width + 2) : left), '', ...nowLines(t, now, cols - 1).filter((l) => l !== ''), ink(t.look.accent, cut(clean(line), cols - 1))]
+        hintsAt = all.length
+        return [...all, ...below]
       },
+      hint: (x, y) => hints[y - hintsAt]?.find((h) => x >= h.from && x < h.to)?.key,
       key: async (k) => {
         if (typing !== null) {
-          if (k === 'enter') { const text = typing; typing = null; if (text.trim()) search(text) } else if (k === 'escape') typing = null
+          if (k === 'enter') { const text = typing; typing = null; if (phone) document.activeElement?.blur(); if (text.trim()) search(text) } else if (k === 'escape') typing = null
           else if (k === 'backspace') typing = [...typing].slice(0, -1).join('')
           else if (![...k].some((c) => c < ' ')) typing += k.length > 1 && KEYS[k] === undefined && ['up', 'down', 'left', 'right', 'tab', 'home', 'end', 'pageup', 'pagedown'].includes(k) ? '' : k
           return true
@@ -369,7 +400,7 @@ function makeTerminals(post, sound, load) {
         for (let n = above; n > 0; n--) out.push(far(at - n))
         out.push(...middleLines)
         for (let n = 1; out.length < rows - 2; n++) out.push(far(at + n))
-        return [...out.map((l) => ' '.repeat(Math.max(0, Math.floor((cols - long(l)) / 2))) + l), '', dim(cut(`${clean(now.song.title)} · [ and ] move the words${shift ? ` (${shift.toFixed(1)} s)` : ''} · space pause · q close`, cols - 1))]
+        return [...out.map((l) => ' '.repeat(Math.max(0, Math.floor((cols - long(l)) / 2))) + l), '', dim(cut(`${clean(now.song.title)} · [ and ] move the words${shift ? ` (${shift.toFixed(1)} s)` : ''} · space pause · ${phone ? 'tap to close' : 'q close'}`, cols - 1))]
       },
       key: async (k) => { if (k === '[') shift -= 0.5; else if (k === ']') shift += 0.5; else if (k === ' ') t.ask('act', { words: ['play'] }); else return false; return true },
     })
@@ -377,13 +408,16 @@ function makeTerminals(post, sound, load) {
 
   // MARK: The words
 
-  const pairs = (t, rows, width) => rows.map(([a, b]) => `  ${ink(t.look.accent, fit(a, 27))} ${dim(cut(b, Math.max(10, width - 31)))}`)
+  /** The phone app has no use for some words. */
+  const known = (t, name) => COMMANDS[name] && !t.look.lacks?.includes(name)
+  const pairs = (t, rows, width) => rows.flatMap(([a, b]) => width < 60 ? long(a) + long(b) + 5 <= width ? `  ${ink(t.look.accent, a)}  ${dim(b)}` : [`  ${ink(t.look.accent, cut(a, width - 3))}`, `    ${dim(cut(b, width - 5))}`] : `  ${ink(t.look.accent, fit(a, 27))} ${dim(cut(b, Math.max(10, width - 31)))}`)
   const HELP = [
     ['music', [['search a song', 'YouTube Music and SoundCloud, fans\' uploads too'], ['more', 'search more of the same'], ['play 3', 'a song from the last list, or play and pause'], ['play a song', 'search and play the first one'], ['next · back · seek 1:30', ''], ['vol 70 · mute', ''], ['shuffle · repeat', ''], ['queue · liked · recent', 'your lists. add 3 and like 3 work in all of them'], ['now · cover · lyrics', 'what plays, as text'], ['sleepin 30', 'stops the music in 30 minutes']]],
     ['fills the terminal', [['player', 'everything at once, with keys'], ['bars · clock · gauges', ''], ['matrix pipes bonsai stars', ''], ['fire life fish donut maze', 'any key closes them']]],
-    ['make it yours', [['conf', 'every setting there is, in text'], ['conf corners', 'finds settings'], ['conf theme.radius 4', 'changes one'], ['theme · scheme · looks', 'colours, with a name after it'], ['desktop · moves · setup', 'also with a name'], ['mood · page · undo', ''], ['add clock', 'a widget next to the terminal. widgets lists them'], ['alone', 'only the terminal, or everything'], ['customise', 'the editor with buttons (Ctrl+Shift+E)'], ['words', 'your own words']]],
-    ['more', [['fetch · cal · banner hi · neko', ''], ['clear', 'and everything else your computer\'s terminal knows']]],
+    ['make it yours', [['conf', 'every setting there is, in text'], ['conf corners', 'finds settings'], ['conf theme.radius 4', 'changes one'], ['theme · scheme · looks', 'colours, with a name after it'], ['desktop · moves · setup', 'also with a name'], ['mood · page · undo', ''], ['add clock', 'a widget next to the terminal. widgets lists them'], ['alone', 'only the terminal, or everything'], ['customise', phone ? 'the editor with buttons' : 'the editor with buttons (Ctrl+Shift+E)'], ['words', 'your own words']]],
+    ['more', [['fetch · cal · banner hi · neko', ''], ...(phone ? [['clear', ''], ['ls cp mv rm mkdir cat', 'files, in insomniac\'s own folder'], ['grep sed awk sort tar', 'and many more. commands lists them all'], ['curl · ssh · ping · dig', 'the internet'], ['liked | grep love', 'pipes work, and so do > and >>']] : [['clear', 'and everything else your computer\'s terminal knows']])]],
   ]
+  const helped = (t) => HELP.map(([title, rows]) => [title, rows.map(([a, b]) => [a.split(' · ').filter((w) => !t.look.lacks?.includes(w.split(' ')[0])).join(' · '), b]).filter(([a]) => a)])
   const named = (what, act) => async (t, args) => {
     const names = await t.ask('names', { of: what }) ?? [], name = args.join(' ')
     if (!name) return [...heading(t, what, t.width), ...columns(names, t.width), '', dim(`${what} and a name puts it on`)].join('\n')
@@ -401,7 +435,7 @@ function makeTerminals(post, sound, load) {
   const seconds = (text) => String(text).split(':').reduce((n, p) => n * 60 + (parseFloat(p) || 0), 0)
   const COMMANDS = {
     help: async (t) => {
-      const two = t.width > 110, width = two ? Math.floor(t.width / 2) - 1 : t.width, part = (from, to) => HELP.slice(from, to).flatMap(([title, rows]) => ['', bold(title), ...pairs(t, rows, width)])
+      const two = t.width > 110, width = two ? Math.floor(t.width / 2) - 1 : t.width, part = (from, to) => helped(t).slice(from, to).flatMap(([title, rows]) => ['', bold(title), ...pairs(t, rows, width)])
       return [...heading(t, 'insomniac', t.width), ...(two ? beside(part(0, 2), part(2), width + 1) : part(0))].join('\n')
     },
     hello: async (t) => {
@@ -493,6 +527,7 @@ function makeTerminals(post, sound, load) {
     },
     customise: async (t) => { await t.ask('customise'); return '' },
     alone: async (t) => await t.ask('alone') ? 'only the terminal now. alone again brings the rest back' : 'the rest is back',
+    commands: async (t) => t.look.tools?.length ? [...columns(t.look.tools, t.width), '', dim('a word and --help often says more')].join('\n') : 'your own shell knows them',
     words: async (t) => [...pairs(t, [...own(t)].map(([a, b]) => [a, b]), t.width), '', dim('your own words are under customise, one on each line: np = now')].join('\n'),
     sources: async (t) => 'search looks on YouTube Music and SoundCloud. conf habits. shows how to change that',
   }
@@ -504,11 +539,28 @@ function makeTerminals(post, sound, load) {
   }
   const own = (t) => new Map((t.look.myWords || '').split('\n').map((l) => l.split('=').map((p) => p.trim())).filter(([a, b]) => /^[\w-]+$/.test(a ?? '') && COMMANDS[(b ?? '').split(' ')[0]]))
   const split = (line) => [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3])
+  /** "a | b; c && d" in its steps, and what has to have happened before each. A single quote in a song's name is only a quote when it is closed. */
+  const steps = (line) => {
+    const out = []
+    let now = '', quote = '', after = ';', turn = -1
+    const end = (then) => { if (now.trim()) out.push({ line: now.trimEnd(), turn, after }); now = ''; turn = -1; after = then }
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i]
+      if (quote) { now += c; if (c === quote) quote = ''; else if (c === '\\' && quote === '"') now += line[++i] ?? '' }
+      else if (c === '\\') now += c + (line[++i] ?? '')
+      else if ((c === '"' || c === "'") && line.indexOf(c, i + 1) > 0) { quote = c; now += c }
+      else if (c === ';') end(';')
+      else if ((c === '&' || c === '|') && line[i + 1] === c) { i++; end(c) }
+      else if (c !== ' ' || now) { if (turn < 0 && (c === '|' || c === '>')) turn = now.length; now += c }
+    }
+    end(';')
+    return out
+  }
   /** Text to show, or nothing when a program took the screen. */
   const run = async (t, words) => {
     const mine = own(t).get(words[0])
     if (mine) words = [...split(mine), ...words.slice(1)]
-    const command = COMMANDS[words[0]]
+    const command = known(t, words[0]) && COMMANDS[words[0]]
     if (!command) return null
     try { return await command(t, words.slice(1)) ?? '' } catch (e) { return `that did not work: ${clean(e?.message ?? e)}` }
   }
@@ -558,7 +610,7 @@ function makeTerminals(post, sound, load) {
       const term = this.term = new Terminal(options(l))
       term.open(this.sheet)
       term.attachCustomKeyEventHandler((e) => shortcuts(this, term, e))
-      term.onData((d) => this.typed(d))
+      term.onData((d) => this.typed(phone?.typed(d) ?? d))
       term.onSelectionChange(() => { if (this.look.copies && term.hasSelection()) { clearTimeout(this.copying); this.copying = setTimeout(() => document.execCommand('copy'), 250) } })
       term.parser.registerOscHandler(7777, (text) => { this.ordered(text); return true })
       term.registerLinkProvider({ provideLinks: (y, done) => done(this.links(y)) })
@@ -567,7 +619,7 @@ function makeTerminals(post, sound, load) {
       this.watch.observe(this.el)
       for (let n = 0; n < 40 && !measure(term, this.sheet, this.look); n++) { if (term.cols !== 80) break; await pause(25) }
       this.post({ open: [term.cols, term.rows] })
-      if (!document.activeElement || document.activeElement === document.body) term.focus()
+      if (!phone && (!document.activeElement || document.activeElement === document.body)) term.focus()
     }
     sized() { clearTimeout(this.sizing); this.sizing = setTimeout(() => { if (this.term && measure(this.term, this.sheet, this.look)) this.post({ size: [this.term.cols, this.term.rows] }) }, 60) }
     wear() {
@@ -597,8 +649,14 @@ function makeTerminals(post, sound, load) {
       } else if (what.started) {
         this.own = this.ended = false
         this.begin(what.words)
+      } else if ('done' in what) {
+        if (what.where) this.where = what.where
+        // Everything it wrote has to be on the screen before the next prompt.
+        this.term.write('', () => { const done = this.running; this.running = null; done?.(what.done) })
       } else if (what.own) {
         this.own = true
+        if (what.where) this.where = what.where
+        this.term.options.convertEol = true
         if (what.why) this.print(`${what.why}\n`)
         this.begin()
       } else if (what.ended) {
@@ -612,7 +670,7 @@ function makeTerminals(post, sound, load) {
     async begin(inShell) {
       const words = split(this.look.starts || '')
       const known = words.length && (COMMANDS[words[0]] || own(this).has(words[0])) && !/[^\w .:=#%-]/.test(this.look.starts.replace(/["']/g, ''))
-      if (this.own) { if (known) { const text = await run(this, words); if (text) this.print(`${text}\n`) } return this.prompt() }
+      if (this.own) { if (known || this.look.tools && words.length) { this.busy = true; await this.obey(this.look.starts); this.busy = false } return this.prompt() }
       if (known && inShell) this.post({ typed: `${this.look.starts}\r` })
     }
     /** One of our words was used in the shell. */
@@ -640,12 +698,58 @@ function makeTerminals(post, sound, load) {
     }
     typed(d) {
       if (this.ended) { if (d === '\r') { this.ended = false; this.post({ open: [this.term.cols, this.term.rows] }) } return }
+      if (this.running) return this.fed(d)
       if (this.busy) { if (d === '\x03') this.cancel?.(); return }
       if (!this.own) return this.post({ typed: d })
       this.edit(d)
     }
 
     // A small shell of our own, where there is no other.
+
+    /** What is typed while one of the Unix tools runs. */
+    fed(d) {
+      if (d === '\x03') { this.print('^C\n'); this.fedLine = ''; return this.post({ stop: true }) }
+      // These have a computer at the other end that answers every key itself.
+      if (this.raw) return this.post({ typed: d })
+      const line = this.fedLine ?? '', b = this.term.buffer.active, before = b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? ''
+      if (!line) this.hush = /(password|passphrase|passcode|pin)[^:]*:\s*$/i.test(before)
+      if (d === '\x04') return line ? undefined : this.post({ end: true })
+      if (d === '\r') { this.fedLine = ''; this.print('\n'); return this.post({ typed: `${line}\n` }) }
+      if (d === '\x7f') { if (line) { this.fedLine = [...line].slice(0, -1).join(''); if (!this.hush) { const w = wide([...line].at(-1)); this.term.write('\b'.repeat(w) + ' '.repeat(w) + '\b'.repeat(w)) } } return }
+      if (d.startsWith('\x1b')) return
+      const text = d.replace(/\r\n?/g, '\n'), last = text.lastIndexOf('\n')
+      if (!this.hush) this.print(clean(text.replace(/\n/g, '\u2028')).replace(/\u2028/g, '\n'))
+      if (last >= 0) this.post({ typed: line + text.slice(0, last + 1) })
+      this.fedLine = last >= 0 ? text.slice(last + 1) : line + text
+    }
+    unix(line) {
+      this.raw = /^\s*(ssh|telnet)\s/.test(line)
+      this.fedLine = ''
+      return new Promise((r) => { this.running = r; this.post({ run: line, size: [this.term.cols, this.term.rows] }) })
+    }
+    /** One line, whoever's words are in it. */
+    async obey(line) {
+      let went = true
+      for (const step of steps(line)) {
+        if (step.after === '&' && !went || step.after === '|' && went) continue
+        const first = step.turn < 0 ? step.line : step.line.slice(0, step.turn), words = split(first), mine = known(this, words[0]) || own(this).has(words[0])
+        if (!mine && this.look.tools) { went = await this.unix(step.line) === 0; continue }
+        const on = step.turn >= 0 && this.look.tools
+        this.plain = on
+        const out = await Promise.race([run(this, on ? words : split(step.line)), new Promise((r) => { this.cancel = () => r('') })])
+        this.plain = false
+        if (out === null) {
+          const said = await this.ask('sh', { words: split(step.line), line: step.line })
+          if (said?.where) this.where = said.where
+          const text = said?.text ?? `insomniac does not know ${clean(words[0])}. try help`
+          if (text) this.print(`${text}${E}0m\n`)
+          went = false
+        } else if (on) {
+          const file = await this.ask('keep', { text: out ? `${bare(out)}\n` : '' })
+          went = await this.unix(`cat ${file} ${step.line.slice(step.turn)}`) === 0
+        } else { if (out) this.print(`${out}${E}0m\n`); went = true }
+      }
+    }
 
     async prompt() {
       const text = this.look.prompt || '{accent}❯ '
@@ -691,10 +795,17 @@ function makeTerminals(post, sound, load) {
           return put(line, [...line].length)
         }
         case 'tab': {
-          const start = letters.slice(0, this.at).join(''), names = [...Object.keys(COMMANDS), ...own(this).keys(), 'clear', 'history'].filter((n) => !start.includes(' ') && n.startsWith(start)).sort()
-          if (names.length === 1) return put(`${names[0]} ${letters.slice(this.at).join('')}`, names[0].length + 1)
-          if (names.length && start) { this.print(`\n${columns(names, this.width).join('\n')}\n`); this.rows = 0; this.redraw() }
-          return
+          const start = letters.slice(0, this.at).join(''), from = start.search(/[^\s|;&>]*$/), word = start.slice(from), first = !/[^\s]/.test(start.slice(0, from)) || /[|;&]\s*$/.test(start.slice(0, from))
+          let names = first ? [...new Set([...Object.keys(COMMANDS).filter((n) => known(this, n)), ...own(this).keys(), ...this.look.tools ?? [], 'clear', 'history'])].filter((n) => n.startsWith(word)).sort() : []
+          if (this.look.tools && (!first || !names.length)) names = await this.ask('files', { word }) ?? []
+          if (!names.length || !word && first) return
+          // As far as all of them go.
+          const same = names.reduce((a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return a.slice(0, n) })
+          const text = start.slice(0, from) + (names.length === 1 && !same.endsWith('/') ? `${same} ` : same)
+          if (names.length === 1 || same.length > word.length) return put(text + letters.slice(this.at).join(''), [...text].length)
+          this.print(`\n${columns(names, this.width).join('\n')}\n`)
+          this.rows = 0
+          return this.redraw()
         }
         case 'enter': return this.enter()
         case 'escape': case 'none': case 'pageup': case 'pagedown': return
@@ -709,18 +820,16 @@ function makeTerminals(post, sound, load) {
       this.at = [...this.line].length
       this.redraw()
       this.print('\n')
+      this.term.write('', () => { this.from?.dispose(); this.from = this.term.registerMarker(0) })
       this.rows = 0
       this.past = undefined
       if (line && this.history.at(-1) !== line) this.history.push(line)
       if (words.length) {
         this.busy = true
-        let out
-        if (words[0] === 'clear' || words[0] === 'cls') { this.term.write(`${E}2J${E}3J${E}H`); out = '' }
-        else if (words[0] === 'history') out = this.history.map((l, n) => `${n + 1}  ${l}`).join('\n')
-        else out = await Promise.race([run(this, words), new Promise((r) => { this.cancel = () => r('') })])
-        if (out === null) { const said = await this.ask('sh', { words, line }); if (said?.where) this.where = said.where; out = said?.text ?? `insomniac does not know ${clean(words[0])}. try help` }
+        if (words[0] === 'clear' || words[0] === 'cls') this.term.write(`${E}2J${E}3J${E}H`)
+        else if (words[0] === 'history') this.print(`${this.history.map((l, n) => `${n + 1}  ${l}`).join('\n')}\n`)
+        else await this.obey(line)
         this.busy = false
-        if (out) this.print(`${out}${E}0m\n`)
       }
       this.prompt()
     }
@@ -738,8 +847,21 @@ function makeTerminals(post, sound, load) {
     say: (id, what) => all.get(id)?.say(what),
     answer: (id, n, value) => { const t = all.get(id), done = t?.asked.get(n); t?.asked.delete(n); done?.(value) },
     press: (id, keys) => { const t = all.get(id); if (t?.over?.screen) t.over.screen.input(keys); else if (t?.over) t.close?.(); else t?.term?.input(keys) },
+    /** A finger moved over so many lines. */
+    wheel: (id, lines) => { const t = all.get(id); if (!t?.term || !lines) return; if (t.over) { const keys = lines < 0 ? '\x1b[A' : '\x1b[B'; if (t.over.scrolls) for (let n = 0; n < Math.min(40, Math.abs(lines)); n++) t.over.screen.input(keys) } else t.term.scrollLines(lines) },
+    cell: (id) => { const t = all.get(id); return (t?.over?.screen ?? t?.term)?._core?._renderService?.dimensions?.css?.cell?.height || 16 },
+    /** Whether a song lies under the finger, which then plays. */
+    tap: (id, x, y, really) => {
+      const t = all.get(id), lines = t && !t.over && t.sheet?.querySelector('.xterm-screen')?.getBoundingClientRect()
+      if (!lines || t.busy) return false
+      const row = Math.floor((y - lines.y) / lines.height * t.term.rows), link = t.links(t.term.buffer.active.viewportY + row + 1)?.[0]
+      if (link && really) link.activate()
+      return !!link
+    },
+    /** What the last thing that was asked for said. */
+    last: (id) => { const t = all.get(id), b = t?.term?.buffer.active; if (!b) return ''; const out = []; for (let n = Math.max(0, t.from?.line ?? 0); n < b.length; n++) out.push(b.getLine(n)?.translateToString(true) ?? ''); return out.slice(0, out.findLastIndex((l) => l.trim())).join('\n').trimEnd() },
     focus: (id) => { const t = all.get(id) ?? all.values().next().value; (t?.over?.screen ?? t?.term)?.focus() },
     text: (id) => { const b = (all.get(id) ?? all.values().next().value)?.term?.buffer.active; return b ? Array.from({ length: b.length }, (_, n) => b.getLine(n)?.translateToString(true) ?? '').join('\n').trimEnd() : '' },
-    test: { big, box, cut, fit, long, clean, songLines, split },
+    test: { big, box, cut, fit, long, clean, songLines, split, steps },
   }
 }

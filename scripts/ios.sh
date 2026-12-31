@@ -7,7 +7,7 @@ args=(-project Insomniac.xcodeproj -scheme Insomniac -derivedDataPath "$PWD/buil
 if [[ "$1" == build ]]; then
     xcodebuild build "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
     app=build/DerivedData/Build/Products/Release-iphoneos/Insomniac.app
-    test -s "$app/players.html" && test -s "$app/toys.js"
+    for file in players.html toys.js terminal.js phone.html xterm.js xterm.css iosevka-extra.woff2 commandDictionary.plist Frameworks/ios_system.framework/ios_system; do test -s "$app/$file" || { echo "missing $file"; exit 1; }; done
     mkdir -p build/ipa/Payload
     ditto "$app" build/ipa/Payload/Insomniac.app
     ditto -c -k --keepParent build/ipa/Payload build/insomniac-unsigned.ipa
@@ -72,9 +72,18 @@ looks)
     look poster 0 plakat 'back.kind=scene;back.scene=poster;all.look.trim.shape=slant;theme.material=solid;all.look.trim.shadowSharp=on;theme.shadow=#000000;all.look.trim.shadowX=6;all.look.trim.shadowY=6'
     look screen 1 elektronika 'effects.scanlines=0.7;effects.grain=0.4;effects.vignette=0.6;all.text.glow=#8ccfc4;all.bar.style=blocks;theme.titleFont=monospaced;all.button.trim.shape=hexagon'
     for tiling in centre rows whirl deck tabs zoom; do shot "tiling-$tiling" 8 -demo tide -widgets clock,calendar,gauge,fetch -config "pages.1.tile.kind=$tiling"; done
-    shot widgets-new 12 -demo dusk -scheme nord -widgets bars,fetch,toy,calendar,gauge -config 'pages.1.tile.kind=grid;pages.1.widgets.3.options.toy=pipes'
+    shot widgets-new 12 -demo dusk -scheme nord -widgets bars,fetch,terminal,calendar,gauge -config 'pages.1.tile.kind=grid;pages.1.widgets.3.options.terminal.starts=pipes'
     shot widgets-clocks 9 -demo dusk -scheme gruvbox-dark-hard -widgets clock,clock,clock,clock,clock,shape -config 'pages.1.tile.kind=grid;pages.1.widgets.1.options.clockStyle=hands;pages.1.widgets.2.options.clockStyle=rings;pages.1.widgets.3.options.clockStyle=binary;pages.1.widgets.4.options.clockStyle=words;pages.1.widgets.5.options.clockStyle=stacked;pages.1.widgets.6.look.trim.pattern=tiles'
     shot edit-gauge 8 -demo dusk -widgets gauge -arrange YES -pick gauge -config 'pages.1.tile.kind=grid' ;;
+terminal)
+    term() { shot "term-$1" "$2" -demo dusk -page 0 -scheme "$3" -widgets terminal -config "pages.1.widgets.1.options.terminal.alone=on;$4" -type "$5"; report "$1"; }
+    term tools 48 nord 'chrome.quiet=on' 'pwd;;echo one > a.txt;;echo two >> a.txt;;cat a.txt | sort -r;;ls -la;;uname -a;;fetch | grep ios;;mkdir folder && cd folder;;pwd;;curl -sI https://example.com | head -1'
+    term search 55 kovyor 'chrome.quiet=on' 'search кино группа крови;;more;;play 2;;now;;liked'
+    term player 45 gruvbox-dark-hard 'chrome.quiet=on' 'search daft punk one more time;;play 1;;player'
+    term settings 40 dracula 'chrome.quiet=on' 'conf theme.radius 3;;conf theme.radius;;scheme;;commands;;cal'
+    term bonsai 20 podyezd 'chrome.quiet=on' 'bonsai'
+    shot term-widget 12 -demo tide -page 1 -widgets title,terminal,play -config 'pages.1.tile.kind=stack'
+    shot term-edit 10 -demo dusk -widgets terminal -arrange YES -pick terminal ;;
 sound)
     for from in sc yt; do
         shot "$from-playing" 45 -demo dusk -page 1 -find "daft punk one more time" -from $from

@@ -353,11 +353,23 @@ enum Saved {
         default: nil
         }
     }
+    /// Falling letters and the like used to be widgets of their own. Now the terminal does them.
+    private static func terminal(from toy: [String: Any]) -> [String: Any] {
+        var item = toy, options = toy["options"] as? [String: Any] ?? [:], new: [String: Any] = [:]
+        for key in ["toyColor", "toyColor2", "toySize", "toySpeed", "toyText", "toyMusic"] { new[key] = options.removeValue(forKey: key) }
+        let kind = options.removeValue(forKey: "toy") as? String ?? "letters"
+        new["starts"] = kind == "letters" ? "matrix" : kind
+        new["toyAscii"] = false
+        options["terminal"] = new
+        (item["kind"], item["options"]) = ("terminal", options)
+        return item
+    }
     private static func heal(_ node: Any, _ name: String) -> Any {
         if let list = node as? [Any] {
             guard let fresh = fresh(name) else { return list }
             return list.compactMap { item -> Any? in
                 guard var item = item as? [String: Any] else { return nil }
+                if name == "widgets", item["kind"] as? String == "toy" { item = terminal(from: item) }
                 if name == "widgets" { guard let kind = item["kind"] as? String, WidgetKind(rawValue: kind) != nil else { return nil } }
                 // The first version gave a button one action.
                 if name == "widgets", var options = item["options"] as? [String: Any], let action = options["action"], options["steps"] == nil {

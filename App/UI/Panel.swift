@@ -281,7 +281,7 @@ private struct AppTab: View {
     var body: some View {
         @Bindable var studio = studio
         Section {
-            AutoRows(part: $chrome, only: ["plus", "plusX", "plusY"])
+            AutoRows(part: $chrome, only: ["plus", "quiet", "plusX", "plusY"])
             NavigationLink("its look") { Form { ButtonSections(look: $chrome.plusLook, except: ["hidden"]) }.plainForm("plus button") }
             PlaysLink(plays: $studio.layout.motion.forPlus)
             NavigationLink { Form { StepRows(steps: $chrome.plusSteps, title: "tapping it does") }.plainForm("plus button") } label: { LabeledContent("tapping it") { Text(chrome.plusSteps.isEmpty ? "opens this editor" : summary(chrome.plusSteps)).lineLimit(1) } }
@@ -413,6 +413,7 @@ private struct WidgetEditor: View {
             }
         }
         if widget.kind.hasBar { AutoSections(part: $widget.options.bar, groups: Groups.bar) }
+        if widget.kind == .terminal { AutoSections(part: $widget.options.terminal, groups: Groups.terminal) }
         LookSections(look: $widget.look)
         PlaceRows(widget: $widget)
         BindRows(binds: $widget.binds, choices: Bind.Touch.onWidget, title: "gestures on this widget", note: "")
@@ -437,8 +438,9 @@ private struct WidgetEditor: View {
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
             } footer: { Text("HTML, CSS and JavaScript. It cannot reach your music or files, but only paste code you trust.") }
         case .cover: Section {} footer: { Text("YouTube's video covers this while a YouTube song plays, so most of these only show with SoundCloud. Raise the corners for a round record.") }
+        case .terminal: Section {} footer: { Text("Type help in it for all the words. customise opens this editor, and alone brings the rest of the app back.") }
         case .bars: Section {} footer: { Text("iPhones do not let an app listen to the players inside it, so the bars make up their own dance while music plays.") }
-        case .fetch: Section {} footer: { Text("Filled in for you: {colours}, {tiling}, {font}, {song}, {artist}, {liked}, {battery}, {time}, {widgets}, {page} and {ios}. Two spaces separate a name from what follows.") }
+        case .fetch: Section {} footer: { Text("Filled in for you: {colours}, {tiling}, {font}, {song}, {artist}, {liked}, {battery}, {time}, {widgets}, {page}, {cpu}, {memory}, {disk} and {ios}. Two spaces separate a name from what follows.") }
         default: EmptyView()
         }
     }
