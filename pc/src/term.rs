@@ -149,6 +149,13 @@ fn words_bash(prompt: &str, own: &str) -> String {
 
 /// Starts the shell. What it says comes out of the receiver.
 fn start(id: u64, look: &Terminal, size: PtySize) -> Result<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>, String> {
+    // Whoever started insomniac may have switched Ctrl+C off, and every program in the terminal would take that over.
+    #[cfg(windows)]
+    {
+        unsafe extern "system" { fn SetConsoleCtrlHandler(handler: *const std::ffi::c_void, add: i32) -> i32; }
+        // Without a handler this only says whether Ctrl+C is ignored.
+        unsafe { SetConsoleCtrlHandler(std::ptr::null(), 0) };
+    }
     let wanted = look.shell.trim();
     let shell = if wanted.is_empty() { best() } else { wanted.to_string() };
     let folder = HOME.join("terminal");
