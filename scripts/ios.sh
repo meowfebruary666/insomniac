@@ -25,7 +25,8 @@ print(max(found)[1])')
 xcrun simctl boot "$device" || true
 app=build/DerivedData/Build/Products/Debug-iphonesimulator/Insomniac.app
 simulator=("${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES -quiet)
-xcodebuild build "${simulator[@]}"
+# A Mac that has just started may not know its own simulators yet.
+xcodebuild build "${simulator[@]}" || { xcrun simctl bootstatus "$device" -b; sleep 20; xcodebuild build "${simulator[@]}"; }
 xcrun simctl bootstatus "$device" -b
 mkdir -p build/Screenshots
 xcrun simctl install "$device" "$app"

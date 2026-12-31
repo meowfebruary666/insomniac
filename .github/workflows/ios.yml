@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # Five Macs at a time is all there is. One that waits for longer than a quarter of an hour is dropped, so the rest is not asked for yet.
+      max-parallel: 3
       matrix:
         include:
           - { part: screens, mac: macos-15 }
