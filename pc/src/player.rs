@@ -373,8 +373,8 @@ impl Music {
         }
         if let Some(unlocks) = message["unlocks"].as_array() {
             // Only an answer that names nothing but the one every browser has is a real no.
-            self.inner.write().no_keys = unlocks.len() == 1 && unlocks[0] == "org.w3.clearkey";
-            return self.log(format!("unlocks: {}", message["unlocks"]));
+            self.inner.write().no_keys = !unlocks.is_empty() && unlocks.iter().all(|u| u == "org.w3.clearkey") && message["why"]["aac"] == true;
+            return self.log(format!("unlocks: {} {}", message["unlocks"], message["why"]));
         }
         if message["n"].as_u64() != Some(self.inner.peek().number) || self.queue.peek().current().is_none() {
             return;

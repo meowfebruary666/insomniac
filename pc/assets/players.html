@@ -134,8 +134,13 @@ addEventListener('message', (e) => { if (e.source === parent && orders[e.data?.o
 parent.postMessage({ player: true, n: 0, open: true }, '*')
 // Many label songs are copy-protected and need one of the first two from the browser.
 // Every browser has the third, so when that is missing too the question itself went wrong.
-const lock = [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]
-Promise.all(['com.widevine.alpha', 'com.microsoft.playready.recommendation', 'org.w3.clearkey'].map((name) =>
-  Promise.resolve().then(() => navigator.requestMediaKeySystemAccess(name, lock)).then(() => name, () => null)))
-  .then((all) => parent.postMessage({ player: true, n: 0, unlocks: all.filter(Boolean) }, '*'))
+const ask = async (name, contentType) => {
+  try {
+    await navigator.requestMediaKeySystemAccess(name, [{ initDataTypes: ['cenc', 'webm'], audioCapabilities: [{ contentType }] }])
+    return name
+  } catch (e) { return `${name}: ${e.name} ${e.message}`.slice(0, 160) }
+}
+const aac = 'audio/mp4; codecs="mp4a.40.2"'
+Promise.all([ask('com.widevine.alpha', aac), ask('com.microsoft.playready.recommendation', aac), ask('org.w3.clearkey', aac), ask('org.w3.clearkey', 'audio/webm; codecs="opus"')])
+  .then((all) => parent.postMessage({ player: true, n: 0, unlocks: all.filter((a) => !a.includes(':')), why: { secure: isSecureContext, aac: MediaSource.isTypeSupported(aac), no: all.filter((a) => a.includes(':')) } }, '*'))
 </script>
