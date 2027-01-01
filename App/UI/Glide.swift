@@ -8,37 +8,35 @@ struct Glide: View {
     let range: ClosedRange<Double>
     let step: Double
     let set: (Double) -> Void
+    /// Where the finger is, only until the setting says the same.
     @State private var held: Double?
-    @State private var moving = false
     @State private var waiting: Task<Void, Never>?
 
     var body: some View {
         Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, held ?? value)) }, set: { new in
             // Rounded here, because a slider with steps refuses numbers between them.
             let new = min(range.upperBound, max(range.lowerBound, (new / step).rounded() * step))
-            guard moving else { return set(new) }
-            guard new != held else { return }
+            guard new != held ?? value else { return }
             held = new
             if waiting == nil {
                 waiting = Task {
                     try? await Task.sleep(for: .milliseconds(40))
-                    waiting = nil
-                    if !Task.isCancelled, let held { set(held) }
+                    if !Task.isCancelled { settle() }
                 }
             }
         }), in: range) { on in
             Watch.say("slider \(label) \(on ? "taken" : "let go") at \(held ?? value)")
-            moving = on
-            if !on { finish() }
+            // It also says "taken" once more while it comes to rest, so nothing may depend on which was last.
+            if !on { settle() }
         }
         .accessibilityLabel(label)
-        .onDisappear { finish() }
+        .onDisappear { settle() }
     }
-    private func finish() {
+    private func settle() {
         waiting?.cancel()
         waiting = nil
         if let held { set(held) }
-        (held, moving) = (nil, false)
+        held = nil
     }
 }
 

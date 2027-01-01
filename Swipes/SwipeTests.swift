@@ -88,6 +88,24 @@ final class SwipeTests: XCTestCase {
         shoot("edit-outline")
         XCTAssertTrue(app.sliders.firstMatch.exists)
     }
+    /// A slider shows the setting, also when something else than the finger changes it.
+    func testUndoMovesTheSlider() {
+        edit("app")
+        let slider = app.sliders["plus, left to right"], undo = app.buttons["Undo"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        let start = slider.normalizedSliderPosition
+        slider.adjust(toNormalizedSliderPosition: 0.4)
+        sleep(2)
+        let moved = slider.normalizedSliderPosition
+        shoot("undo-moved")
+        XCTAssertLessThan(moved, start - 0.2)
+        undo.tap()
+        sleep(2)
+        // Coming to rest may have been a step of its own.
+        if abs(slider.normalizedSliderPosition - start) > 0.03, undo.isEnabled { undo.tap(); sleep(2) }
+        shoot("undo-back")
+        XCTAssertEqual(slider.normalizedSliderPosition, start, accuracy: 0.03)
+    }
     func testMakingAnAnimation() {
         edit("moves", ["-watch", "YES"])
         shoot("edit-moves")
