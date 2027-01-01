@@ -156,6 +156,7 @@ hands)
 import json, sys
 all = json.load(sys.stdin)
 print("tests:", all.get("passedTests"), "passed,", all.get("failedTests"), "failed")
-for one in all.get("testFailures", []): print("FAILED", one.get("testName"), "|", one.get("failureText"))' ;;
+for one in all.get("testFailures", []): print("FAILED", one.get("testName"), "|", one.get("failureText"))'
+    report slider > build/Screenshots/slider-app.txt ;;
 esac
 exit $crashed

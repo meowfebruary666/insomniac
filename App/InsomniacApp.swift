@@ -16,6 +16,7 @@ struct InsomniacApp: App {
 
     /// Lets the build server photograph and try the app: `-demo dusk -page 1 -arrange YES -tab theme`, or `-find "a song" -from yt`.
     private func demo() {
+        Watch.start()
         let wish = UserDefaults.standard
         guard let name = wish.string(forKey: "demo"), let preset = Preset.all.first(where: { $0.name == name }) else { return }
         Task {

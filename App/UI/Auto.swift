@@ -100,8 +100,7 @@ private struct NumberField: View {
                 let now = value ?? min(range.upperBound, max(range.lowerBound, usual))
                 let wide = min(range.lowerBound, now)...max(range.upperBound, now), span = range.upperBound - range.lowerBound
                 let step = span <= 3 ? 0.01 : span <= 12 ? 0.05 : span <= 40 ? 0.5 : 1
-                // Rounded here, because a slider with steps refuses numbers between them.
-                Slider(value: Binding(get: { now }, set: { set(.number(($0 / step).rounded() * step)) }), in: wide).accessibilityLabel(entry.name)
+                Glide(label: entry.name, value: now, range: wide, step: step) { set(.number($0)) }
             }
         }
     }

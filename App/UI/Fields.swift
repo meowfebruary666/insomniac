@@ -72,7 +72,7 @@ struct SliderField: View {
                 Spacer()
                 Text("\(Int((value * shown).rounded()))\(unit)").foregroundStyle(.secondary).monospacedDigit()
             }
-            Slider(value: $value, in: range, step: step).accessibilityLabel(label)
+            Glide(label: label, value: value, range: range, step: step) { value = $0 }
         }
     }
 }
