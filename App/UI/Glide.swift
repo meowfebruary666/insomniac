@@ -63,6 +63,9 @@ struct Glide: UIViewRepresentable {
 
     /// Holds on to the finger.
     final class Firm: UISlider {
+        /// Where the finger came down and what the slider said then.
+        private var from: (x: Double, value: Float)?
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil else { return }
@@ -79,9 +82,26 @@ struct Glide: UIViewRepresentable {
             return !ours
         }
         override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-            let takes = super.beginTracking(touch, with: event)
+            let before = value, takes = super.beginTracking(touch, with: event)
+            from = takes ? (touch.location(in: self).x, before) : nil
             Watch.say("\(accessibilityLabel ?? ""): touched at \(touch.location(in: self)) in \(bounds.size), \(takes ? "taken" : "not taken")")
             return takes
+        }
+        /// When the app is busy for a moment it hears that a finger came and went but not that it moved, and then Apple's slider stays
+        /// where it was. Where the finger left says where it should be.
+        override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+            if let touch, let from {
+                let track = trackRect(forBounds: bounds), room = track.width - thumbRect(forBounds: bounds, trackRect: track, value: value).width
+                let moved = (touch.location(in: self).x - from.x) * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1), span = maximumValue - minimumValue
+                let there = min(maximumValue, max(minimumValue, from.value + Float(moved / max(1, room)) * span))
+                if abs(moved) > 4, abs(there - value) > span * 0.03 {
+                    Watch.say("\(accessibilityLabel ?? ""): at \(value), but the finger left at \(there)")
+                    value = there
+                    sendActions(for: .valueChanged)
+                }
+            }
+            from = nil
+            super.endTracking(touch, with: event)
         }
         override func cancelTracking(with event: UIEvent?) {
             Watch.say("\(accessibilityLabel ?? ""): the finger was taken away")

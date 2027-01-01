@@ -118,6 +118,8 @@ final class SwipeTests: XCTestCase {
             slider.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5)).press(forDuration: 0.01, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: .fast, thenHoldForDuration: 0)
             sleep(1)
             XCTAssertEqual(app.navigationBars.firstMatch.identifier, title, "swiping from \(from) to \(to) left the page")
+            // Only the first of them starts on the knob.
+            if from == 0.1 { XCTAssertGreaterThan(slider.normalizedSliderPosition, 0.5, "a quick swipe with the knob") }
         }
         shoot("slider-firm")
     }
