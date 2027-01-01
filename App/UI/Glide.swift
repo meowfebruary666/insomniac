@@ -87,24 +87,40 @@ struct Glide: UIViewRepresentable {
             Watch.say("\(accessibilityLabel ?? ""): touched at \(touch.location(in: self)) in \(bounds.size), \(takes ? "taken" : "not taken")")
             return takes
         }
-        /// When the app is busy for a moment it hears that a finger came and went but not that it moved, and then Apple's slider stays
-        /// where it was. Where the finger left says where it should be.
-        override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
-            if let touch, let from {
-                let track = trackRect(forBounds: bounds), room = track.width - thumbRect(forBounds: bounds, trackRect: track, value: value).width
-                let moved = (touch.location(in: self).x - from.x) * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1), span = maximumValue - minimumValue
-                let there = min(maximumValue, max(minimumValue, from.value + Float(moved / max(1, room)) * span))
-                if abs(moved) > 4, abs(there - value) > span * 0.03 {
-                    Watch.say("\(accessibilityLabel ?? ""): at \(value), but the finger left at \(there)")
-                    value = there
-                    sendActions(for: .valueChanged)
+        /// Now and then Apple's slider takes the finger and then stays where it was, whatever the finger does. Then this moves it.
+        private var stuck = false
+        private func place(_ touch: UITouch) -> (moved: Double, value: Float)? {
+            guard let from else { return nil }
+            let track = trackRect(forBounds: bounds), room = track.width - thumbRect(forBounds: bounds, trackRect: track, value: value).width
+            let moved = (touch.location(in: self).x - from.x) * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1)
+            return (moved, min(maximumValue, max(minimumValue, from.value + Float(moved / max(1, room)) * (maximumValue - minimumValue))))
+        }
+        private func go(to new: Float) {
+            value = new
+            sendActions(for: .valueChanged)
+        }
+        override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            let goes = super.continueTracking(touch, with: event)
+            if let from, let place = place(touch) {
+                if !stuck, value == from.value, abs(place.moved) > 12, place.value != from.value {
+                    Watch.say("\(accessibilityLabel ?? ""): stuck at \(value) with the finger at \(place.value)")
+                    stuck = true
                 }
+                if stuck { go(to: place.value) }
             }
-            from = nil
+            return goes
+        }
+        override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+            if let touch, let place = place(touch), abs(place.moved) > 4, abs(place.value - value) > (maximumValue - minimumValue) * 0.03 {
+                Watch.say("\(accessibilityLabel ?? ""): at \(value), but the finger left at \(place.value)")
+                go(to: place.value)
+            }
+            (from, stuck) = (nil, false)
             super.endTracking(touch, with: event)
         }
         override func cancelTracking(with event: UIEvent?) {
             Watch.say("\(accessibilityLabel ?? ""): the finger was taken away")
+            (from, stuck) = (nil, false)
             super.cancelTracking(with: event)
         }
     }
