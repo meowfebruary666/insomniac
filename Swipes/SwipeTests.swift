@@ -90,21 +90,36 @@ final class SwipeTests: XCTestCase {
     }
     /// A slider shows the setting, also when something else than the finger changes it.
     func testUndoMovesTheSlider() {
-        edit("app")
+        edit("app", ["-watch", "YES"])
         let slider = app.sliders["plus, left to right"], undo = app.buttons["Undo"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        let start = slider.normalizedSliderPosition
-        slider.adjust(toNormalizedSliderPosition: 0.4)
+        let start = slider.normalizedSliderPosition, frame = slider.frame, half = 18 / frame.width
+        func spot(_ part: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.minX + frame.width * (half + part * (1 - 2 * half)), dy: frame.midY)) }
+        spot(Double(start)).press(forDuration: 0.1, thenDragTo: spot(0.4), withVelocity: .slow, thenHoldForDuration: 0.2)
         sleep(2)
-        let moved = slider.normalizedSliderPosition
         shoot("undo-moved")
-        XCTAssertLessThan(moved, start - 0.2)
+        XCTAssertEqual(slider.normalizedSliderPosition, 0.4, accuracy: 0.08)
         undo.tap()
         sleep(2)
         // Coming to rest may have been a step of its own.
         if abs(slider.normalizedSliderPosition - start) > 0.03, undo.isEnabled { undo.tap(); sleep(2) }
         shoot("undo-back")
         XCTAssertEqual(slider.normalizedSliderPosition, start, accuracy: 0.03)
+    }
+    /// Swiping right over a slider must not go back a page, wherever on it the finger lands.
+    func testSlidersKeepTheFinger() {
+        edit("theme", ["-watch", "YES"])
+        press("every widget")
+        press("its frame and colours")
+        press("outline, borders")
+        let title = app.navigationBars.firstMatch.identifier, slider = app.sliders.firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        for (from, to) in [(0.1, 0.9), (0.5, 0.95), (0.3, 0.8), (0.9, 0.1)] {
+            slider.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5)).press(forDuration: 0.01, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(1)
+            XCTAssertEqual(app.navigationBars.firstMatch.identifier, title, "swiping from \(from) to \(to) left the page")
+        }
+        shoot("slider-firm")
     }
     func testMakingAnAnimation() {
         edit("moves", ["-watch", "YES"])

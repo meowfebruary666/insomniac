@@ -1,42 +1,92 @@
 import SwiftUI
 
-/// A slider that follows the finger by itself. Changing a setting draws the whole app again, so while the finger moves that happens 25
-/// times a second at most, and once more with the last place when it lets go.
-struct Glide: View {
+/// Apple's slider, with two things changed. Whatever lies around it cannot take the finger away: since iOS 26 a swipe anywhere on a page
+/// goes back, and that is what dragging a knob to the right looks like. And because changing a setting draws the whole app again, that
+/// happens 25 times a second at most while the finger moves, and once more with the last place.
+struct Glide: UIViewRepresentable {
     let label: String
     let value: Double
     let range: ClosedRange<Double>
     let step: Double
     let set: (Double) -> Void
-    /// Where the finger is, only until the setting says the same.
-    @State private var held: Double?
-    @State private var waiting: Task<Void, Never>?
+    @Environment(Studio.self) private var studio
 
-    var body: some View {
-        Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, held ?? value)) }, set: { new in
-            // Rounded here, because a slider with steps refuses numbers between them.
-            let new = min(range.upperBound, max(range.lowerBound, (new / step).rounded() * step))
-            guard new != held ?? value else { return }
-            held = new
-            if waiting == nil {
-                waiting = Task {
-                    try? await Task.sleep(for: .milliseconds(40))
-                    if !Task.isCancelled { settle() }
-                }
-            }
-        }), in: range) { on in
-            Watch.say("slider \(label) \(on ? "taken" : "let go") at \(held ?? value)")
-            // It also says "taken" once more while it comes to rest, so nothing may depend on which was last.
-            if !on { settle() }
-        }
-        .accessibilityLabel(label)
-        .onDisappear { settle() }
+    func makeCoordinator() -> Hand { Hand(self) }
+    func makeUIView(context: Context) -> Firm {
+        let slider = Firm(), hand = context.coordinator
+        slider.addTarget(hand, action: #selector(Hand.moved(_:)), for: .valueChanged)
+        slider.addTarget(hand, action: #selector(Hand.rests(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        return slider
     }
-    private func settle() {
-        waiting?.cancel()
-        waiting = nil
-        if let held { set(held) }
-        held = nil
+    func updateUIView(_ slider: Firm, context: Context) {
+        let hand = context.coordinator
+        hand.glide = self
+        slider.accessibilityLabel = label
+        slider.minimumTrackTintColor = UIColor(studio.layout.chrome.editorAccent?.color ?? studio.layout.theme.accent.color)
+        // While it is being moved the finger knows better.
+        guard !slider.isTracking, hand.waiting == nil else { return }
+        (slider.minimumValue, slider.maximumValue) = (Float(range.lowerBound), Float(range.upperBound))
+        if slider.value != Float(value) { slider.value = Float(value) }
+    }
+    static func dismantleUIView(_ slider: Firm, coordinator: Hand) { coordinator.settle() }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Firm, context: Context) -> CGSize? {
+        CGSize(width: proposal.width.map { $0.isFinite ? $0 : 200 } ?? 200, height: max(30, uiView.intrinsicContentSize.height))
+    }
+
+    @MainActor final class Hand: NSObject {
+        var glide: Glide
+        fileprivate var waiting: Task<Void, Never>?
+        private var next: Double?
+        init(_ glide: Glide) { self.glide = glide }
+
+        @objc func moved(_ slider: UISlider) {
+            let step = glide.step, range = glide.range
+            next = min(range.upperBound, max(range.lowerBound, (Double(slider.value) / step).rounded() * step))
+            guard waiting == nil else { return }
+            waiting = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(40))
+                if !Task.isCancelled { self?.settle() }
+            }
+        }
+        @objc func rests(_ slider: UISlider) {
+            Watch.say("\(glide.label): let go at \(next ?? glide.value)")
+            settle()
+        }
+        func settle() {
+            waiting?.cancel()
+            waiting = nil
+            guard let new = next else { return }
+            next = nil
+            if new != glide.value { glide.set(new) }
+        }
+    }
+
+    /// Holds on to the finger.
+    final class Firm: UISlider {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var up: UIResponder? = self
+            while let now = up, !(now is UINavigationController) { up = now.next }
+            // Swiping from the edge and the button still go back.
+            (up as? UINavigationController)?.interactiveContentPopGestureRecognizer?.isEnabled = false
+        }
+        override func gestureRecognizerShouldBegin(_ other: UIGestureRecognizer) -> Bool {
+            guard let pan = other as? UIPanGestureRecognizer, pan.view !== self else { return super.gestureRecognizerShouldBegin(other) }
+            // Up and down still scrolls the page.
+            let way = pan.translation(in: self), ours = isTracking || abs(way.x) >= abs(way.y)
+            Watch.say("\(accessibilityLabel ?? ""): \(type(of: other)) wants the finger, \(ours ? "no" : "yes")")
+            return !ours
+        }
+        override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            let takes = super.beginTracking(touch, with: event)
+            Watch.say("\(accessibilityLabel ?? ""): touched at \(touch.location(in: self)) in \(bounds.size), \(takes ? "taken" : "not taken")")
+            return takes
+        }
+        override func cancelTracking(with event: UIEvent?) {
+            Watch.say("\(accessibilityLabel ?? ""): the finger was taken away")
+            super.cancelTracking(with: event)
+        }
     }
 }
 
@@ -44,6 +94,7 @@ struct Glide: View {
 @MainActor
 enum Watch {
     private static let on = UserDefaults.standard.bool(forKey: "watch")
+    private static let file = Files.home.appending(path: "watch.txt")
     private static var lines: [String] = []
     private static var beat: Beat?
     @MainActor private final class Beat: NSObject {
@@ -56,6 +107,7 @@ enum Watch {
     }
     static func start() {
         guard on, beat == nil else { return }
+        lines = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").components(separatedBy: "\n") + ["the app opens"]
         let new = Beat()
         CADisplayLink(target: new, selector: #selector(Beat.tick)).add(to: .main, forMode: .common)
         beat = new
@@ -63,6 +115,6 @@ enum Watch {
     static func say(_ text: @autoclosure () -> String) {
         guard on else { return }
         lines.append("\(Date.now.formatted(.iso8601.time(includingFractionalSeconds: true))) \(text())")
-        try? lines.joined(separator: "\n").write(to: Files.home.appending(path: "report.txt"), atomically: true, encoding: .utf8)
+        try? lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
     }
 }

@@ -157,6 +157,6 @@ import json, sys
 all = json.load(sys.stdin)
 print("tests:", all.get("passedTests"), "passed,", all.get("failedTests"), "failed")
 for one in all.get("testFailures", []): print("FAILED", one.get("testName"), "|", one.get("failureText"))'
-    report slider > build/Screenshots/slider-app.txt ;;
+    cp "$(xcrun simctl get_app_container "$device" app.insomniac.player data)/Library/Application Support/insomniac/watch.txt" build/Screenshots/slider-app.txt || echo "no record of the sliders" ;;
 esac
 exit $crashed

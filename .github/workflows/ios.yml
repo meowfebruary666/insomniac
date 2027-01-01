@@ -36,13 +36,13 @@ jobs:
       max-parallel: 3
       matrix:
         include:
+          - { part: hands, mac: macos-26 }
           - { part: launch, mac: macos-26 }
           - { part: screens, mac: macos-15 }
           - { part: looks, mac: macos-26 }
           - { part: system, mac: macos-26 }
           - { part: sound, mac: macos-26 }
           - { part: terminal, mac: macos-26 }
-          - { part: hands, mac: macos-26 }
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
