@@ -651,8 +651,8 @@ struct Widget: Codable, Equatable, Identifiable {
     var binds: [Bind] = []
     /// Came with a ready-made desktop, and leaves with it.
     var extra = false
-    var look = Look()
-    var options = Options()
+    @Apart var look = Look()
+    @Apart var options = Options()
 
     var onEveryPage: Bool { pinned || edge != .none }
     var tileHeight: Double? {
@@ -716,33 +716,33 @@ struct Page: Codable, Equatable, Identifiable {
 }
 
 struct Layout: Codable, Equatable {
-    var palette = Palette()
-    var theme = Theme()
+    @Apart var palette = Palette()
+    @Apart var theme = Theme()
     /// Said for every widget, and for every widget of one sort.
-    var all = Sort()
+    @Apart var all = Sort()
     var kinds: [String: Sort] = [:]
-    var effects = Effects()
-    var back = Backdrop()
-    var touch = TouchEffect()
+    @Apart var effects = Effects()
+    @Apart var back = Backdrop()
+    @Apart var touch = TouchEffect()
     var pages = [Page()]
-    var chrome = Chrome()
-    var desk = Desk()
-    var motion = Motion()
+    @Apart var chrome = Chrome()
+    @Apart var desk = Desk()
+    @Apart var motion = Motion()
     /// The animations the user made.
     var animations: [Clip] = []
-    var habits = Habits()
+    @Apart var habits = Habits()
     var binds = [Bind(touch: .hold, steps: [Step(action: .customise)])]
     var rules: [Rule] = []
     var links: [Link] = []
     var moods: [Mood] = []
     // Around the pages, as on a desktop.
-    var symbols = Symbols()
-    var boot = Boot()
-    var lock = Lock()
-    var launcher = Launcher()
-    var popups = Popups()
+    @Apart var symbols = Symbols()
+    @Apart var boot = Boot()
+    @Apart var lock = Lock()
+    @Apart var launcher = Launcher()
+    @Apart var popups = Popups()
     var menus: [OwnMenu] = []
-    var sounds = Sounds()
+    @Apart var sounds = Sounds()
 
     var isEmpty: Bool { pages.allSatisfy(\.widgets.isEmpty) }
     var widgets: [Widget] { pages.flatMap(\.widgets) }

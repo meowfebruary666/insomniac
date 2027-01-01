@@ -655,4 +655,27 @@ final class CoreTests: XCTestCase {
         }
         XCTAssertEqual(Set(Maker.allCases.map { maker in var how = Palette(); how.maker = maker; return Palette(from: RGBA(0x4060c0), how: how).colors.map(Config.hex).joined() }).count, Maker.allCases.count)
     }
+
+    /// The main thread of a phone has one megabyte, and everything else that runs there needs some of it too.
+    func testLoadingNeedsLittleRoom() throws {
+        XCTAssertLessThan(MemoryLayout<Layout>.size, 1_000)
+        XCTAssertLessThan(MemoryLayout<Widget>.size, 1_000)
+        var layout = Layout()
+        layout.pages = Layout.starter(in: CGSize(width: 390, height: 760))
+        layout.lock.big = "hello"
+        let copy = layout
+        layout.lock.big = "changed"
+        XCTAssertEqual(copy.lock.big, "hello")
+        XCTAssertNotEqual(copy, layout)
+        let data = try JSONEncoder().encode(layout), done = expectation(description: "loaded")
+        var found: Layout?
+        let thread = Thread {
+            found = Saved.layout(from: data)
+            done.fulfill()
+        }
+        thread.stackSize = 384 * 1024
+        thread.start()
+        wait(for: [done], timeout: 20)
+        XCTAssertEqual(found, layout)
+    }
 }

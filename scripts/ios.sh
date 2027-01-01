@@ -1,5 +1,5 @@
 #!/bin/bash
-# ios.sh build: the app as an unsigned IPA. screens and looks and system: screenshots. sound: whether songs really play. hands: the unit tests and real swipes.
+# ios.sh build: the app as an unsigned IPA. screens and looks and system: screenshots. sound: whether songs really play. launch: starting with as little memory as a phone gives. hands: the unit tests and real swipes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodegen generate
@@ -23,8 +23,10 @@ for key, group in json.load(sys.stdin)["devices"].items():
         found += [(tuple(map(int, version.groups())), d["udid"]) for d in group if d["name"].startswith("iPhone")]
 print(max(found)[1])')
 xcrun simctl boot "$device" || true
-app=build/DerivedData/Build/Products/Debug-iphonesimulator/Insomniac.app
-simulator=("${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES -quiet)
+# Starting it is tried with the same kind of build that goes on a phone.
+[[ "$1" == launch ]] && kind=Release || kind=Debug
+app=build/DerivedData/Build/Products/$kind-iphonesimulator/Insomniac.app
+simulator=("${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES -configuration $kind -quiet)
 # A Mac that has just started may not know its own simulators yet.
 xcodebuild build "${simulator[@]}" || { xcrun simctl bootstatus "$device" -b; sleep 20; xcodebuild build "${simulator[@]}"; }
 xcrun simctl bootstatus "$device" -b
@@ -47,6 +49,32 @@ report() {
     cat "$(xcrun simctl get_app_container "$device" app.insomniac.player data)/Library/Application Support/insomniac/report.txt" || echo "no report"
 }
 crashed=0
+if [[ "$1" == launch ]]; then
+    # The main thread of an iPhone has 1 MB to work in and a simulator 8 MB, so the app gets as little as on a phone, and then half of it.
+    for room in 1024 512; do
+        xcrun simctl terminate "$device" app.insomniac.player 2>/dev/null || true
+        xcrun simctl uninstall "$device" app.insomniac.player
+        python3 scripts/room.py "$app/Insomniac" $room
+        codesign -f -s - "$app"
+        xcrun simctl install "$device" "$app"
+        shot "launch-$room-first" 15
+        shot "launch-$room-player" 15 -demo dusk -page 1
+        # Now with a setup of one's own, which has to be read first.
+        shot "launch-$room-again" 12
+        shot "launch-$room-editor" 14 -demo tide -page 1 -arrange YES -tab app
+        shot "launch-$room-all" 14 -demo tide -page 1 -arrange YES -tab all
+        shot "launch-$room-terminal" 14 -demo dusk -page 0 -widgets terminal -config 'pages.1.widgets.1.options.terminal.alone=on' -type 'fetch'
+        shot "launch-$room-moves" 14 -demo dusk -page 1 -config 'links.1.setting=theme.radius;links.1.follows=sway'
+        shot "launch-$room-locked" 14 -demo dusk -page 1 -config 'boot.show=log;lock.opens=on'
+        shot "launch-$room-last" 12
+    done
+    for report in ~/Library/Logs/DiagnosticReports/Insomniac*.ips; do
+        [[ -f "$report" ]] || continue
+        cp "$report" build/Screenshots/
+        python3 scripts/room.py "$report"
+    done
+    exit $crashed
+fi
 shot welcome 25
 case "$1" in
 screens)

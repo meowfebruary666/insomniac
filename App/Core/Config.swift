@@ -95,8 +95,10 @@ enum Config {
         }
         let owner = String(describing: type(of: any))
         for child in mirror.children {
-            guard let name = child.label, name != "id" else { continue }
-            walk(child.value, path + [name], cut: single ? 0 : path.isEmpty ? 1 : cut, owner: owner, single: single, &out)
+            guard var name = child.label, name != "id" else { continue }
+            var value = child.value
+            if let apart = value as? Inside { (name, value) = (String(name.dropFirst()), apart.inside) }
+            walk(value, path + [name], cut: single ? 0 : path.isEmpty ? 1 : cut, owner: owner, single: single, &out)
         }
     }
     private static func choices(_ type: Any.Type) -> (names: [String], says: [String])? {
