@@ -83,7 +83,7 @@ struct Glide: UIViewRepresentable {
         }
         override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
             let before = value, takes = super.beginTracking(touch, with: event)
-            from = takes ? (touch.location(in: self).x, before) : nil
+            from = takes ? (x: Double(touch.location(in: self).x), value: before) : nil
             Watch.say("\(accessibilityLabel ?? ""): touched at \(touch.location(in: self)) in \(bounds.size), \(takes ? "taken" : "not taken")")
             return takes
         }
@@ -92,8 +92,8 @@ struct Glide: UIViewRepresentable {
         private func place(_ touch: UITouch) -> (moved: Double, value: Float)? {
             guard let from else { return nil }
             let track = trackRect(forBounds: bounds), room = track.width - thumbRect(forBounds: bounds, trackRect: track, value: value).width
-            let moved = (touch.location(in: self).x - from.x) * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1)
-            return (moved, min(maximumValue, max(minimumValue, from.value + Float(moved / max(1, room)) * (maximumValue - minimumValue))))
+            let moved = (Double(touch.location(in: self).x) - from.x) * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1)
+            return (moved, min(maximumValue, max(minimumValue, from.value + Float(moved / max(1, Double(room))) * (maximumValue - minimumValue))))
         }
         private func go(to new: Float) {
             value = new
